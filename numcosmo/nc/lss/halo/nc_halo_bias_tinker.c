@@ -38,10 +38,17 @@
  * b(\nu) &= 1 - A \frac{\nu^a}{\nu^a + \delta_c^a} + B \nu^b + C \nu^c
  * , \end{align}
  * where $b(\nu)$ is the Tinker bias, $\delta_c$ is the
- * critical threshold, $\nu = \frac{\delta_c}{\sigma}$ and the free parameters
- * $(A,a,B,b,C,c)$ depend on the value of the overdensity chosen.
+ * critical threshold, $\nu = \frac{\delta_c}{\sigma}$, $(A, a, C)$ are functions of
+ * $\Delta_m$, the overdensity of the mass definition relative to the mean matter
+ * density, and $(B, b, c)$ are free parameters.
  *
- * The user must provide input the values: @NcHaloMassFunction, @delta_c, @B, @b and @c @delta_c  - nc_halo_bias_ps_new_full().
+ * The mass function must use a MEAN or a CRITICAL mass definition, with
+ * $\Delta_m = \Delta$ or $\Delta_m = \Delta / \Omega_m(z)$, respectively (see
+ * nc_multiplicity_func_get_matter_Delta()). Evaluating the bias on a VIRIAL or FoF
+ * mass definition stops with g_error().
+ *
+ * The function nc_halo_bias_tinker_new_full() sets the mass function and the
+ * parameters $\delta_c$, $B$, $b$ and $c$.
  *
  */
 

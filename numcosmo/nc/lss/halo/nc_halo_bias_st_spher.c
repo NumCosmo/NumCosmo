@@ -35,17 +35,18 @@
  *
  * The Sheth-Tormen bias can be obtained in the same way as the Press-Schechter bias
  * by performing a perturbative expansion in the mass function around the background
- * density contrast. This bias has a significant impact on less massive halos, and  for
+ * density contrast. This bias has a significant impact on less massive halos, and for
  * a spherical collapse is given by
  * \begin{align}
- * b(\nu)=1+\frac{a \nu^2-1}{\delta_c}+\frac{2 p}{\delta_c\left[1+\left(a_c \nu^2\right)^p\right]}
+ * b(\nu)=1+\frac{a \nu^2-1}{\delta_c}+\frac{2 p}{\delta_c\left[1+\left(a \nu^2\right)^p\right]}
  * \end{align}
  * where $b(\nu)$ is the bias, $\delta_c$ is the critical threshold,
  * $\nu = \frac{\delta_c}{\sigma}$, and $(a, p)$ are free parameters
  * determined by the number of massive halos in the simulations and
  * by the shape of the mass function at the low-mass end, respectively.
  *
- * The user must provide input the values: @NcHaloMassFunction, @delta_c, @a, @p - nc_halo_bias_st_spher_new_full().
+ * The function nc_halo_bias_st_spher_new_full() sets the mass function and the
+ * parameters $\delta_c$, $a$ and $p$.
  *
  */
 
