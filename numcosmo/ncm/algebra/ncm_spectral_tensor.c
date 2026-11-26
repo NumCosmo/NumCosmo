@@ -2137,6 +2137,103 @@ _ncm_spectral_tensor_eval_on_array (NcmSpectralTensor *st, guint p, guint n, con
   }
 }
 
+/* Per-thread scratch of the slices of _ncm_spectral_tensor_eval_points(), kept between calls */
+static GPrivate _ncm_spectral_tensor_slice_scratch = G_PRIVATE_INIT ((GDestroyNotify) g_array_unref);
+
+static void _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, gdouble **block);
+static void _ncm_spectral_tensor_block_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval);
+
+/*
+ * The values of the table at n_points points that share their last m variables, x_fixed
+ * (m = 0: none, every variable free): point j is the n_vars - m values of x that start at
+ * j (n_vars - m), followed by x_fixed. The points are taken in runs of consecutive points on
+ * the same panel, the panel of ncm_spectral_tensor_find_panel(). With m = 0 a run is summed on
+ * the panel; otherwise the panel is first summed over its last m variables at x_fixed, then
+ * the run is summed on the series in the others. *fval is set to n_points values. Always
+ * inlined, with m = 0 a constant in eval_array: each caller has its own copy, as the two
+ * loops this one replaces, and a point of an array is searched where it is, not copied.
+ */
+static inline __attribute__ ((always_inline)) void
+
+_ncm_spectral_tensor_eval_points (NcmSpectralTensor *st, const guint m, const gdouble *x_fixed, const guint n_points, const gdouble *x, GArray **fval)
+{
+  const guint n_vars = st->n_vars;
+  const guint nf     = n_vars - m;
+  GArray *scratch    = NULL;
+  gdouble full[NCM_SPECTRAL_TENSOR_MAX_VARS];
+  gdouble *fd;
+  guint j = 0;
+  guint p;
+
+  if (*fval == NULL)
+    *fval = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  g_array_set_size (*fval, n_points);
+
+  if (n_points == 0)
+    return;
+
+  fd = &g_array_index (*fval, gdouble, 0);
+
+  if (m > 0)
+  {
+    scratch = g_private_get (&_ncm_spectral_tensor_slice_scratch);
+
+    if (scratch == NULL)
+    {
+      scratch = g_array_new (FALSE, FALSE, sizeof (gdouble));
+      g_private_set (&_ncm_spectral_tensor_slice_scratch, scratch);
+    }
+
+    memcpy (full + nf, x_fixed, sizeof (gdouble) * m);
+  }
+
+  if (m > 0)
+    memcpy (full, x, sizeof (gdouble) * nf);
+
+  p = ncm_spectral_tensor_find_panel (st, n_vars, (m > 0) ? full : x);
+
+  while (j < n_points)
+  {
+    guint p_next = p;
+    guint run    = 1;
+
+    /* The run of points after j on the panel of j, and the panel of the point that ends it */
+    while (j + run < n_points)
+    {
+      const gdouble *xj = &x[(gsize) nf * (j + run)];
+
+      if (m > 0)
+        memcpy (full, xj, sizeof (gdouble) * nf);
+
+      p_next = ncm_spectral_tensor_find_panel (st, n_vars, (m > 0) ? full : xj);
+
+      if (p_next != p)
+        break;
+
+      run++;
+    }
+
+    if (m == 0)
+    {
+      _ncm_spectral_tensor_eval_on_array (st, p, run, &x[(gsize) nf * j], &fd[j]);
+    }
+    else
+    {
+      const NcmSpectralTensorPanel *pn = &g_array_index (st->panels, NcmSpectralTensorPanel, p);
+      const gdouble *lower             = &g_array_index (st->node_bounds, gdouble, (gsize) 2 * n_vars * pn->node);
+      gdouble *block;
+
+      _ncm_spectral_tensor_slice_reduce (st, p, nf, x_fixed, scratch, &block);
+      _ncm_spectral_tensor_block_run (block, &g_array_index (st->n_coeffs, guint, (gsize) n_vars * p), lower, lower + n_vars, nf, run,
+                                      &x[(gsize) nf * j], &fd[j]);
+    }
+
+    j += run;
+    p  = p_next;
+  }
+}
+
 /**
  * ncm_spectral_tensor_eval_array:
  * @st: a #NcmSpectralTensor
@@ -2160,53 +2257,12 @@ ncm_spectral_tensor_eval_array (NcmSpectralTensor *st, GArray *x, GArray **fval)
 {
   const guint n_vars   = st->n_vars;
   const guint n_points = x->len / n_vars;
-  const gdouble *xd    = &g_array_index (x, gdouble, 0);
-  gdouble *fd;
-  guint j = 0;
-  guint p;
 
   if (x->len != n_points * n_vars)
     g_error ("ncm_spectral_tensor_eval_array: %u values are not points of %u variables.", x->len, n_vars);
 
-  if (*fval == NULL)
-    *fval = g_array_new (FALSE, FALSE, sizeof (gdouble));
-
-  g_array_set_size (*fval, n_points);
-
-  if (n_points == 0)
-    return;
-
-  fd = &g_array_index (*fval, gdouble, 0);
-  p  = ncm_spectral_tensor_find_panel (st, n_vars, xd);
-
-  while (j < n_points)
-  {
-    guint p_next = p;
-    guint run    = 1;
-
-    /* The run of points after j on the panel of j, and the panel of the point that ends it */
-    while (j + run < n_points)
-    {
-      p_next = ncm_spectral_tensor_find_panel (st, n_vars, &xd[(gsize) n_vars * (j + run)]);
-
-      if (p_next != p)
-        break;
-
-      run++;
-    }
-
-    _ncm_spectral_tensor_eval_on_array (st, p, run, &xd[(gsize) n_vars * j], &fd[j]);
-
-    j += run;
-    p  = p_next;
-  }
+  _ncm_spectral_tensor_eval_points (st, 0, NULL, n_points, &g_array_index (x, gdouble, 0), fval);
 }
-
-/* Per-thread scratch of ncm_spectral_tensor_eval_slice_array(), kept between calls */
-static GPrivate _ncm_spectral_tensor_slice_scratch = G_PRIVATE_INIT ((GDestroyNotify) g_array_unref);
-
-static void _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, gdouble **block);
-static void _ncm_spectral_tensor_block_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval);
 
 /**
  * ncm_spectral_tensor_eval_slice_array:
@@ -2237,20 +2293,7 @@ ncm_spectral_tensor_eval_slice_array (NcmSpectralTensor *st, GArray *x_fixed, GA
 {
   const guint n_vars = st->n_vars;
   const guint m      = x_fixed->len;
-  GArray *scratch;
-  const gdouble *xf, *xd;
-  gdouble full[NCM_SPECTRAL_TENSOR_MAX_VARS];
-  gdouble *fd;
   guint nf, n_points;
-  guint j = 0;
-  guint p;
-
-  if (m == 0)
-  {
-    ncm_spectral_tensor_eval_array (st, x, fval);
-
-    return;
-  }
 
   if (m >= n_vars)
     g_error ("ncm_spectral_tensor_eval_slice_array: %u fixed values for %u variables.", m, n_vars);
@@ -2261,56 +2304,7 @@ ncm_spectral_tensor_eval_slice_array (NcmSpectralTensor *st, GArray *x_fixed, GA
   if (x->len != n_points * nf)
     g_error ("ncm_spectral_tensor_eval_slice_array: %u values are not points of %u variables.", x->len, nf);
 
-  if (*fval == NULL)
-    *fval = g_array_new (FALSE, FALSE, sizeof (gdouble));
-
-  g_array_set_size (*fval, n_points);
-
-  if (n_points == 0)
-    return;
-
-  scratch = g_private_get (&_ncm_spectral_tensor_slice_scratch);
-
-  if (scratch == NULL)
-  {
-    scratch = g_array_new (FALSE, FALSE, sizeof (gdouble));
-    g_private_set (&_ncm_spectral_tensor_slice_scratch, scratch);
-  }
-
-  xf = &g_array_index (x_fixed, gdouble, 0);
-  xd = &g_array_index (x, gdouble, 0);
-  fd = &g_array_index (*fval, gdouble, 0);
-
-  memcpy (full + nf, xf, sizeof (gdouble) * m);
-  memcpy (full, xd, sizeof (gdouble) * nf);
-  p = ncm_spectral_tensor_find_panel (st, n_vars, full);
-
-  while (j < n_points)
-  {
-    const NcmSpectralTensorPanel *pn = &g_array_index (st->panels, NcmSpectralTensorPanel, p);
-    const gdouble *lower             = &g_array_index (st->node_bounds, gdouble, (gsize) 2 * n_vars * pn->node);
-    guint p_next                     = p;
-    guint run                        = 1;
-    gdouble *block;
-
-    while (j + run < n_points)
-    {
-      memcpy (full, &xd[(gsize) nf * (j + run)], sizeof (gdouble) * nf);
-      p_next = ncm_spectral_tensor_find_panel (st, n_vars, full);
-
-      if (p_next != p)
-        break;
-
-      run++;
-    }
-
-    _ncm_spectral_tensor_slice_reduce (st, p, nf, xf, scratch, &block);
-    _ncm_spectral_tensor_block_run (block, &g_array_index (st->n_coeffs, guint, (gsize) n_vars * p), lower, lower + n_vars, nf, run,
-                                    &xd[(gsize) nf * j], &fd[j]);
-
-    j += run;
-    p  = p_next;
-  }
+  _ncm_spectral_tensor_eval_points (st, m, &g_array_index (x_fixed, gdouble, 0), n_points, &g_array_index (x, gdouble, 0), fval);
 }
 
 /*
