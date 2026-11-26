@@ -1949,11 +1949,8 @@ _ncm_spectral_tensor_eval_on_tucker (NcmSpectralTensor *st, guint p, guint n_var
 
 /*
  * The series of a panel of n_vars variables, one to four, at M points at once: s[i][j] is
- * the Chebyshev variable i of point j. With one variable, M Clenshaw recurrences. With two,
- * a pass of 8 points and at most NCM_SPECTRAL_TENSOR_CLENSHAW_2_MAX coefficients, 8 nested
- * Clenshaw recurrences: the outer one over k1 of the rows R_k1 (s_0), each the inner one over
- * k0, the rows taken two at a time, two independent inner recurrences per point that the
- * processor overlaps. Otherwise, with two to four variables, the values T[i][k][j] = T_k (s_i) of point j by the three-term recurrence, then
+ * the Chebyshev variable i of point j. With one variable, M Clenshaw recurrences. With two
+ * to four, the values T[i][k][j] = T_k (s_i) of point j by the three-term recurrence, then
  * the sums with every coefficient loaded once and multiplied into the M points: the loops
  * over the points are over M entries, a constant at the call site, as n_vars is. Every sum
  * runs from the last index to the first, so that the terms of a decaying series are added
@@ -1988,104 +1985,6 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
 
     for (j = 0; j < M; j++)
       out[j] = s[0][j] * b1[j] - b2[j] + c[0];
-  }
-  else if ((n_vars == 2) && (M == 8) && ((gsize) K[0] * K[1] <= NCM_SPECTRAL_TENSOR_CLENSHAW_2_MAX))
-  {
-    const guint K0 = K[0];
-    gdouble s02[8], s12[8], B1[8], B2[8];
-    gint l = (gint) K[1] - 1;
-
-    #pragma omp simd
-
-    for (j = 0; j < M; j++)
-    {
-      s02[j] = 2.0 * s[0][j];
-      s12[j] = 2.0 * s[1][j];
-      B1[j]  = 0.0;
-      B2[j]  = 0.0;
-    }
-
-    for ( ; l >= 1; l -= 2)
-    {
-      const gdouble *ra = c + (gsize) l * K0;
-      const gdouble *rb = c + (gsize) (l - 1) * K0;
-      gdouble a1[8], a2[8], d1[8], d2[8];
-      gint kk;
-
-      #pragma omp simd
-
-      for (j = 0; j < M; j++)
-        a1[j] = a2[j] = d1[j] = d2[j] = 0.0;
-
-      for (kk = (gint) K0 - 1; kk >= 1; kk--)
-      {
-        const gdouble ca = ra[kk];
-        const gdouble cb = rb[kk];
-
-        #pragma omp simd
-
-        for (j = 0; j < M; j++)
-        {
-          const gdouble a0 = s02[j] * a1[j] - a2[j] + ca;
-          const gdouble d0 = s02[j] * d1[j] - d2[j] + cb;
-
-          a2[j] = a1[j];
-          a1[j] = a0;
-          d2[j] = d1[j];
-          d1[j] = d0;
-        }
-      }
-
-      #pragma omp simd
-
-      for (j = 0; j < M; j++)
-      {
-        const gdouble Ra = s[0][j] * a1[j] - a2[j] + ra[0];
-        const gdouble Rb = s[0][j] * d1[j] - d2[j] + rb[0];
-        const gdouble Bl = s12[j] * B1[j] - B2[j] + Ra;
-
-        if (l - 1 > 0)
-        {
-          B2[j] = Bl;
-          B1[j] = s12[j] * Bl - B1[j] + Rb;
-        }
-        else
-        {
-          out[j] = s[1][j] * Bl - B1[j] + Rb;
-        }
-      }
-    }
-
-    if (l == 0)
-    {
-      gdouble a1[8], a2[8];
-      gint kk;
-
-      #pragma omp simd
-
-      for (j = 0; j < M; j++)
-        a1[j] = a2[j] = 0.0;
-
-      for (kk = (gint) K0 - 1; kk >= 1; kk--)
-      {
-        const gdouble ca = c[kk];
-
-        #pragma omp simd
-
-        for (j = 0; j < M; j++)
-        {
-          const gdouble a0 = s02[j] * a1[j] - a2[j] + ca;
-
-          a2[j] = a1[j];
-          a1[j] = a0;
-        }
-      }
-
-      #pragma omp simd
-
-      for (j = 0; j < M; j++)
-        out[j] = s[1][j] * B1[j] - B2[j] + (s[0][j] * a1[j] - a2[j] + c[0]);
-    }
   }
   else
   {
@@ -2177,7 +2076,7 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
 static GPrivate _ncm_spectral_tensor_slice_scratch = G_PRIVATE_INIT ((GDestroyNotify) g_array_unref);
 
 static void _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, gdouble **block);
-static void _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval);
+static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval);
 
 /*
  * The values of the table at n_points points that share their last m variables, x_fixed
@@ -2514,6 +2413,152 @@ _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint n
 }
 
 /*
+ * The series of a panel of two variables with the coefficients c (K_0 x K_1, the first
+ * fastest) at 8 points, s[i][j] the Chebyshev variable i of point j, by 8 nested Clenshaw
+ * recurrences: the outer one over k1 of the rows R_k1 (s_0), each the inner one over k0, the
+ * rows taken two at a time, two independent inner recurrences per point that the processor
+ * overlaps. Used for K_0 K_1 at most NCM_SPECTRAL_TENSOR_CLENSHAW_2_MAX. Not inlined: inside
+ * _ncm_spectral_tensor_lanes() its arrays made the passes of larger panels slower.
+ */
+static void __attribute__ ((noinline))
+
+_ncm_spectral_tensor_clenshaw_2_lanes (const gdouble *c, const guint *K, gdouble s[4][8], gdouble *out)
+{
+  const guint K0 = K[0];
+  gdouble s02[8], s12[8], B1[8], B2[8];
+  gint l = (gint) K[1] - 1;
+  guint j;
+
+  #pragma omp simd
+
+  for (j = 0; j < 8; j++)
+  {
+    s02[j] = 2.0 * s[0][j];
+    s12[j] = 2.0 * s[1][j];
+    B1[j]  = 0.0;
+    B2[j]  = 0.0;
+  }
+
+  for ( ; l >= 1; l -= 2)
+  {
+    const gdouble *ra = c + (gsize) l * K0;
+    const gdouble *rb = c + (gsize) (l - 1) * K0;
+    gdouble a1[8], a2[8], d1[8], d2[8];
+    gint k;
+
+    #pragma omp simd
+
+    for (j = 0; j < 8; j++)
+      a1[j] = a2[j] = d1[j] = d2[j] = 0.0;
+
+    for (k = (gint) K0 - 1; k >= 1; k--)
+    {
+      const gdouble ca = ra[k];
+      const gdouble cb = rb[k];
+
+      #pragma omp simd
+
+      for (j = 0; j < 8; j++)
+      {
+        const gdouble a0 = s02[j] * a1[j] - a2[j] + ca;
+        const gdouble d0 = s02[j] * d1[j] - d2[j] + cb;
+
+        a2[j] = a1[j];
+        a1[j] = a0;
+        d2[j] = d1[j];
+        d1[j] = d0;
+      }
+    }
+
+    #pragma omp simd
+
+    for (j = 0; j < 8; j++)
+    {
+      const gdouble Ra = s[0][j] * a1[j] - a2[j] + ra[0];
+      const gdouble Rb = s[0][j] * d1[j] - d2[j] + rb[0];
+      const gdouble Bl = s12[j] * B1[j] - B2[j] + Ra;
+
+      if (l - 1 > 0)
+      {
+        B2[j] = Bl;
+        B1[j] = s12[j] * Bl - B1[j] + Rb;
+      }
+      else
+      {
+        out[j] = s[1][j] * Bl - B1[j] + Rb;
+      }
+    }
+  }
+
+  if (l == 0)
+  {
+    gdouble a1[8], a2[8];
+    gint k;
+
+    #pragma omp simd
+
+    for (j = 0; j < 8; j++)
+      a1[j] = a2[j] = 0.0;
+
+    for (k = (gint) K0 - 1; k >= 1; k--)
+    {
+      const gdouble ca = c[k];
+
+      #pragma omp simd
+
+      for (j = 0; j < 8; j++)
+      {
+        const gdouble a0 = s02[j] * a1[j] - a2[j] + ca;
+
+        a2[j] = a1[j];
+        a1[j] = a0;
+      }
+    }
+
+    #pragma omp simd
+
+    for (j = 0; j < 8; j++)
+      out[j] = s[1][j] * B1[j] - B2[j] + (s[0][j] * a1[j] - a2[j] + c[0]);
+  }
+}
+
+/*
+ * The series with the coefficients c (K_0 ... K_{nf - 1}, the first fastest) at the point x
+ * of the box [lower, upper], by the single-point kernels of ncm_spectral_tensor_eval_on(). Not
+ * inlined: the values T_k (s_i) of _ncm_spectral_tensor_dense_basis() take up to 33 KB of
+ * stack, which inlined beside the passes of _ncm_spectral_tensor_lanes() made those slower
+ * (three variables, K = 9: 1.5 times).
+ */
+static gdouble __attribute__ ((noinline))
+
+_ncm_spectral_tensor_dense_point (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, const gdouble *x)
+{
+  gdouble s[NCM_SPECTRAL_TENSOR_MAX_VARS];
+  guint i;
+
+  for (i = 0; i < nf; i++)
+    s[i] = (2.0 * x[i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
+
+  switch (nf)
+  {
+    case 1:
+      return _ncm_spectral_tensor_clenshaw_1 (c, K[0], s[0]);
+
+    case 2:
+      return _ncm_spectral_tensor_dense_basis (c, K, 2, s);
+
+    case 3:
+      return _ncm_spectral_tensor_dense_basis (c, K, 3, s);
+
+    case 4:
+      return _ncm_spectral_tensor_dense_basis (c, K, 4, s);
+
+    default:
+      return _ncm_spectral_tensor_dense_clenshaw (c, K, nf, s);
+  }
+}
+
+/*
  * The series with the coefficients c (K_0 ... K_{nf - 1}, the first fastest) on the box
  * [lower, upper] at the n points of x, nf values each, nf from one to four: passes of 8
  * points and one of 4 by _ncm_spectral_tensor_lanes(), then the points left one at a time.
@@ -2533,7 +2578,10 @@ _ncm_spectral_tensor_dense_run_n (const gdouble *c, const guint *K, const gdoubl
       for (j = 0; j < 8; j++)
         s[i][j] = (2.0 * x[nf * j + i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
 
-    _ncm_spectral_tensor_lanes (c, nf, 8, K, s, fval);
+    if ((nf == 2) && ((gsize) K[0] * K[1] <= NCM_SPECTRAL_TENSOR_CLENSHAW_2_MAX))
+      _ncm_spectral_tensor_clenshaw_2_lanes (c, K, s, fval);
+    else
+      _ncm_spectral_tensor_lanes (c, nf, 8, K, s, fval);
 
     x    += 8 * nf;
     fval += 8;
@@ -2554,14 +2602,7 @@ _ncm_spectral_tensor_dense_run_n (const gdouble *c, const guint *K, const gdoubl
   }
 
   for (j = 0; j < n; j++)
-  {
-    gdouble sj[4];
-
-    for (i = 0; i < nf; i++)
-      sj[i] = (2.0 * x[nf * j + i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
-
-    fval[j] = (nf == 1) ? _ncm_spectral_tensor_clenshaw_1 (c, K[0], sj[0]) : _ncm_spectral_tensor_dense_basis (c, K, nf, sj);
-  }
+    fval[j] = _ncm_spectral_tensor_dense_point (c, K, lower, upper, nf, &x[nf * j]);
 }
 
 /*
@@ -2571,7 +2612,8 @@ _ncm_spectral_tensor_dense_run_n (const gdouble *c, const guint *K, const gdoubl
  * time as in ncm_spectral_tensor_eval_on(). The DENSE panels of eval_array and the reduced
  * panels of eval_slice_array are both summed here.
  */
-static void
+static inline __attribute__ ((always_inline)) void
+
 _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval)
 {
   gboolean lanes = (nf <= 4);
@@ -2583,32 +2625,8 @@ _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble 
 
   if (!lanes)
   {
-    gdouble s[NCM_SPECTRAL_TENSOR_MAX_VARS];
-
     for (j = 0; j < n; j++)
-    {
-      for (i = 0; i < nf; i++)
-        s[i] = (2.0 * x[nf * j + i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
-
-      switch (nf)
-      {
-        case 1:
-          fval[j] = _ncm_spectral_tensor_clenshaw_1 (c, K[0], s[0]);
-          break;
-        case 2:
-          fval[j] = _ncm_spectral_tensor_dense_basis (c, K, 2, s);
-          break;
-        case 3:
-          fval[j] = _ncm_spectral_tensor_dense_basis (c, K, 3, s);
-          break;
-        case 4:
-          fval[j] = _ncm_spectral_tensor_dense_basis (c, K, 4, s);
-          break;
-        default:
-          fval[j] = _ncm_spectral_tensor_dense_clenshaw (c, K, nf, s);
-          break;
-      }
-    }
+      fval[j] = _ncm_spectral_tensor_dense_point (c, K, lower, upper, nf, &x[(gsize) nf * j]);
 
     return;
   }
