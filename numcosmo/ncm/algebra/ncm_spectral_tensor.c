@@ -1931,16 +1931,29 @@ _ncm_spectral_tensor_eval_on_tucker (NcmSpectralTensor *st, guint p, guint n_var
 }
 
 /*
- * Largest number of coefficients in a variable of the sums of several points at once: that
- * of a panel at the default level-cap of NcmSpectralTensorBuilder, 2^7 + 1. The values
- * T_k (s_i) of the points of a pass are on the stack.
+ * Largest number of coefficients in a variable of the sums of several points at once of
+ * three or four variables: that of a panel at the default level-cap of
+ * NcmSpectralTensorBuilder, 2^7 + 1. The values T_k (s_i) of the points of a pass are on the
+ * stack; one variable, summed by Clenshaw recurrences, has no such limit.
  */
 #define NCM_SPECTRAL_TENSOR_LANES_K_MAX (129)
 
 /*
+ * Largest K_0 K_1 of a panel of two variables summed by the nested Clenshaw recurrences in a
+ * pass of 8 points; a larger panel, and a pass of 4, are summed from the values T_k (s_i).
+ * The recurrences take two dependent operations per coefficient and point, the values one
+ * multiply-add once they are computed: on a Zen 5 core the recurrences took 0.61-0.82 of the
+ * time of the values for K_0 = K_1 <= 17 and 1.15 of it for K_0 = K_1 = 33.
+ */
+#define NCM_SPECTRAL_TENSOR_CLENSHAW_2_MAX (400)
+
+/*
  * The series of a panel of n_vars variables, one to four, at M points at once: s[i][j] is
- * the Chebyshev variable i of point j. With one variable, M Clenshaw recurrences. With two
- * to four, the values T[i][k][j] = T_k (s_i) of point j by the three-term recurrence, then
+ * the Chebyshev variable i of point j. With one variable, M Clenshaw recurrences. With two,
+ * a pass of 8 points and at most NCM_SPECTRAL_TENSOR_CLENSHAW_2_MAX coefficients, 8 nested
+ * Clenshaw recurrences: the outer one over k1 of the rows R_k1 (s_0), each the inner one over
+ * k0, the rows taken two at a time, two independent inner recurrences per point that the
+ * processor overlaps. Otherwise, with two to four variables, the values T[i][k][j] = T_k (s_i) of point j by the three-term recurrence, then
  * the sums with every coefficient loaded once and multiplied into the M points: the loops
  * over the points are over M entries, a constant at the call site, as n_vars is. Every sum
  * runs from the last index to the first, so that the terms of a decaying series are added
@@ -1975,6 +1988,104 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
 
     for (j = 0; j < M; j++)
       out[j] = s[0][j] * b1[j] - b2[j] + c[0];
+  }
+  else if ((n_vars == 2) && (M == 8) && ((gsize) K[0] * K[1] <= NCM_SPECTRAL_TENSOR_CLENSHAW_2_MAX))
+  {
+    const guint K0 = K[0];
+    gdouble s02[8], s12[8], B1[8], B2[8];
+    gint l = (gint) K[1] - 1;
+
+    #pragma omp simd
+
+    for (j = 0; j < M; j++)
+    {
+      s02[j] = 2.0 * s[0][j];
+      s12[j] = 2.0 * s[1][j];
+      B1[j]  = 0.0;
+      B2[j]  = 0.0;
+    }
+
+    for ( ; l >= 1; l -= 2)
+    {
+      const gdouble *ra = c + (gsize) l * K0;
+      const gdouble *rb = c + (gsize) (l - 1) * K0;
+      gdouble a1[8], a2[8], d1[8], d2[8];
+      gint kk;
+
+      #pragma omp simd
+
+      for (j = 0; j < M; j++)
+        a1[j] = a2[j] = d1[j] = d2[j] = 0.0;
+
+      for (kk = (gint) K0 - 1; kk >= 1; kk--)
+      {
+        const gdouble ca = ra[kk];
+        const gdouble cb = rb[kk];
+
+        #pragma omp simd
+
+        for (j = 0; j < M; j++)
+        {
+          const gdouble a0 = s02[j] * a1[j] - a2[j] + ca;
+          const gdouble d0 = s02[j] * d1[j] - d2[j] + cb;
+
+          a2[j] = a1[j];
+          a1[j] = a0;
+          d2[j] = d1[j];
+          d1[j] = d0;
+        }
+      }
+
+      #pragma omp simd
+
+      for (j = 0; j < M; j++)
+      {
+        const gdouble Ra = s[0][j] * a1[j] - a2[j] + ra[0];
+        const gdouble Rb = s[0][j] * d1[j] - d2[j] + rb[0];
+        const gdouble Bl = s12[j] * B1[j] - B2[j] + Ra;
+
+        if (l - 1 > 0)
+        {
+          B2[j] = Bl;
+          B1[j] = s12[j] * Bl - B1[j] + Rb;
+        }
+        else
+        {
+          out[j] = s[1][j] * Bl - B1[j] + Rb;
+        }
+      }
+    }
+
+    if (l == 0)
+    {
+      gdouble a1[8], a2[8];
+      gint kk;
+
+      #pragma omp simd
+
+      for (j = 0; j < M; j++)
+        a1[j] = a2[j] = 0.0;
+
+      for (kk = (gint) K0 - 1; kk >= 1; kk--)
+      {
+        const gdouble ca = c[kk];
+
+        #pragma omp simd
+
+        for (j = 0; j < M; j++)
+        {
+          const gdouble a0 = s02[j] * a1[j] - a2[j] + ca;
+
+          a2[j] = a1[j];
+          a1[j] = a0;
+        }
+      }
+
+      #pragma omp simd
+
+      for (j = 0; j < M; j++)
+        out[j] = s[1][j] * B1[j] - B2[j] + (s[0][j] * a1[j] - a2[j] + c[0]);
+    }
   }
   else
   {
@@ -2466,7 +2577,8 @@ _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble 
   gboolean lanes = (nf <= 4);
   guint i, j;
 
-  for (i = 0; lanes && (i < nf); i++)
+  /* One variable stores nothing but the recurrences: any number of coefficients */
+  for (i = 0; lanes && (nf > 1) && (i < nf); i++)
     lanes = (K[i] <= NCM_SPECTRAL_TENSOR_LANES_K_MAX);
 
   if (!lanes)
