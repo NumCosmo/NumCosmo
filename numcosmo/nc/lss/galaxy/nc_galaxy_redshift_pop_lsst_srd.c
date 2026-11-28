@@ -29,10 +29,21 @@
 /**
  * NcGalaxyRedshiftPopLSSTSRD:
  *
- * Class describing galaxy sample redshift distributions as in LSST-SRD.
+ * Galaxy redshift distribution of the LSST DESC Science Requirements Document.
  *
- * Class defining a galaxy sample redshift distribution as described in the LSST
- * Science Roadmap Document,
+ * The true redshift of a galaxy in the sample has the density
+ * $$
+ * p(z) \propto z^\beta \exp\left[-\left(\frac{z}{z_0}\right)^\alpha\right],
+ * $$
+ * normalized on the interval $[z_\mathrm{min}, z_\mathrm{max}]$ set by
+ * #NcGalaxyRedshiftPop:lim, where $\alpha$, $\beta$ and $z_0$ are the parameters
+ * #NcGalaxyRedshiftPopLSSTSRD:alpha, #NcGalaxyRedshiftPopLSSTSRD:beta and
+ * #NcGalaxyRedshiftPopLSSTSRD:z0. The constructors
+ * nc_galaxy_redshift_pop_lsst_srd_new_y1_source(),
+ * nc_galaxy_redshift_pop_lsst_srd_new_y1_lens(),
+ * nc_galaxy_redshift_pop_lsst_srd_new_y10_source() and
+ * nc_galaxy_redshift_pop_lsst_srd_new_y10_lens() set the parameters of the document's
+ * Y1 and Y10 source and lens samples.
  *
  */
 

@@ -286,6 +286,13 @@ def test_generate_clusters_from_halos_real_only() -> None:
     # R200c consistent with the helper (uses true mass).
     expected = mg.get_R200c(np.exp(np.asarray(clusters["Mass"])), clusters["z"])
     assert np.allclose(clusters["R200c"], np.asarray(expected), rtol=1e-12)
+    # RA and DEC are the direction of the jittered position.
+    x1, x2, x3 = mg.get_3D_coordinates(
+        clusters["RA"], clusters["DEC"], clusters["cluster_r"]
+    )
+    assert np.allclose(clusters["x1"], x1, rtol=1e-12)
+    assert np.allclose(clusters["x2"], x2, rtol=1e-12)
+    assert np.allclose(clusters["x3"], x3, rtol=1e-12)
 
 
 def test_generate_clusters_from_halos_purity_injects_fakes() -> None:

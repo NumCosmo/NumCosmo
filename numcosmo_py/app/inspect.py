@@ -258,19 +258,21 @@ class InspectClusterNCounts(InspectExperiment):
             )
             data_grid = data_vec.reshape((1, data_vec.size))
 
-        self._plot_data_vector(data_grid)
-        self._plot_covariance(cov)
+        figs = [self._plot_data_vector(data_grid), self._plot_covariance(cov)]
 
         if self.show_sij:
             fit_sij = ncounts.get_s_matrix()
             resample_sij = ncounts.get_resample_s_matrix()
             if fit_sij is not None or resample_sij is not None:
-                self._plot_sij(fit_sij, resample_sij)
+                figs.append(self._plot_sij(fit_sij, resample_sij))
             else:
                 self.console.print("No S_ij matrices available to plot.")
 
         if self.show_plot:
             plt.show()
+
+        for fig in figs:
+            plt.close(fig)
 
         self.close_logging()
 
@@ -283,8 +285,8 @@ class InspectClusterNCounts(InspectExperiment):
         fig.savefig(out_file, dpi=self.dpi, bbox_inches="tight")
         self.console.print(f"Saved figure: {out_file}")
 
-    def _plot_data_vector(self, data_grid: np.ndarray) -> None:
-        """Plot data-vector heatmap."""
+    def _plot_data_vector(self, data_grid: np.ndarray) -> plt.Figure:
+        """Plot data-vector heatmap and return its figure."""
         plot_data = data_grid
         if self.log_data:
             # Clip at tiny positive values to keep finite log colors.
@@ -299,9 +301,10 @@ class InspectClusterNCounts(InspectExperiment):
         ax.set_title("Cluster-count data vector")
         fig.tight_layout()
         self._save_or_note(fig, "data_vector")
+        return fig
 
-    def _plot_covariance(self, cov: np.ndarray) -> None:
-        """Plot covariance and correlation heatmaps."""
+    def _plot_covariance(self, cov: np.ndarray) -> plt.Figure:
+        """Plot covariance and correlation heatmaps and return their figure."""
         std = np.sqrt(np.clip(np.diag(cov), 1.0e-300, None))
         corr = cov / np.outer(std, std)
 
@@ -328,13 +331,14 @@ class InspectClusterNCounts(InspectExperiment):
 
         fig.tight_layout()
         self._save_or_note(fig, "covariance")
+        return fig
 
     def _plot_sij(
         self,
         fit_sij: Ncm.Matrix | None,
         resample_sij: Ncm.Matrix | None,
-    ) -> None:
-        """Plot available S_ij matrices."""
+    ) -> plt.Figure:
+        """Plot available S_ij matrices and return their figure."""
         fit_arr = fit_sij.to_numpy() if fit_sij is not None else None
         resample_arr = resample_sij.to_numpy() if resample_sij is not None else None
 
@@ -364,6 +368,7 @@ class InspectClusterNCounts(InspectExperiment):
 
         fig.tight_layout()
         self._save_or_note(fig, "sij")
+        return fig
 
 
 class GalaxyShapeIntegrandComponent(StrEnum):
@@ -798,4 +803,5 @@ class InspectGalaxyShapeIntegrand(InspectExperiment):
         if self.show_plot:
             plt.show()
 
+        plt.close(fig)
         self.close_logging()

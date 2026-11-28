@@ -80,6 +80,8 @@ void test_ncm_fit_esmcmc_parity_apes_serial_vs_threaded (void);
 void test_ncm_fit_esmcmc_apes_settings_survive_rebuild (void);
 void test_ncm_fit_esmcmc_apes_properties_forwarded (void);
 void test_ncm_fit_esmcmc_apes_desc (void);
+void test_ncm_fit_esmcmc_apes_walker_count (void);
+void test_ncm_fit_esmcmc_apes_walker_count_subprocess (void);
 void test_ncm_fit_esmcmc_phase_label (void);
 void test_ncm_fit_esmcmc_phase_markovian_subprocess (void);
 void test_ncm_fit_esmcmc_phase_exploration_subprocess (void);
@@ -162,6 +164,8 @@ test_ncm_fit_esmcmc_main (gint argc, gchar *argv[], TestNcmFitESMCMCMode mode)
     g_test_add_func ("/ncm/fit/esmcmc/apes/settings_survive_rebuild", &test_ncm_fit_esmcmc_apes_settings_survive_rebuild);
     g_test_add_func ("/ncm/fit/esmcmc/apes/properties_forwarded", &test_ncm_fit_esmcmc_apes_properties_forwarded);
     g_test_add_func ("/ncm/fit/esmcmc/apes/desc", &test_ncm_fit_esmcmc_apes_desc);
+    g_test_add_func ("/ncm/fit/esmcmc/apes/walker_count", &test_ncm_fit_esmcmc_apes_walker_count);
+    g_test_add_func ("/ncm/fit/esmcmc/apes/walker_count/subprocess", &test_ncm_fit_esmcmc_apes_walker_count_subprocess);
 
     g_test_add_func ("/ncm/fit/esmcmc/phase/label", &test_ncm_fit_esmcmc_phase_label);
     g_test_add_func ("/ncm/fit/esmcmc/phase/markovian/subprocess", &test_ncm_fit_esmcmc_phase_markovian_subprocess);
@@ -1664,6 +1668,35 @@ test_ncm_fit_esmcmc_apes_desc (void)
   g_assert_cmpstr (ncm_fit_esmcmc_walker_opts (walker), ==,
                    "weights=uniform:over-smooth=1:cross-validation=none");
 
+  ncm_fit_esmcmc_walker_apes_free (apes);
+}
+
+void
+test_ncm_fit_esmcmc_apes_walker_count (void)
+{
+  /* Ten walkers per block in eight dimensions are enough for points-per-dim 1 (8 needed)
+   * and not for the default 12 (96 needed). The walker count is checked when the run
+   * starts, so a configuration may pass through the default in any setter order. */
+  NcmFitESMCMCWalkerAPES *apes = ncm_fit_esmcmc_walker_apes_new (20, 8);
+  NcmFitESMCMCWalker *walker   = NCM_FIT_ESMCMC_WALKER (apes);
+
+  ncm_fit_esmcmc_walker_apes_set_k_type (apes, NCM_FIT_ESMCMC_WALKER_APES_KTYPE_ST3);
+  ncm_fit_esmcmc_walker_apes_set_vkde_points_per_dim (apes, 1.0);
+  ncm_fit_esmcmc_walker_start_run (walker, TRUE, 0);
+  ncm_fit_esmcmc_walker_end_run (walker);
+  ncm_fit_esmcmc_walker_apes_free (apes);
+
+  g_test_trap_subprocess ("/ncm/fit/esmcmc/apes/walker_count/subprocess", 0, G_TEST_SUBPROCESS_DEFAULT);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*points-per-dim x dimension (12 x 8 = 96)*");
+}
+
+void
+test_ncm_fit_esmcmc_apes_walker_count_subprocess (void)
+{
+  NcmFitESMCMCWalkerAPES *apes = ncm_fit_esmcmc_walker_apes_new (20, 8);
+
+  ncm_fit_esmcmc_walker_start_run (NCM_FIT_ESMCMC_WALKER (apes), TRUE, 0);
   ncm_fit_esmcmc_walker_apes_free (apes);
 }
 
