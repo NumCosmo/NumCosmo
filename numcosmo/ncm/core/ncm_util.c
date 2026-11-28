@@ -37,7 +37,6 @@
 
 #include "ncm/core/ncm_util.h"
 #include "ncm/core/ncm_memory_pool.h"
-#include "numcosmo/nc/background/nc_hicosmo.h"
 
 #ifndef NUMCOSMO_GIR_SCAN
 #include <gsl/gsl_sf_legendre.h>
