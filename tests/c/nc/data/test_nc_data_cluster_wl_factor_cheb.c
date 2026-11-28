@@ -92,6 +92,9 @@ void test_nc_data_cluster_wl_factor_cheb_stored_errors_subprocess (void);
 void test_nc_data_cluster_wl_factor_cheb_level_min (void);
 void test_nc_data_cluster_wl_factor_cheb_level_min_subprocess (void);
 
+void test_nc_data_cluster_wl_factor_resample_cap (void);
+void test_nc_data_cluster_wl_factor_resample_cap_subprocess (void);
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -136,6 +139,8 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/data_cluster_wl_factor/cheb/stored/errors/subprocess", &test_nc_data_cluster_wl_factor_cheb_stored_errors_subprocess);
   g_test_add_func ("/nc/data_cluster_wl_factor/cheb/level_min", &test_nc_data_cluster_wl_factor_cheb_level_min);
   g_test_add_func ("/nc/data_cluster_wl_factor/cheb/level_min/subprocess", &test_nc_data_cluster_wl_factor_cheb_level_min_subprocess);
+  g_test_add_func ("/nc/data_cluster_wl_factor/resample_cap", &test_nc_data_cluster_wl_factor_resample_cap);
+  g_test_add_func ("/nc/data_cluster_wl_factor/resample_cap/subprocess", &test_nc_data_cluster_wl_factor_resample_cap_subprocess);
 
   g_test_run ();
 
@@ -707,5 +712,32 @@ test_nc_data_cluster_wl_factor_required_columns (TestNcDataClusterWLFactorCheb *
   nc_galaxy_shape_factor_free (shape_factor);
   nc_galaxy_redshift_factor_free (redshift_factor);
   nc_galaxy_position_factor_free (position_factor);
+}
+
+/* A cut beyond the reach of the position generator aborts the position resample with a
+ * message, instead of drawing forever */
+void
+test_nc_data_cluster_wl_factor_resample_cap (void)
+{
+  g_test_trap_subprocess ("/nc/data_cluster_wl_factor/resample_cap/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*galaxy 0: no position with projected radius in*");
+}
+
+void
+test_nc_data_cluster_wl_factor_resample_cap_subprocess (void)
+{
+  /* The box of test_catalog_default (half-width 0.2 deg at z = 0.5) reaches a few Mpc from
+   * the halo, so no draw lands in [100, 200] Mpc */
+  TestNcDataClusterWLFactorCheb test;
+  NcmRNG *rng = ncm_rng_seeded_new (NULL, TEST_SEED);
+
+  test_nc_data_cluster_wl_factor_cheb_new (&test, &test_catalog_default);
+  nc_data_cluster_wl_factor_set_cut (test.dcwlf, 100.0, 200.0);
+  nc_data_cluster_wl_factor_set_resample_flag (test.dcwlf, NC_DATA_CLUSTER_WL_RESAMPLE_FLAG_POSITION);
+  ncm_data_resample (NCM_DATA (test.dcwlf), test.mset, rng);
+
+  test_nc_data_cluster_wl_factor_cheb_free (&test, &test_catalog_default);
+  ncm_rng_free (rng);
 }
 
