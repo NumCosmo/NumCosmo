@@ -522,7 +522,8 @@ ncm_fit_esmcmc_walker_apes_class_init (NcmFitESMCMCWalkerAPESClass *klass)
    *
    * See #NcmStatsDistVKDE:points-per-dim; ignored for the KDE method. Default: 12.
    * Values around 25 do about as well, so roughly 12 to 25 is the useful range; 0
-   * falls back to #NcmFitESMCMCWalkerAPES:local-frac.
+   * falls back to #NcmFitESMCMCWalkerAPES:local-frac. A run aborts at its start when a
+   * half-ensemble has fewer than points-per-dim x dimension walkers.
    *
    */
   g_object_class_install_property (object_class,
@@ -790,7 +791,6 @@ _ncm_fit_esmcmc_walker_apes_set_sys (NcmFitESMCMCWalker *walker)
         {
           self->sd0 = NCM_STATS_DIST (ncm_stats_dist_vkde_new (kernel, self->cv_type));
           self->sd1 = NCM_STATS_DIST (ncm_stats_dist_vkde_new (kernel, self->cv_type));
-          _ncm_fit_esmcmc_walker_apes_vkde_check_sizes (walker);
           break;
         }
         default:
@@ -839,14 +839,12 @@ _ncm_fit_esmcmc_walker_apes_set_sys (NcmFitESMCMCWalker *walker)
     {
       ncm_stats_dist_vkde_set_local_frac (NCM_STATS_DIST_VKDE (self->sd0), self->local_frac);
       ncm_stats_dist_vkde_set_local_frac (NCM_STATS_DIST_VKDE (self->sd1), self->local_frac);
-      _ncm_fit_esmcmc_walker_apes_vkde_check_sizes (walker);
     }
 
     if (self->method == NCM_FIT_ESMCMC_WALKER_APES_METHOD_VKDE)
     {
       ncm_stats_dist_vkde_set_points_per_dim (NCM_STATS_DIST_VKDE (self->sd0), self->vkde_points_per_dim);
       ncm_stats_dist_vkde_set_points_per_dim (NCM_STATS_DIST_VKDE (self->sd1), self->vkde_points_per_dim);
-      _ncm_fit_esmcmc_walker_apes_vkde_check_sizes (walker);
     }
 
     ncm_stats_dist_kde_set_cov_type (NCM_STATS_DIST_KDE (self->sd0), self->cov_type);
@@ -1114,6 +1112,11 @@ _ncm_fit_esmcmc_walker_apes_start_run (NcmFitESMCMCWalker *walker, gboolean init
   NcmFitESMCMCWalkerAPESPrivate * const self = ncm_fit_esmcmc_walker_apes_get_instance_private (apes);
   const gboolean configured                  = (self->exploration > 0) || (self->exploration_qratio_floor > 0.0);
   const gboolean capped_out                  = (self->exploration > 0) && (exploration_done >= self->exploration);
+
+  /* The walker count is checked against the complete configuration: the setters may run
+   * in any order, and an intermediate state may need more walkers than the final one. */
+  if (self->method == NCM_FIT_ESMCMC_WALKER_APES_METHOD_VKDE)
+    _ncm_fit_esmcmc_walker_apes_vkde_check_sizes (walker);
 
   /* The phase exists to remove the stragglers of the initial ensemble: armed only while
    * the chain has no Markovian rows (a fresh start, or a resume of an interrupted phase),
@@ -1709,7 +1712,6 @@ ncm_fit_esmcmc_walker_apes_set_vkde_points_per_dim (NcmFitESMCMCWalkerAPES *apes
   {
     ncm_stats_dist_vkde_set_points_per_dim (NCM_STATS_DIST_VKDE (self->sd0), points_per_dim);
     ncm_stats_dist_vkde_set_points_per_dim (NCM_STATS_DIST_VKDE (self->sd1), points_per_dim);
-    _ncm_fit_esmcmc_walker_apes_vkde_check_sizes (NCM_FIT_ESMCMC_WALKER (apes));
   }
 }
 
@@ -1921,8 +1923,6 @@ ncm_fit_esmcmc_walker_apes_set_local_frac (NcmFitESMCMCWalkerAPES *apes, gdouble
 
   ncm_stats_dist_vkde_set_local_frac (NCM_STATS_DIST_VKDE (self->sd0), local_frac);
   ncm_stats_dist_vkde_set_local_frac (NCM_STATS_DIST_VKDE (self->sd1), local_frac);
-
-  _ncm_fit_esmcmc_walker_apes_vkde_check_sizes (NCM_FIT_ESMCMC_WALKER (apes));
 }
 
 /**
