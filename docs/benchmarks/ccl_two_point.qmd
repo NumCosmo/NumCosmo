@@ -573,7 +573,8 @@ display(Markdown(df.to_markdown(index=False, colalign=["left"] * len(df.columns)
 For CMB lensing, tSZ, weak lensing and number counts, the spectra deviate by at most
 $1.2 \times 10^{-5}$ on average. The largest deviations, up to $4.0 \times 10^{-3}$ for
 CMB lensing, tSZ and weak lensing, are at isolated multipoles where CCL's Limber
-integration fails. The ISW autocorrelation deviates by $2.4 \times 10^{-2}$ on average
+integration (GSL `qag`, relative tolerance $10^{-4}$) returns an inaccurate value and
+reports convergence. The ISW autocorrelation deviates by $2.4 \times 10^{-2}$ on average
 in the sets without massive neutrinos, from CCL's growth function at $z \gtrsim 10$.
 
 The Setup + $C_\ell$ column includes NumCosmo's construction and not CCL's, which is
