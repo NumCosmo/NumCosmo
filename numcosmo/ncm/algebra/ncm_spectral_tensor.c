@@ -2021,27 +2021,23 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
       }
     }
 
-    /*
-     * Every sum over an index is an innermost loop, the points of the pass unrolled inside it:
-     * the values u of the rows of a block are stored, then summed over k1 in a loop of their
-     * own, and so the blocks over k2 and k3. Accumulated across an outer loop instead, as
-     * acc1 over k1 around the loop over k0, the 8 sums were left in scalar registers in some
-     * of the functions this code is inlined into (8 scalar multiply-adds and the extraction
-     * of the lanes of u at every row, 1.3 times the instructions). The order of the sums is
-     * that of the nested loops.
-     */
-    gdouble R[NCM_SPECTRAL_TENSOR_LANES_K_MAX][8];  /* u of the row k1 of the current block */
-    gdouble B2[NCM_SPECTRAL_TENSOR_LANES_K_MAX][8]; /* the series of the block k2 in the first two variables */
-    gdouble B3[NCM_SPECTRAL_TENSOR_LANES_K_MAX][8]; /* the series of the block k3 in the first three variables */
+    for (j = 0; j < M; j++)
+      acc3[j] = 0.0;
 
     for (k3 = K3; k3-- > 0; )
     {
       gdouble acc2[8];
 
+      for (j = 0; j < M; j++)
+        acc2[j] = 0.0;
+
       for (k2 = K2; k2-- > 0; )
       {
         const gdouble *block = c + ((gsize) k3 * K2 + k2) * K1 * K0;
         gdouble acc1[8];
+
+        for (j = 0; j < M; j++)
+          acc1[j] = 0.0;
 
         for (k1 = K1; k1-- > 0; )
         {
@@ -2060,62 +2056,128 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
           }
 
           for (j = 0; j < M; j++)
-            R[k1][j] = u[j];
+            acc1[j] += T[1][k1][j] * u[j];
         }
 
-        for (j = 0; j < M; j++)
-          acc1[j] = 0.0;
-
-        for (k1 = K1; k1-- > 0; )
-        {
+        if (n_vars > 2)
           for (j = 0; j < M; j++)
-            acc1[j] += T[1][k1][j] * R[k1][j];
-        }
+            acc2[j] += T[2][k2][j] * acc1[j];
 
-        for (j = 0; j < M; j++)
-          B2[k2][j] = acc1[j];
+        else
+          for (j = 0; j < M; j++)
+            acc2[j] = acc1[j];
       }
 
-      if (n_vars > 2)
-      {
+      if (n_vars > 3)
         for (j = 0; j < M; j++)
-          acc2[j] = 0.0;
+          acc3[j] += T[3][k3][j] * acc2[j];
 
-        for (k2 = K2; k2-- > 0; )
-        {
-          for (j = 0; j < M; j++)
-            acc2[j] += T[2][k2][j] * B2[k2][j];
-        }
-      }
       else
-      {
         for (j = 0; j < M; j++)
-          acc2[j] = B2[0][j];
-      }
-
-      for (j = 0; j < M; j++)
-        B3[k3][j] = acc2[j];
-    }
-
-    if (n_vars > 3)
-    {
-      for (j = 0; j < M; j++)
-        acc3[j] = 0.0;
-
-      for (k3 = K3; k3-- > 0; )
-      {
-        for (j = 0; j < M; j++)
-          acc3[j] += T[3][k3][j] * B3[k3][j];
-      }
-    }
-    else
-    {
-      for (j = 0; j < M; j++)
-        acc3[j] = B3[0][j];
+          acc3[j] = acc2[j];
     }
 
     for (j = 0; j < M; j++)
       out[j] = acc3[j];
+  }
+}
+
+/*
+ * The series of panel p at the n consecutive points of x, for n_vars from one to four and at
+ * most NCM_SPECTRAL_TENSOR_LANES_K_MAX coefficients in each variable: passes of 8 points,
+ * then one of 4, then the points left one at a time. Always inlined, n_vars a constant.
+ */
+static inline __attribute__ ((always_inline)) void
+
+_ncm_spectral_tensor_eval_on_run (NcmSpectralTensor *st, guint p, const guint n_vars, guint n, const gdouble *x, gdouble *fval)
+{
+  const NcmSpectralTensorPanel *pn = &g_array_index (st->panels, NcmSpectralTensorPanel, p);
+  const gdouble *lower             = &g_array_index (st->node_bounds, gdouble, (gsize) 2 * n_vars * pn->node);
+  const gdouble *upper             = lower + n_vars;
+  const guint *K                   = &g_array_index (st->n_coeffs, guint, (gsize) n_vars * p);
+  const gdouble *c                 = &g_array_index (st->coeffs, gdouble, pn->offset);
+  gdouble s[4][8];
+  guint i, j;
+
+  while (n >= 8)
+  {
+    for (i = 0; i < n_vars; i++)
+    {
+      for (j = 0; j < 8; j++)
+        s[i][j] = (2.0 * x[n_vars * j + i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
+    }
+
+    _ncm_spectral_tensor_lanes (c, n_vars, 8, K, s, fval);
+
+    x    += 8 * n_vars;
+    fval += 8;
+    n    -= 8;
+  }
+
+  if (n >= 4)
+  {
+    for (i = 0; i < n_vars; i++)
+    {
+      for (j = 0; j < 4; j++)
+        s[i][j] = (2.0 * x[n_vars * j + i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
+    }
+
+    _ncm_spectral_tensor_lanes (c, n_vars, 4, K, s, fval);
+
+    x    += 4 * n_vars;
+    fval += 4;
+    n    -= 4;
+  }
+
+  for (j = 0; j < n; j++)
+    fval[j] = ncm_spectral_tensor_eval_on (st, p, n_vars, &x[n_vars * j]);
+}
+
+/*
+ * _ncm_spectral_tensor_eval_on_run() for the number of variables of st, one copy for each.
+ * The arrays of DENSE panels keep this driver of their own, master's, rather than the one of
+ * the reduced panels of slices (_ncm_spectral_tensor_dense_run()): with the same kernel inside,
+ * GCC's vectorizer cost model gave the shared driver's copies of _ncm_spectral_tensor_lanes()
+ * a worse vectorization of the sums (the 8 accumulators in scalar registers, up to 1.3 times
+ * the instructions), depending on the function it was inlined into.
+ */
+static void
+_ncm_spectral_tensor_eval_on_array (NcmSpectralTensor *st, guint p, guint n, const gdouble *x, gdouble *fval)
+{
+  const guint n_vars = st->n_vars;
+  const guint *K     = &g_array_index (st->n_coeffs, guint, (gsize) n_vars * p);
+  gboolean lanes     = (n_vars <= 4) && (n >= 4) &&
+                       (g_array_index (st->panels, NcmSpectralTensorPanel, p).format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE);
+  guint i, j;
+
+  for (i = 0; lanes && (i < n_vars); i++)
+    lanes = (K[i] <= NCM_SPECTRAL_TENSOR_LANES_K_MAX);
+
+  if (!lanes)
+  {
+    for (j = 0; j < n; j++)
+      fval[j] = ncm_spectral_tensor_eval_on (st, p, n_vars, &x[n_vars * j]);
+
+    return;
+  }
+
+  switch (n_vars)
+  {
+    case 1:
+      _ncm_spectral_tensor_eval_on_run (st, p, 1, n, x, fval);
+      break;
+
+    case 2:
+      _ncm_spectral_tensor_eval_on_run (st, p, 2, n, x, fval);
+      break;
+
+    case 3:
+      _ncm_spectral_tensor_eval_on_run (st, p, 3, n, x, fval);
+      break;
+
+    default:
+      _ncm_spectral_tensor_eval_on_run (st, p, 4, n, x, fval);
+      break;
   }
 }
 
@@ -2138,7 +2200,7 @@ _ncm_spectral_tensor_slice_scratch_get (void)
 
 static void _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, const gboolean expand, gdouble **block);
 
-static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_run (const gdouble * restrict c, const guint * restrict K, const gdouble * restrict lower, const gdouble * restrict upper, const guint nf, guint n, const gdouble * restrict x, gdouble * restrict fval);
+static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval);
 
 /*
  * The weights of the choice, for a run of n points on a TUCKER panel, between summing every
@@ -2256,9 +2318,9 @@ _ncm_spectral_tensor_eval_points (NcmSpectralTensor *st, const guint m, const gd
       const guint *K                   = &g_array_index (st->n_coeffs, guint, (gsize) n_vars * p);
       const gdouble *xr                = &x[(gsize) nf * j];
 
-      if (G_LIKELY ((m == 0) && (pn->format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE)))
+      if ((m == 0) && (pn->format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE))
       {
-        _ncm_spectral_tensor_dense_run (&g_array_index (st->coeffs, gdouble, pn->offset), K, lower, lower + n_vars, nf, run, xr, &fd[j]);
+        _ncm_spectral_tensor_eval_on_array (st, p, run, xr, &fd[j]);
       }
       else if (pn->format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_TUCKER)
       {
@@ -2567,8 +2629,8 @@ _ncm_spectral_tensor_dense_point (const gdouble *c, const guint *K, const gdoubl
  */
 static inline __attribute__ ((always_inline)) void
 
-_ncm_spectral_tensor_dense_run_n (const gdouble * restrict c, const guint * restrict K, const gdouble * restrict lower,
-                                  const gdouble * restrict upper, const guint nf, guint n, const gdouble * restrict x, gdouble * restrict fval)
+_ncm_spectral_tensor_dense_run_n (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n,
+                                  const gdouble *x, gdouble *fval)
 {
   gdouble s[4][8];
   guint i, j;
@@ -2612,7 +2674,7 @@ _ncm_spectral_tensor_dense_run_n (const gdouble * restrict c, const guint * rest
  */
 static inline __attribute__ ((always_inline)) void
 
-_ncm_spectral_tensor_dense_run (const gdouble * restrict c, const guint * restrict K, const gdouble * restrict lower, const gdouble * restrict upper, const guint nf, guint n, const gdouble * restrict x, gdouble * restrict fval)
+_ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval)
 {
   gboolean lanes = (nf <= 4);
   guint i, j;
