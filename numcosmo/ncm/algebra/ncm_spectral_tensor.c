@@ -2792,6 +2792,16 @@ _ncm_spectral_tensor_eval_points (NcmSpectralTensor *st, const guint m, const gd
 
   fd = &g_array_index (*fval, gdouble, 0);
 
+  /* An array on a filled DENSE table of one panel: every point is on it (inside the domain, or
+   * clamped to it as by ncm_spectral_tensor_find_panel()), one run without a search */
+  if ((m == 0) && (st->panels->len == 1) && (st->n_empty == 0) &&
+      (g_array_index (st->panels, NcmSpectralTensorPanel, 0).format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE))
+  {
+    _ncm_spectral_tensor_eval_on_array (st, 0, n_points, x, fd);
+
+    return;
+  }
+
   if (m > 0)
   {
     sw = _ncm_spectral_tensor_work_get ();
