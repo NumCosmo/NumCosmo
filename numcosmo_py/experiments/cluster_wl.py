@@ -361,6 +361,13 @@ class GalaxyShapeFactorGenBase(BaseModel):
         """Return the shape factor for the Data orchestrator."""
         return self._factor
 
+    def check_free_params(self, mset: Ncm.MSet) -> None:
+        """Raise ValueError when mset frees a parameter the shape factor refuses.
+
+        Only ``NcGalaxyShapeFactorWtG`` refuses free parameters; without this
+        check its prepare aborts the process.
+        """
+
     def write_calib(self, obs: Nc.GalaxyWLObs, i: int, rng: Ncm.RNG) -> None:
         """Write calibration inputs to the Data orchestrator.
 
@@ -537,11 +544,101 @@ class GalaxyShapeFactorGenMomentsTilt(GalaxyShapeFactorGenBase):
         )
 
 
+DEFAULT_SHAPE_WTG_RESPONSIVITY = 1.0
+DEFAULT_SHAPE_WTG_E_RMS = 0.36
+DEFAULT_SHAPE_WTG_STD_E_RMS = 0.01
+
+
+class GalaxyShapeFactorGenWtG(GalaxyShapeFactorGenBase):
+    """Tangential shear-estimator likelihood of Applegate et al. (2014)
+    (``NcGalaxyShapeFactorWtG``).
+
+    Needs the shear scatter ``--shape-dist shear_scatter``. ``responsivity`` is
+    written to the ``responsivity`` column of every mock galaxy. With
+    ``sigma_from_catalog`` the width of the Gaussian core is the per-galaxy
+    ``e_rms`` column; the mock ``e_rms`` values are drawn as the ``e_rms`` of
+    ``gauss_local``, around ``e_rms`` with spread ``std_e_rms``. A real catalog
+    must carry these columns itself.
+    """
+
+    responsivity: Annotated[float, Field(gt=0.0)] = DEFAULT_SHAPE_WTG_RESPONSIVITY
+    sigma_from_catalog: bool = False
+    e_rms: Annotated[float, Field(gt=0.0)] = DEFAULT_SHAPE_WTG_E_RMS
+    std_e_rms: Annotated[float, Field(gt=0.0)] = DEFAULT_SHAPE_WTG_STD_E_RMS
+
+    _k_e_rms: float = PrivateAttr()
+    _theta_e_rms: float = PrivateAttr()
+
+    @staticmethod
+    def help_text() -> list[str]:
+        """Return the help text for this scheme."""
+        return [
+            "GalaxyShapeFactorGenWtG",
+            (
+                f"{_SHARED_SHAPE_FACTOR_HELP}, \n"
+                f"responsivity={DEFAULT_SHAPE_WTG_RESPONSIVITY}, "
+                "sigma_from_catalog=False, "
+                f"e_rms={DEFAULT_SHAPE_WTG_E_RMS}, "
+                f"std_e_rms={DEFAULT_SHAPE_WTG_STD_E_RMS}"
+            ),
+        ]
+
+    def model_post_init(self, _: Any, /) -> None:
+        """Build the shape factor and the mock e_rms sampling distribution."""
+        super().model_post_init(_)
+        self._k_e_rms = ((self.e_rms**2) / self.std_e_rms) ** 2
+        self._theta_e_rms = self.std_e_rms**2 / self.e_rms**2
+
+    def _build_shape_factor(self) -> Nc.GalaxyShapeFactor:
+        return Nc.GalaxyShapeFactorWtG.new(
+            self.ellip_conv.genum, self.sigma_from_catalog
+        )
+
+    def check_free_params(self, mset: Ncm.MSet) -> None:
+        """Raise ValueError on a free halo center, or a free sigma with sigma_from_catalog.
+
+        Raises:
+            ValueError: The right ascension or the declination of the halo is
+                free, or NcGalaxyShearScatter:sigma is free while
+                sigma_from_catalog is set.
+        """
+        hp = mset.peek(Nc.HaloPosition.id())
+        if hp is not None and any(
+            hp.param_get_ftype(p) == Ncm.ParamType.FREE
+            for p in (Nc.HaloPositionSParams.RA, Nc.HaloPositionSParams.DEC)
+        ):
+            raise ValueError(
+                "--shape-factor wtg projects on the direction of the halo center, "
+                "so NcHaloPosition:ra and NcHaloPosition:dec must not be free; "
+                "the default --parameter-list frees them."
+            )
+        gss = mset.peek(Nc.GalaxyShearScatter.id())
+        if (
+            self.sigma_from_catalog
+            and gss is not None
+            and gss.param_get_ftype(Nc.GalaxyShearScatterParams.SIGMA)
+            == Ncm.ParamType.FREE
+        ):
+            raise ValueError(
+                "--shape-factor wtg with sigma_from_catalog takes the width from the "
+                "catalog, so NcGalaxyShearScatter:sigma must not be free."
+            )
+
+    def write_calib(self, obs: Nc.GalaxyWLObs, i: int, rng: Ncm.RNG) -> None:
+        """Write the shared calibration inputs, the responsivity and the e_rms."""
+        super().write_calib(obs, i, rng)
+        obs.set(Nc.GALAXY_SHAPE_FACTOR_WTG_COL_RESPONSIVITY, i, self.responsivity)
+        if self.sigma_from_catalog:
+            e_rms = np.sqrt(rng.gamma_gen(self._k_e_rms, self._theta_e_rms))
+            obs.set(Nc.GALAXY_SHAPE_FACTOR_WTG_COL_E_RMS, i, e_rms)
+
+
 GalaxyShapeFactorGenTypes = (
     GalaxyShapeFactorGenVarAdd
     | GalaxyShapeFactorGenSpectral
     | GalaxyShapeFactorGenMomentsGauss
     | GalaxyShapeFactorGenMomentsTilt
+    | GalaxyShapeFactorGenWtG
 )
 
 
@@ -552,6 +649,7 @@ class ShapeFactorGen(StrEnum):
     SPECTRAL = (auto(), GalaxyShapeFactorGenSpectral)
     MOMENTS_GAUSS = (auto(), GalaxyShapeFactorGenMomentsGauss)
     MOMENTS_TILT = (auto(), GalaxyShapeFactorGenMomentsTilt)
+    WTG = (auto(), GalaxyShapeFactorGenWtG)
 
     def __new__(cls, value: str, _model_cls: type[GalaxyShapeFactorGenTypes]) -> Self:
         """Create a new instance of the enum.
@@ -816,8 +914,78 @@ class GalaxyShapeDistGenBeta(BaseModel):
         return f"{self.__class__.__name__}({args})"
 
 
+DEFAULT_SHAPE_DIST_SHEAR_SIGMA = 0.25
+DEFAULT_SHAPE_DIST_SHEAR_GAMMA = 0.0
+
+
+class GalaxyShapeDistGenShearScatter(BaseModel):
+    """Scatter of a linear shear estimate (``NcGalaxyShearScatter``), for
+    ``--shape-factor wtg``.
+
+    The density is a Voigt profile of Gaussian width ``sigma`` and Lorentzian
+    half width ``gamma``, both in reduced-shear units; ``gamma=0`` is the
+    Gaussian. ``include_noise`` adds the measurement noise of each galaxy, in
+    shear units, to the Gaussian core.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sigma: Annotated[float, Field(gt=0.0)] = DEFAULT_SHAPE_DIST_SHEAR_SIGMA
+    gamma: Annotated[float, Field(ge=0.0)] = DEFAULT_SHAPE_DIST_SHEAR_GAMMA
+    include_noise: bool = True
+
+    _gss: Nc.GalaxyShearScatter = PrivateAttr()
+
+    @staticmethod
+    def help_text() -> list[str]:
+        """Return the help text for the shear scatter."""
+        return [
+            "GalaxyShapeDistGenShearScatter",
+            (
+                f"sigma={DEFAULT_SHAPE_DIST_SHEAR_SIGMA}, "
+                f"gamma={DEFAULT_SHAPE_DIST_SHEAR_GAMMA}, include_noise=True"
+            ),
+        ]
+
+    @classmethod
+    def from_args(cls, args: list[str]) -> "GalaxyShapeDistGenShearScatter":
+        """Create a GalaxyShapeDistGenShearScatter from command line arguments."""
+        opts = parse_options_strict(args)
+        return cls.model_validate(opts)
+
+    def model_post_init(self, _: Any, /) -> None:
+        """Build the shear-scatter model."""
+        self._gss = Nc.GalaxyShearScatter.new()
+        self._gss["sigma"] = self.sigma
+        self._gss["gamma"] = self.gamma
+        self._gss.set_include_noise(self.include_noise)
+
+    def register_models(self, mset: Ncm.MSet) -> None:
+        """Register this shear-scatter model into mset."""
+        mset.set(self._gss)
+
+    def get_model(self) -> Ncm.Model:
+        """Return the model of the distribution."""
+        return self._gss
+
+    def get_mfuncs(self) -> list[Ncm.MSetFuncList]:
+        """No derived quantities: sigma and gamma are the fitted parameters."""
+        return []
+
+    def write_calib(self, obs: Nc.GalaxyWLObs, i: int, rng: Ncm.RNG) -> None:
+        """No per-galaxy input: sigma and gamma are global parameters."""
+
+    def __repr__(self):
+        """Return a string representation of the model."""
+        args = ", ".join(f"{k}={v!r}" for k, v in self.model_dump().items())
+        return f"{self.__class__.__name__}({args})"
+
+
 GalaxyShapeDistGenTypes = (
-    GalaxyShapeDistGenGauss | GalaxyShapeDistGenGaussLocal | GalaxyShapeDistGenBeta
+    GalaxyShapeDistGenGauss
+    | GalaxyShapeDistGenGaussLocal
+    | GalaxyShapeDistGenBeta
+    | GalaxyShapeDistGenShearScatter
 )
 
 
@@ -952,11 +1120,12 @@ def apply_shape_interp_bounds(obs: Nc.GalaxyWLObs, mset: Ncm.MSet) -> None:
 
 
 class GalaxyShapeDistGen(StrEnum):
-    """Galaxy shape distributions: the intrinsic-ellipticity populations."""
+    """Galaxy shape distributions: intrinsic-ellipticity populations and the shear scatter."""
 
     GAUSS = (auto(), GalaxyShapeDistGenGauss)
     GAUSS_LOCAL = (auto(), GalaxyShapeDistGenGaussLocal)
     BETA = (auto(), GalaxyShapeDistGenBeta)
+    SHEAR_SCATTER = (auto(), GalaxyShapeDistGenShearScatter)
 
     def __new__(cls, value: str, _model_cls: type[GalaxyShapeDistGenTypes]) -> Self:
         """Create a new instance of the enum.

@@ -801,6 +801,11 @@ class ClusterWL(ABC):
                 )
             mset.param_set_ftype(pindex.mid, pindex.pid, Ncm.ParamType.FREE)
 
+        try:
+            shape_gen.check_free_params(mset)
+        except ValueError as e:
+            raise typer.BadParameter(str(e), param_hint="--parameter-list") from e
+
         mset.prepare_fparam_map()
 
         ser.to_binfile(

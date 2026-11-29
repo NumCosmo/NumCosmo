@@ -232,13 +232,15 @@ def fixture_shape_factor(request) -> tuple[str, dict]:
 
 
 @pytest.fixture(name="shape_dist")
-def fixture_shape_dist() -> tuple[str, dict]:
-    """Fixture for the galaxy intrinsic-ellipticity population distribution.
+def fixture_shape_dist(shape_factor) -> tuple[str, dict]:
+    """Fixture for the galaxy shape distribution of the scheme of ``shape_factor``.
 
-    Every ShapeFactorGen scheme in ``shape_factor`` above is compatible with
-    a Gaussian population (see check_shape_dist_compat()), so this fixture
-    doesn't need to vary with the scheme the way shape_factor does.
+    The scheme wtg takes the shear scatter; every other scheme is compatible
+    with a Gaussian population (see check_shape_dist_compat()).
     """
+    if shape_factor[0] == ShapeFactorGen.WTG.value:
+        config = {"sigma": uniform(0.2, 0.4), "gamma": uniform(0.0, 0.05)}
+        return GalaxyShapeDistGen.SHEAR_SCATTER.value, config
     config = {"sigma": uniform(0.2, 0.4)}
     return GalaxyShapeDistGen.GAUSS.value, config
 
@@ -514,6 +516,9 @@ def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, shape_dist
     p_dist = shape_dist[0]
     for key, value in shape_dist[1].items():
         p_dist += f" {key}={str(value)}"
+    is_wtg = shape_factor[0] == ShapeFactorGen.WTG.value
+    # wtg refuses the free halo center of the default --parameter-list.
+    wtg_args = ["--parameter-list=NcHaloMassSummary:log10MDelta"] if is_wtg else []
     result = runner.invoke(
         app,
         [
@@ -524,7 +529,8 @@ def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, shape_dist
             f"--shape-dist={p_dist}",
             "--summary",
             "--seed=42",
-        ],
+        ]
+        + wtg_args,
     )
     assert result.exit_code == 0, result.output
 
@@ -544,7 +550,8 @@ def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, shape_dist
     mset = cast(Ncm.MSet, experiment.get("model-set"))
     cluster_data = cast(Nc.DataClusterWLFactor, dataset.get_data(0))
     obs = cluster_data.peek_obs()
-    s_dist_model = cast(Nc.GalaxyShapePopGauss, mset.peek_by_name("NcGalaxyShapePop"))
+    s_dist_name = "NcGalaxyShearScatter" if is_wtg else "NcGalaxyShapePop"
+    s_dist_model = cast(Ncm.Model, mset.peek_by_name(s_dist_name))
 
     assert s_dist_model["sigma"] == shape_dist[1]["sigma"]
 
@@ -562,7 +569,10 @@ def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, shape_dist
 
         # The sheared intrinsic ellipticity has modulus at most 1; c enters
         # through the shear (background) or additively (foreground), and the
-        # noise is Gaussian with this galaxy's own std_noise.
+        # noise is Gaussian with this galaxy's own std_noise. wtg draws the
+        # estimate from the shear scatter, with no bound on its modulus.
+        if is_wtg:
+            continue
         assert abs(obs.get("epsilon_obs_1", i)) <= 1.0 + abs(c1) + 6.0 * std_noise
         assert abs(obs.get("epsilon_obs_2", i)) <= 1.0 + abs(c2) + 6.0 * std_noise
 
@@ -668,6 +678,9 @@ def test_cluster_wl_app_generate_shape_dist_bogus_type(experiment_file):
     "factor, dist",
     [
         ("var_add", "beta"),
+        ("wtg", "gauss"),
+        ("spectral", "shear_scatter"),
+        ("moments_gauss", "shear_scatter"),
     ],
 )
 def test_cluster_wl_app_generate_shape_dist_incompatible(experiment_file, factor, dist):
@@ -680,6 +693,7 @@ def test_cluster_wl_app_generate_shape_dist_incompatible(experiment_file, factor
             experiment_file.as_posix(),
             f"--shape-factor={factor}",
             f"--shape-dist={dist}",
+            "--parameter-list=NcHaloMassSummary:log10MDelta",
         ],
     )
     assert result.exit_code != 0, result.output
@@ -691,6 +705,79 @@ def test_cluster_wl_app_generate_shape_dist_incompatible(experiment_file, factor
         not experiment_file.exists()
     ), f"Experiment file {experiment_file} should not exist."
     assert not dataset_file.exists(), f"Dataset file {dataset_file} should not exist."
+
+
+def test_cluster_wl_app_generate_wtg(experiment_file):
+    """--shape-factor wtg writes the responsivity and, with sigma_from_catalog, the
+    e_rms of every galaxy; the shear scatter is registered with its options."""
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "cluster-wl",
+            experiment_file.as_posix(),
+            "--shape-factor=wtg responsivity=0.8 sigma_from_catalog=true "
+            "e_rms=0.3 std_e_rms=0.02",
+            "--shape-dist=shear_scatter sigma=0.2 gamma=0.01 include_noise=false",
+            "--parameter-list=NcHaloMassSummary:log10MDelta",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    dataset_file = experiment_file.with_suffix(".dataset.gvar")
+    dataset = cast(Ncm.Dataset, ser.from_binfile(dataset_file.as_posix()))
+    experiment = ser.dict_str_from_yaml_file(experiment_file.as_posix())
+    mset = cast(Ncm.MSet, experiment.get("model-set"))
+    cluster_data = cast(Nc.DataClusterWLFactor, dataset.get_data(0))
+    obs = cluster_data.peek_obs()
+
+    gss = cast(Nc.GalaxyShearScatter, mset.peek_by_name("NcGalaxyShearScatter"))
+    assert gss.get_sigma() == 0.2
+    assert gss.get_gamma() == 0.01
+    assert not gss.get_include_noise()
+
+    gsf = cluster_data.props.shape_factor
+    assert isinstance(gsf, Nc.GalaxyShapeFactorWtG)
+    assert gsf.get_sigma_from_catalog()
+
+    n = obs.len()
+    for i in range(n):
+        assert obs.get(Nc.GALAXY_SHAPE_FACTOR_WTG_COL_RESPONSIVITY, i) == 0.8
+    e_rms2 = np.array(
+        [obs.get(Nc.GALAXY_SHAPE_FACTOR_WTG_COL_E_RMS, i) ** 2 for i in range(n)]
+    )
+    # e_rms**2 is Gamma distributed with mean 0.3**2 and standard deviation 0.02.
+    assert np.all(e_rms2 > 0.0)
+    assert abs(np.mean(e_rms2) - 0.09) < 5.0 * 0.02 / np.sqrt(n)
+
+
+@pytest.mark.parametrize(
+    "factor, param",
+    [
+        ("wtg", "NcHaloPosition:ra"),
+        ("wtg", "NcHaloPosition:dec"),
+        ("wtg sigma_from_catalog=true", "NcGalaxyShearScatter:sigma"),
+    ],
+)
+def test_cluster_wl_app_generate_wtg_free_params(experiment_file, factor, param):
+    """--shape-factor wtg refuses a free halo center, and a free sigma with
+    sigma_from_catalog, as a usage error."""
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "cluster-wl",
+            experiment_file.as_posix(),
+            f"--shape-factor={factor}",
+            "--shape-dist=shear_scatter",
+            "--parameter-list=NcHaloMassSummary:log10MDelta",
+            f"--parameter-list={param}",
+        ],
+    )
+    assert result.exit_code != 0, result.output
+    assert "must not be free" in plain_output(result.output)
+    assert not experiment_file.exists()
 
 
 def test_cluster_model_position_data():
