@@ -164,6 +164,7 @@ term_scan () {
 hits=$(term_scan '[Cc]losure|CLOSURE' \
   ':(glob)numcosmo/ncm/specfunc/ncm_sbessel_*' \
   ':(glob)tests/python/ncm/specfunc/test_sbessel_*' \
+  ':(glob)tests/c/ncm/specfunc/test_ncm_sbessel_*' \
   ':(glob)docs/theory/ncm/specfunc/sbessel_ode_solver.qmd' \
   | while IFS= read -r line; do
       if printf '%s\n' "$line" | sed -E 's/\(closure [A-Za-z_]+\)//g' | grep -qE '[Cc]losure|CLOSURE'; then

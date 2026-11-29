@@ -2026,11 +2026,26 @@ _nc_data_cluster_wl_factor_resample (NcmData *data, NcmMSet *mset, NcmRNG *rng)
 
     if (self->resample_flag & NC_DATA_CLUSTER_WL_RESAMPLE_FLAG_POSITION)
     {
+      /* Rejection sampling of the position inside [r_min, r_max]. The cap fails a support
+       * that overlaps the window with acceptance 1e-4 with probability e^-100; reaching it
+       * means the generator's support misses the window. */
+      const guint max_attempts = 1000000;
+      gdouble radius_lo        = GSL_POSINF;
+      gdouble radius_hi        = GSL_NEGINF;
       gdouble radius;
+      guint attempt = 0;
 
       do {
+        if (attempt == max_attempts)
+          g_error ("_nc_data_cluster_wl_factor_resample: galaxy %u: no position with projected radius in "
+                   "[% 22.15g, % 22.15g] after %u draws, which ranged over [% 22.15g, % 22.15g].",
+                   gal_i, self->r_min, self->r_max, max_attempts, radius_lo, radius_hi);
+
         nc_galaxy_position_factor_gen (self->position_factor, mset, pos_data, rng);
-        radius = nc_halo_position_projected_radius_from_ra_dec (hp, cosmo, pos_data->ra, pos_data->dec);
+        radius    = nc_halo_position_projected_radius_from_ra_dec (hp, cosmo, pos_data->ra, pos_data->dec);
+        radius_lo = GSL_MIN (radius_lo, radius);
+        radius_hi = GSL_MAX (radius_hi, radius);
+        attempt++;
       } while ((radius < self->r_min) || (radius > self->r_max));
     }
 

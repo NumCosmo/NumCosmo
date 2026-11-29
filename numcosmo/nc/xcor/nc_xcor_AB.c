@@ -275,9 +275,9 @@ nc_xcor_AB_class_init (NcXcorABClass *klass)
 NcXcorAB *
 nc_xcor_AB_new (guint a, guint b, guint ell_th_cut_off, guint ell_lik_min, guint ell_lik_max, const gchar *clobs_filename, const gchar *mixing_filename, const guint mixing_filelength)
 {
-  NcmMatrix *mixing = ncm_matrix_new (ell_th_cut_off + 1, ell_th_cut_off + 1);
+  NcmMatrix *mixing = NULL;
   NcmMatrix *cl_th  = ncm_matrix_new (ell_th_cut_off + 1, 2);
-  NcmVector *cl_obs = ncm_vector_new (ell_lik_max + 1);
+  NcmVector *cl_obs = NULL;
 
   ncm_matrix_set_zero (cl_th);
 
@@ -288,29 +288,26 @@ nc_xcor_AB_new (guint a, guint b, guint ell_th_cut_off, guint ell_lik_min, guint
   {
     FILE *f = fopen (clobs_filename, "r");
 
+    cl_obs = ncm_vector_new (ell_lik_max + 1);
     gsl_vector_fscanf (f, ncm_vector_gsl (cl_obs));
     fclose (f);
-  }
-  else
-  {
-    cl_obs = NULL;
   }
 
   if (mixing_filename != NULL)
   {
     NcmMatrix *mixing_full = ncm_matrix_new (mixing_filelength, mixing_filelength);
-    FILE *g                = fopen (mixing_filename, "r");
+    NcmMatrix *mixing_sub;
+    FILE *g = fopen (mixing_filename, "r");
 
     gsl_matrix_fscanf (g, ncm_matrix_gsl (mixing_full));
 
     fclose (g);
 
-    ncm_matrix_memcpy (mixing, ncm_matrix_get_submatrix (mixing_full, 0, 0, ell_th_cut_off + 1, ell_th_cut_off + 1));
+    mixing     = ncm_matrix_new (ell_th_cut_off + 1, ell_th_cut_off + 1);
+    mixing_sub = ncm_matrix_get_submatrix (mixing_full, 0, 0, ell_th_cut_off + 1, ell_th_cut_off + 1);
+    ncm_matrix_memcpy (mixing, mixing_sub);
+    ncm_matrix_free (mixing_sub);
     ncm_matrix_free (mixing_full);
-  }
-  else
-  {
-    mixing = NULL;
   }
 
   {
@@ -326,6 +323,10 @@ nc_xcor_AB_new (guint a, guint b, guint ell_th_cut_off, guint ell_lik_min, guint
                                    NULL);
 
     xcab->nell_lik = ell_lik_max - ell_lik_min + 1;
+
+    ncm_matrix_clear (&mixing);
+    ncm_matrix_free (cl_th);
+    ncm_vector_clear (&cl_obs);
 
     return xcab;
   }
