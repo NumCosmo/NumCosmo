@@ -1964,7 +1964,10 @@ _ncm_spectral_tensor_eval_on_tucker (NcmSpectralTensor *st, guint p, guint n_var
  * the sums with every coefficient loaded once and multiplied into the M points: the loops
  * over the points are over M entries, a constant at the call site, as n_vars is. Every sum
  * runs from the last index to the first, so that the terms of a decaying series are added
- * from the smallest: the rounding error is then that of the Clenshaw recurrences.
+ * from the smallest: the rounding error is then that of the Clenshaw recurrences. The loops
+ * over the points carry "#pragma GCC unroll 1": with M a constant GCC may unroll them
+ * completely and vectorize the result only in part (scalar multiply-adds), depending on the
+ * function the code is inlined into; kept as loops, they are always loop-vectorized.
  */
 static inline __attribute__ ((always_inline)) void
 
@@ -1977,12 +1980,16 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
     gdouble b1[8];
     gdouble b2[8];
 
+    #pragma GCC unroll 1
+
     for (j = 0; j < M; j++)
       b1[j] = b2[j] = 0.0;
 
     for (k = K[0] - 1; k > 0; k--)
     {
       const gdouble ck = c[k];
+
+      #pragma GCC unroll 1
 
       for (j = 0; j < M; j++)
       {
@@ -1992,6 +1999,8 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
         b1[j] = b0;
       }
     }
+
+    #pragma GCC unroll 1
 
     for (j = 0; j < M; j++)
       out[j] = s[0][j] * b1[j] - b2[j] + c[0];
@@ -2008,6 +2017,8 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
 
     for (i = 0; i < n_vars; i++)
     {
+      #pragma GCC unroll 1
+
       for (j = 0; j < M; j++)
       {
         T[i][0][j] = 1.0;
@@ -2016,10 +2027,14 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
 
       for (k = 2; k < K[i]; k++)
       {
+        #pragma GCC unroll 1
+
         for (j = 0; j < M; j++)
           T[i][k][j] = 2.0 * s[i][j] * T[i][k - 1][j] - T[i][k - 2][j];
       }
     }
+
+    #pragma GCC unroll 1
 
     for (j = 0; j < M; j++)
       acc3[j] = 0.0;
@@ -2027,6 +2042,8 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
     for (k3 = K3; k3-- > 0; )
     {
       gdouble acc2[8];
+
+      #pragma GCC unroll 1
 
       for (j = 0; j < M; j++)
         acc2[j] = 0.0;
@@ -2036,6 +2053,8 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
         const gdouble *block = c + ((gsize) k3 * K2 + k2) * K1 * K0;
         gdouble acc1[8];
 
+        #pragma GCC unroll 1
+
         for (j = 0; j < M; j++)
           acc1[j] = 0.0;
 
@@ -2044,6 +2063,8 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
           const gdouble *row = block + (gsize) k1 * K0;
           gdouble u[8];
 
+          #pragma GCC unroll 1
+
           for (j = 0; j < M; j++)
             u[j] = 0.0;
 
@@ -2051,31 +2072,41 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
           {
             const gdouble ck = row[k];
 
+            #pragma GCC unroll 1
+
             for (j = 0; j < M; j++)
               u[j] += ck * T[0][k][j];
           }
+
+          #pragma GCC unroll 1
 
           for (j = 0; j < M; j++)
             acc1[j] += T[1][k1][j] * u[j];
         }
 
         if (n_vars > 2)
+                         #pragma GCC unroll 1
           for (j = 0; j < M; j++)
             acc2[j] += T[2][k2][j] * acc1[j];
 
         else
+              #pragma GCC unroll 1
           for (j = 0; j < M; j++)
             acc2[j] = acc1[j];
       }
 
       if (n_vars > 3)
+                       #pragma GCC unroll 1
         for (j = 0; j < M; j++)
           acc3[j] += T[3][k3][j] * acc2[j];
 
       else
+            #pragma GCC unroll 1
         for (j = 0; j < M; j++)
           acc3[j] = acc2[j];
     }
+
+    #pragma GCC unroll 1
 
     for (j = 0; j < M; j++)
       out[j] = acc3[j];
