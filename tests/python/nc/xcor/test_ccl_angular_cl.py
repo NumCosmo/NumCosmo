@@ -74,13 +74,16 @@ def test_bessel_transform_matches_quadrature(cosmology, tracer, k):
     sp.set_array(chi_a.tolist(), W_a.tolist(), True)
 
     got = bessel_transform(tracer, cosmology, ell, np.array([k]), reltol=1.0e-8)[0]
+    # A request below 1e-8 hits quad's roundoff detection on this integrand (cancellation
+    # factor 200 at k = 0.02); at 1e-8 the reference is within 4e-9 of a piecewise
+    # Gauss-Legendre evaluation.
     ref = quad(
         lambda c: sp.eval(c) * spherical_jn(ell, k * c),
         chi_a[0],
         chi_a[-1],
         limit=4000,
         epsabs=1.0e-16,
-        epsrel=1.0e-12,
+        epsrel=1.0e-8,
     )[0]
 
     assert_allclose(got, ref, rtol=1.0e-5)

@@ -51,6 +51,7 @@
 #include <numcosmo/nc/cmb/nc_planck_fi_cor_ttteee.h>
 #include <numcosmo/nc/background/nc_scalefactor.h>
 #include <numcosmo/nc/cmb/nc_cbe_precision.h>
+#include <numcosmo/nc/cmb/nc_cbe.h>
 #include <numcosmo/nc/quantum/nc_hiqg_1d.h>
 
 /* Cosmic thermodynamics */
