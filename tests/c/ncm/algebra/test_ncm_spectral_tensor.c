@@ -2546,9 +2546,9 @@ _tucker_runs_fill (NcmSpectralTensor *st, const guint *K, const guint *r, const 
 /*
  * The runs of points on a TUCKER panel, of arrays and of slices, are summed from the factors
  * or from the panel expanded, the choice changing as the same panel is evaluated again (the
- * expansion is kept by the thread once its cost is repaid). With ranks (4, 3, 3) the arrays
- * are always summed from the factors and the slices expand after a few calls; with (8, 7, 6)
- * the arrays expand too. Every call, in every batch size and
+ * expansion is kept by the thread once its cost is repaid). With both ranks the slices, and the
+ * arrays of 40 points, expand after a few calls; single points of the arrays of ranks (4, 3, 3)
+ * stay on the factors, cheaper than a point left of the expanded panel. Every call, in every batch size and
  * repeated, agrees with ncm_spectral_tensor_eval(); so does a call after the table is refilled
  * in place, which must not use the expansion kept for the former coefficients.
  */
@@ -2562,7 +2562,7 @@ test_ncm_spectral_tensor_eval_tucker_runs (void)
     }, {
       8, 7, 6
     }
-  }; /* arrays from the factors only / expanded after about 24 points */
+  };
   const gdouble lower[3] = {0.0, -1.0, 0.5};
   const gdouble upper[3] = {1.0, 1.0, 2.0};
   const guint batches[4] = {1, 2, 5, 40};
