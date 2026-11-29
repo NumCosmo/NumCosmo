@@ -63,6 +63,7 @@ void test_nc_data_cluster_wl_factor_shape_interp_write (TestNcDataClusterWLFacto
 void test_nc_data_cluster_wl_factor_shape_interp_shape_factor (void);
 void test_nc_data_cluster_wl_factor_shape_interp_shape_factor_subprocess (void);
 void test_nc_data_cluster_wl_factor_shape_interp_free_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_shape_interp_new_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_file (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_file_traps (void);
 static void _test_nc_data_cluster_wl_factor_shape_interp_free_sigma (TestNcDataClusterWLFactorShapeInterp *test);
@@ -87,6 +88,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/free_pop", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
               &test_nc_data_cluster_wl_factor_shape_interp_free_pop,
+              &test_nc_data_cluster_wl_factor_shape_interp_free);
+  g_test_add ("/nc/data_cluster_wl_factor/shape_interp/new_pop", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
+              &test_nc_data_cluster_wl_factor_shape_interp_new,
+              &test_nc_data_cluster_wl_factor_shape_interp_new_pop,
               &test_nc_data_cluster_wl_factor_shape_interp_free);
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/file", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
@@ -352,6 +357,46 @@ test_nc_data_cluster_wl_factor_shape_interp_free_pop (TestNcDataClusterWLFactorS
   g_variant_unref (obs_ser);
   nc_galaxy_wl_obs_free (obs_plain);
   ncm_serialize_free (ser);
+}
+
+/*
+ * With sigma a variable of the interpolants, a dataset evaluated with one population object
+ * and then with another object of the same class at sigma 0.29 gives the -2 ln L of the first
+ * object at sigma 0.29. The interpolants are evaluated at the sigma of the population the
+ * shape closure is bound to, so a closure still bound to the first object would give the
+ * value at its sigma, 0.25.
+ */
+void
+test_nc_data_cluster_wl_factor_shape_interp_new_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
+{
+  NcmData *data     = NCM_DATA (test->dcwlf);
+  NcmModel *pop     = ncm_mset_peek (test->mset, nc_galaxy_shape_pop_id ());
+  NcmModel *pop_new = NCM_MODEL (nc_galaxy_shape_pop_gauss_new ());
+  gdouble m2lnL_ref, m2lnL_first, m2lnL_new;
+
+  _test_nc_data_cluster_wl_factor_shape_interp_free_sigma (test);
+  nc_data_cluster_wl_factor_write_shape_interp (test->dcwlf, test->mset, test->obs);
+
+  ncm_model_param_set (pop, NC_GALAXY_SHAPE_POP_GAUSS_SIGMA, 0.29);
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_ref);
+  ncm_model_param_set (pop, NC_GALAXY_SHAPE_POP_GAUSS_SIGMA, 0.25);
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_first);
+
+  ncm_model_param_set_lower_bound (pop_new, NC_GALAXY_SHAPE_POP_GAUSS_SIGMA, SHAPE_INTERP_SIGMA_LB);
+  ncm_model_param_set_upper_bound (pop_new, NC_GALAXY_SHAPE_POP_GAUSS_SIGMA, SHAPE_INTERP_SIGMA_UB);
+  ncm_model_param_set_ftype (pop_new, NC_GALAXY_SHAPE_POP_GAUSS_SIGMA, NCM_PARAM_TYPE_FREE);
+  ncm_model_param_set (pop_new, NC_GALAXY_SHAPE_POP_GAUSS_SIGMA, 0.29);
+  ncm_mset_set (test->mset, pop_new, NULL);
+  ncm_mset_prepare_fparam_map (test->mset);
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_new);
+
+  g_test_message ("-2lnL: sigma 0.29 %.15g, sigma 0.25 %.15g, new object at 0.29 %.15g", m2lnL_ref, m2lnL_first, m2lnL_new);
+
+  /* The two sigmas give -2lnL 9.4e-3 apart (measured), so a stale binding fails below */
+  g_assert_cmpfloat (fabs (m2lnL_first - m2lnL_ref), >, 1.0e-3);
+  g_assert_cmpfloat (m2lnL_new, ==, m2lnL_ref);
+
+  ncm_model_free (pop_new);
 }
 
 /*

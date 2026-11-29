@@ -501,7 +501,7 @@ def test_zero_shear_marginal_up_to_and_past_unit_circle(conv, mset_pop):
     for R in (0.3, 0.9, 0.999, 1.001, 1.05, 1.3):
         a = gsf.eval_ln_marginal(pop, data, 0.0, 0.0, R, 0.0)
         assert a == pytest.approx(
-            _ln_P0_reference(pop, data.pop_data, R, sn), abs=1.0e-7
+            _ln_P0_reference(pop, gsf.data_peek_pop_data(data), R, sn), abs=1.0e-7
         )
 
 
@@ -631,7 +631,7 @@ def test_range_edges():
     )
     d2 = Nc.GalaxyShapeFactorData.new(fresh, mset)
     fresh.data_set(d2, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, Nc.WLEllipticityFrame.CELESTIAL)
-    pop.prepare(d2.pop_data)
+    pop.prepare(fresh.data_peek_pop_data(d2))
     fresh.data_prepare(mset, d2, 3.0)  # no bound set
     assert fresh.peek_layout(pop, d2)[1] == 1.0
 

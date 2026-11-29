@@ -210,7 +210,7 @@ def _gen(gsf, mset, pos_data, z_data, data, rng):
         g_1, g_2 = shear(z)
     else:
         _, _, _, g_1, g_2, _ = gsf.data_get(data)
-    gsf.gen_shear(mset.peek(Nc.GalaxyShapePop.id()), data, lensed, g_1, g_2, rng)
+    gsf.gen_shear(mset, data, lensed, g_1, g_2, rng)
 
 
 def _set_galaxy(new, galaxy):
