@@ -9710,12 +9710,6 @@ class GalaxyShapeFactor(GObject.Object):
         m: float,
         coord: WLEllipticityFrame,
     ) -> None: ...
-    def direct_estimate(
-        self,
-        mset: NumCosmoMath.MSet,
-        data_array: typing.Sequence[GalaxyShapeFactorData],
-        rotations: typing.Sequence[float] | npt.NDArray[np.float64],
-    ) -> typing.Tuple[float, float, float, float, float]: ...
     def do_data_init(
         self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData
     ) -> None: ...
@@ -9723,114 +9717,21 @@ class GalaxyShapeFactor(GObject.Object):
     def do_data_prepare(
         self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData, z_max: float
     ) -> None: ...
-    def do_eval_line(
+    def do_gen_shear(
         self,
-        pop: GalaxyShapePop,
+        mset: NumCosmoMath.MSet,
         data: GalaxyShapeFactorData,
-        workspace: None,
-        n: int,
-        t: float,
-        u_1: float,
-        u_2: float,
-        b_1: float,
-        b_2: float,
-        epsilon_obs_1: float,
-        epsilon_obs_2: float,
-        want_log: bool,
-        out: float,
-    ) -> bool: ...
-    def do_eval_ln_marginal(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
+        lensed: bool,
         g_1: float,
         g_2: float,
-        epsilon_obs_1: float,
-        epsilon_obs_2: float,
-    ) -> float: ...
-    def do_eval_marginal(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        g_1: float,
-        g_2: float,
-        epsilon_obs_1: float,
-        epsilon_obs_2: float,
-    ) -> float: ...
-    def do_eval_nodes(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        workspace: None,
-        n: int,
-        g_1: float,
-        g_2: float,
-        epsilon_obs_1: float,
-        epsilon_obs_2: float,
-        want_log: bool,
-        out: float,
+        rng: NumCosmoMath.RNG,
     ) -> None: ...
     def do_get_desc(self) -> str: ...
     def do_integ(self, mset: NumCosmoMath.MSet) -> GalaxyShapeFactorIntegrand: ...
     def do_prepare(self, mset: NumCosmoMath.MSet) -> None: ...
-    def eval_ln_marginal(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        g_1: float,
-        g_2: float,
-        epsilon_obs_1: float,
-        epsilon_obs_2: float,
-    ) -> float: ...
-    def eval_ln_marginal_array(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        g_1: NumCosmoMath.Vector,
-        g_2: NumCosmoMath.Vector,
-        epsilon_obs_1: NumCosmoMath.Vector,
-        epsilon_obs_2: NumCosmoMath.Vector,
-        out: NumCosmoMath.Vector,
+    def do_update_data(
+        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData
     ) -> None: ...
-    def eval_marginal(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        g_1: float,
-        g_2: float,
-        epsilon_obs_1: float,
-        epsilon_obs_2: float,
-    ) -> float: ...
-    def eval_shear(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        g_1: float,
-        g_2: float,
-        want_log: bool,
-    ) -> float: ...
-    def eval_shear_line(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        workspace: None,
-        t: typing.Sequence[float] | npt.NDArray[np.float64],
-        u_1: float,
-        u_2: float,
-        b_1: float,
-        b_2: float,
-        want_log: bool,
-        out: typing.Sequence[float] | npt.NDArray[np.float64],
-    ) -> bool: ...
-    def eval_shear_nodes(
-        self,
-        pop: GalaxyShapePop,
-        data: GalaxyShapeFactorData,
-        workspace: None,
-        g_1: typing.Sequence[float] | npt.NDArray[np.float64],
-        g_2: typing.Sequence[float] | npt.NDArray[np.float64],
-        want_log: bool,
-    ) -> list[float]: ...
     def free(self) -> None: ...
     def gen_shear(
         self,
@@ -9873,30 +9774,6 @@ class GalaxyShapeFactorClass(GObject.GPointer):
         [GalaxyShapeFactor, NumCosmoMath.MSet, GalaxyShapeFactorData], None
     ] = ...
     prepare: typing.Callable[[GalaxyShapeFactor, NumCosmoMath.MSet], None] = ...
-    eval_marginal: typing.Callable[
-        [
-            GalaxyShapeFactor,
-            GalaxyShapePop,
-            GalaxyShapeFactorData,
-            float,
-            float,
-            float,
-            float,
-        ],
-        float,
-    ] = ...
-    eval_ln_marginal: typing.Callable[
-        [
-            GalaxyShapeFactor,
-            GalaxyShapePop,
-            GalaxyShapeFactorData,
-            float,
-            float,
-            float,
-            float,
-        ],
-        float,
-    ] = ...
     get_desc: typing.Callable[[GalaxyShapeFactor], str] = ...
     data_prepare: typing.Callable[
         [GalaxyShapeFactor, NumCosmoMath.MSet, GalaxyShapeFactorData, float], None
@@ -9904,47 +9781,27 @@ class GalaxyShapeFactorClass(GObject.GPointer):
     data_prefetch: typing.Callable[
         [GalaxyShapeFactor, GalaxyShapeFactorData, int], None
     ] = ...
-    eval_nodes: typing.Callable[
-        [
-            GalaxyShapeFactor,
-            GalaxyShapePop,
-            GalaxyShapeFactorData,
-            None,
-            int,
-            float,
-            float,
-            float,
-            float,
-            bool,
-            float,
-        ],
-        None,
-    ] = ...
-    eval_line: typing.Callable[
-        [
-            GalaxyShapeFactor,
-            GalaxyShapePop,
-            GalaxyShapeFactorData,
-            None,
-            int,
-            float,
-            float,
-            float,
-            float,
-            float,
-            float,
-            float,
-            bool,
-            float,
-        ],
-        bool,
-    ] = ...
     workspace_get: typing.Callable[[GalaxyShapeFactor], None] = ...
     workspace_return: typing.Callable[[GalaxyShapeFactor, None], None] = ...
     integ: typing.Callable[
         [GalaxyShapeFactor, NumCosmoMath.MSet], GalaxyShapeFactorIntegrand
     ] = ...
     get_model_ids: None = ...
+    update_data: typing.Callable[
+        [GalaxyShapeFactor, NumCosmoMath.MSet, GalaxyShapeFactorData], None
+    ] = ...
+    gen_shear: typing.Callable[
+        [
+            GalaxyShapeFactor,
+            NumCosmoMath.MSet,
+            GalaxyShapeFactorData,
+            bool,
+            float,
+            float,
+            NumCosmoMath.RNG,
+        ],
+        None,
+    ] = ...
     padding: list[None] = ...
 
 class GalaxyShapeFactorData(GObject.GBoxed):
@@ -10055,7 +9912,218 @@ class GalaxyShapeFactorIntegrand(GObject.GBoxed):
     def free(self) -> None: ...
     def prepare(self, mset: NumCosmoMath.MSet) -> None: ...
 
-class GalaxyShapeFactorMomentsGauss(GalaxyShapeFactor):
+class GalaxyShapeFactorIntrinsic(GalaxyShapeFactor):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeFactorIntrinsic(**properties)
+
+    Object NcGalaxyShapeFactorIntrinsic
+
+    Properties from NcGalaxyShapeFactor:
+      ellip-conv -> NcGalaxyWLObsEllipConv: Ellipticity convention
+        Weak lensing observables ellipticity convention
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        ellip_conv: GalaxyWLObsEllipConv
+
+    props: Props = ...
+    parent_instance: GalaxyShapeFactor = ...
+    def __init__(self, ellip_conv: GalaxyWLObsEllipConv = ...) -> None: ...
+    @staticmethod
+    def clear(gsfi: GalaxyShapeFactorIntrinsic) -> None: ...
+    def direct_estimate(
+        self,
+        mset: NumCosmoMath.MSet,
+        data_array: typing.Sequence[GalaxyShapeFactorData],
+        rotations: typing.Sequence[float] | npt.NDArray[np.float64],
+    ) -> typing.Tuple[float, float, float, float, float]: ...
+    def do_eval_line(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        workspace: None,
+        n: int,
+        t: float,
+        u_1: float,
+        u_2: float,
+        b_1: float,
+        b_2: float,
+        epsilon_obs_1: float,
+        epsilon_obs_2: float,
+        want_log: bool,
+        out: float,
+    ) -> bool: ...
+    def do_eval_ln_marginal(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        g_1: float,
+        g_2: float,
+        epsilon_obs_1: float,
+        epsilon_obs_2: float,
+    ) -> float: ...
+    def do_eval_marginal(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        g_1: float,
+        g_2: float,
+        epsilon_obs_1: float,
+        epsilon_obs_2: float,
+    ) -> float: ...
+    def do_eval_nodes(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        workspace: None,
+        n: int,
+        g_1: float,
+        g_2: float,
+        epsilon_obs_1: float,
+        epsilon_obs_2: float,
+        want_log: bool,
+        out: float,
+    ) -> None: ...
+    def eval_ln_marginal(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        g_1: float,
+        g_2: float,
+        epsilon_obs_1: float,
+        epsilon_obs_2: float,
+    ) -> float: ...
+    def eval_ln_marginal_array(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        g_1: NumCosmoMath.Vector,
+        g_2: NumCosmoMath.Vector,
+        epsilon_obs_1: NumCosmoMath.Vector,
+        epsilon_obs_2: NumCosmoMath.Vector,
+        out: NumCosmoMath.Vector,
+    ) -> None: ...
+    def eval_marginal(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        g_1: float,
+        g_2: float,
+        epsilon_obs_1: float,
+        epsilon_obs_2: float,
+    ) -> float: ...
+    def eval_shear(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        g_1: float,
+        g_2: float,
+        want_log: bool,
+    ) -> float: ...
+    def eval_shear_line(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        workspace: None,
+        t: typing.Sequence[float] | npt.NDArray[np.float64],
+        u_1: float,
+        u_2: float,
+        b_1: float,
+        b_2: float,
+        want_log: bool,
+        out: typing.Sequence[float] | npt.NDArray[np.float64],
+    ) -> bool: ...
+    def eval_shear_nodes(
+        self,
+        pop: GalaxyShapePop,
+        data: GalaxyShapeFactorData,
+        workspace: None,
+        g_1: typing.Sequence[float] | npt.NDArray[np.float64],
+        g_2: typing.Sequence[float] | npt.NDArray[np.float64],
+        want_log: bool,
+    ) -> list[float]: ...
+    def free(self) -> None: ...
+    def ref(self) -> GalaxyShapeFactorIntrinsic: ...
+
+class GalaxyShapeFactorIntrinsicClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeFactorIntrinsicClass()
+    """
+
+    parent_class: GalaxyShapeFactorClass = ...
+    eval_marginal: typing.Callable[
+        [
+            GalaxyShapeFactorIntrinsic,
+            GalaxyShapePop,
+            GalaxyShapeFactorData,
+            float,
+            float,
+            float,
+            float,
+        ],
+        float,
+    ] = ...
+    eval_ln_marginal: typing.Callable[
+        [
+            GalaxyShapeFactorIntrinsic,
+            GalaxyShapePop,
+            GalaxyShapeFactorData,
+            float,
+            float,
+            float,
+            float,
+        ],
+        float,
+    ] = ...
+    eval_nodes: typing.Callable[
+        [
+            GalaxyShapeFactorIntrinsic,
+            GalaxyShapePop,
+            GalaxyShapeFactorData,
+            None,
+            int,
+            float,
+            float,
+            float,
+            float,
+            bool,
+            float,
+        ],
+        None,
+    ] = ...
+    eval_line: typing.Callable[
+        [
+            GalaxyShapeFactorIntrinsic,
+            GalaxyShapePop,
+            GalaxyShapeFactorData,
+            None,
+            int,
+            float,
+            float,
+            float,
+            float,
+            float,
+            float,
+            float,
+            bool,
+            float,
+        ],
+        bool,
+    ] = ...
+    padding: list[None] = ...
+
+class GalaxyShapeFactorMomentsGauss(GalaxyShapeFactorIntrinsic):
     r"""
     :Constructors:
 
@@ -10119,9 +10187,9 @@ class GalaxyShapeFactorMomentsGaussClass(GObject.GPointer):
         GalaxyShapeFactorMomentsGaussClass()
     """
 
-    parent_class: GalaxyShapeFactorClass = ...
+    parent_class: GalaxyShapeFactorIntrinsicClass = ...
 
-class GalaxyShapeFactorMomentsTilt(GalaxyShapeFactor):
+class GalaxyShapeFactorMomentsTilt(GalaxyShapeFactorIntrinsic):
     r"""
     :Constructors:
 
@@ -10210,9 +10278,9 @@ class GalaxyShapeFactorMomentsTiltClass(GObject.GPointer):
         GalaxyShapeFactorMomentsTiltClass()
     """
 
-    parent_class: GalaxyShapeFactorClass = ...
+    parent_class: GalaxyShapeFactorIntrinsicClass = ...
 
-class GalaxyShapeFactorSpectral(GalaxyShapeFactor):
+class GalaxyShapeFactorSpectral(GalaxyShapeFactorIntrinsic):
     r"""
     :Constructors:
 
@@ -10351,9 +10419,9 @@ class GalaxyShapeFactorSpectralClass(GObject.GPointer):
         GalaxyShapeFactorSpectralClass()
     """
 
-    parent_class: GalaxyShapeFactorClass = ...
+    parent_class: GalaxyShapeFactorIntrinsicClass = ...
 
-class GalaxyShapeFactorVarAdd(GalaxyShapeFactor):
+class GalaxyShapeFactorVarAdd(GalaxyShapeFactorIntrinsic):
     r"""
     :Constructors:
 
@@ -10393,7 +10461,7 @@ class GalaxyShapeFactorVarAddClass(GObject.GPointer):
         GalaxyShapeFactorVarAddClass()
     """
 
-    parent_class: GalaxyShapeFactorClass = ...
+    parent_class: GalaxyShapeFactorIntrinsicClass = ...
 
 class GalaxyShapePop(NumCosmoMath.Model):
     r"""

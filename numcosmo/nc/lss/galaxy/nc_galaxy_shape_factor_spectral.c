@@ -71,15 +71,15 @@
  * #NcGalaxyShapeFactorSpectral:reltol on panels that cover the whole disk.
  *
  * The class computes $\ln P$, with the smallest $|\epsilon_\mathrm{obs} - f_t(\chi_I)|^2$
- * of the scan taken out of the exponent, and nc_galaxy_shape_factor_eval_marginal()
+ * of the scan taken out of the exponent, and nc_galaxy_shape_factor_intrinsic_eval_marginal()
  * returns its exponential. A panel that reaches #NcmSpectralPolar:max-depth, or a
  * non-finite $\ln P$, is an error that aborts with the point in the message.
  *
  * A galaxy may hold an interpolant: an approximation of $\ln P$ in $g$, an
  * #NcmSpectralTensor built by #NcmSpectralTensorBuilder from the integral, to the tolerance
  * #NcGalaxyShapeFactorSpectral:interp-abstol, kept in the #NcGalaxyShapeFactorData of the
- * galaxy. nc_galaxy_shape_factor_eval_marginal() and
- * nc_galaxy_shape_factor_eval_ln_marginal() take $\ln P$ from it for every shear in its
+ * galaxy. nc_galaxy_shape_factor_intrinsic_eval_marginal() and
+ * nc_galaxy_shape_factor_intrinsic_eval_ln_marginal() take $\ln P$ from it for every shear in its
  * range, $|g| \le$ #NcGalaxyShapeFactorSpectral:interp-g-max or less with
  * #NcGalaxyShapeFactorSpectral:restrict-range, and from the integral otherwise. The
  * interpolant is built only by nc_galaxy_shape_factor_spectral_build_interp(), which
@@ -156,7 +156,7 @@
 
 struct _NcGalaxyShapeFactorSpectral
 {
-  NcGalaxyShapeFactor parent_instance;
+  NcGalaxyShapeFactorIntrinsic parent_instance;
 };
 
 typedef struct _NcGalaxyShapeFactorSpectralKernel NcGalaxyShapeFactorSpectralKernel;
@@ -333,7 +333,7 @@ enum
   PROP_LEN,
 };
 
-G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorSpectral, nc_galaxy_shape_factor_spectral, NC_TYPE_GALAXY_SHAPE_FACTOR)
+G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorSpectral, nc_galaxy_shape_factor_spectral, NC_TYPE_GALAXY_SHAPE_FACTOR_INTRINSIC)
 
 static gpointer _nc_galaxy_shape_factor_spectral_work_new (gpointer userdata);
 static void _nc_galaxy_shape_factor_spectral_work_free (gpointer p);
@@ -519,18 +519,19 @@ _nc_galaxy_shape_factor_spectral_finalize (GObject *object)
 
 static void _nc_galaxy_shape_factor_spectral_data_init (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data);
 static void _nc_galaxy_shape_factor_spectral_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max);
-static gdouble _nc_galaxy_shape_factor_spectral_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2);
-static gboolean _nc_galaxy_shape_factor_spectral_eval_line (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2, const gboolean want_log, gdouble *out);
+static gdouble _nc_galaxy_shape_factor_spectral_eval_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2);
+static gboolean _nc_galaxy_shape_factor_spectral_eval_line (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2, const gboolean want_log, gdouble *out);
 static gpointer _nc_galaxy_shape_factor_spectral_workspace_get (NcGalaxyShapeFactor *gsf);
 static void _nc_galaxy_shape_factor_spectral_workspace_return (NcGalaxyShapeFactor *gsf, gpointer workspace);
-static void _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2, const gboolean want_log, gdouble *out);
-static gdouble _nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2);
+static void _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2, const gboolean want_log, gdouble *out);
+static gdouble _nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2);
 
 static void
 nc_galaxy_shape_factor_spectral_class_init (NcGalaxyShapeFactorSpectralClass *klass)
 {
-  NcGalaxyShapeFactorClass *gsf_class = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
-  GObjectClass *object_class          = G_OBJECT_CLASS (klass);
+  NcGalaxyShapeFactorClass *gsf_class           = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
+  NcGalaxyShapeFactorIntrinsicClass *gsfi_class = NC_GALAXY_SHAPE_FACTOR_INTRINSIC_CLASS (klass);
+  GObjectClass *object_class                    = G_OBJECT_CLASS (klass);
 
   object_class->constructed  = &_nc_galaxy_shape_factor_spectral_constructed;
   object_class->set_property = &_nc_galaxy_shape_factor_spectral_set_property;
@@ -716,7 +717,7 @@ nc_galaxy_shape_factor_spectral_class_init (NcGalaxyShapeFactorSpectralClass *kl
    *
    * The absolute tolerance on $\ln P$ of the table along the line of the shears of the
    * redshift nodes of a galaxy, used for a galaxy that holds no interpolant. With
-   * a positive value, nc_galaxy_shape_factor_eval_shear_line() takes $\ln P$ at those shears
+   * a positive value, nc_galaxy_shape_factor_intrinsic_eval_shear_line() takes $\ln P$ at those shears
    * from a Chebyshev series in the position on the line, expanded from integrals on nested
    * Chebyshev-Lobatto grids and accepted when its coefficients change by at most this value
    * in $\ell_1$ norm between two grids. The table is made only when it needs at most half as
@@ -732,14 +733,14 @@ nc_galaxy_shape_factor_spectral_class_init (NcGalaxyShapeFactorSpectralClass *kl
                                                         0.0, 1.0, 0.0,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
-  gsf_class->data_init        = &_nc_galaxy_shape_factor_spectral_data_init;
-  gsf_class->data_prepare     = &_nc_galaxy_shape_factor_spectral_data_prepare;
-  gsf_class->eval_marginal    = &_nc_galaxy_shape_factor_spectral_eval_marginal;
-  gsf_class->eval_ln_marginal = &_nc_galaxy_shape_factor_spectral_eval_ln_marginal;
-  gsf_class->eval_nodes       = &_nc_galaxy_shape_factor_spectral_eval_nodes;
-  gsf_class->eval_line        = &_nc_galaxy_shape_factor_spectral_eval_line;
-  gsf_class->workspace_get    = &_nc_galaxy_shape_factor_spectral_workspace_get;
-  gsf_class->workspace_return = &_nc_galaxy_shape_factor_spectral_workspace_return;
+  gsf_class->data_init         = &_nc_galaxy_shape_factor_spectral_data_init;
+  gsf_class->data_prepare      = &_nc_galaxy_shape_factor_spectral_data_prepare;
+  gsfi_class->eval_marginal    = &_nc_galaxy_shape_factor_spectral_eval_marginal;
+  gsfi_class->eval_ln_marginal = &_nc_galaxy_shape_factor_spectral_eval_ln_marginal;
+  gsfi_class->eval_nodes       = &_nc_galaxy_shape_factor_spectral_eval_nodes;
+  gsfi_class->eval_line        = &_nc_galaxy_shape_factor_spectral_eval_line;
+  gsf_class->workspace_get     = &_nc_galaxy_shape_factor_spectral_workspace_get;
+  gsf_class->workspace_return  = &_nc_galaxy_shape_factor_spectral_workspace_return;
 }
 
 static gpointer
@@ -1018,9 +1019,9 @@ _nc_galaxy_shape_factor_spectral_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet
 }
 
 static gdouble
-_nc_galaxy_shape_factor_spectral_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_spectral_eval_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
-  return exp (_nc_galaxy_shape_factor_spectral_eval_ln_marginal (gsf, pop, data, g_1, g_2, epsilon_obs_1, epsilon_obs_2));
+  return exp (_nc_galaxy_shape_factor_spectral_eval_ln_marginal (gsfi, pop, data, g_1, g_2, epsilon_obs_1, epsilon_obs_2));
 }
 
 /*
@@ -1033,8 +1034,9 @@ _nc_galaxy_shape_factor_spectral_eval_marginal (NcGalaxyShapeFactor *gsf, NcGala
  * reflection.
  */
 static gdouble
-_nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
+  NcGalaxyShapeFactor *gsf               = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorSpectral *gsfs      = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (gsf);
   NcGalaxyShapeFactorSpectralData *ldata = data->ldata;
 
@@ -1072,10 +1074,11 @@ _nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcG
  * the evaluation one shear at a time to rounding, not bit by bit.
  */
 static void
-_nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
+_nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
                                              const gdouble *g_1, const gdouble *g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2,
                                              const gboolean want_log, gdouble *out)
 {
+  NcGalaxyShapeFactor *gsf                        = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorSpectral *gsfs               = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (gsf);
   NcGalaxyShapeFactorSpectralPrivate * const self = nc_galaxy_shape_factor_spectral_get_instance_private (gsfs);
   NcGalaxyShapeFactorSpectralData *ldata          = data->ldata;
@@ -1207,10 +1210,11 @@ _nc_galaxy_shape_factor_spectral_line_ln_P (gpointer user_data, gdouble t)
  * tolerance. Nothing is kept between calls.
  */
 static gboolean
-_nc_galaxy_shape_factor_spectral_eval_line (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
+_nc_galaxy_shape_factor_spectral_eval_line (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
                                             const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2,
                                             const gdouble epsilon_obs_1, const gdouble epsilon_obs_2, const gboolean want_log, gdouble *out)
 {
+  NcGalaxyShapeFactor *gsf                        = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorSpectral *gsfs               = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (gsf);
   NcGalaxyShapeFactorSpectralPrivate * const self = nc_galaxy_shape_factor_spectral_get_instance_private (gsfs);
   guint level_cap                                 = 0;
@@ -3475,7 +3479,7 @@ nc_galaxy_shape_factor_spectral_get_line_abstol (NcGalaxyShapeFactorSpectral *gs
  * Computes $\ln P(\epsilon_\mathrm{obs} \mid g)$ from the population and the values of
  * one galaxy, without a #NcGalaxyShapeFactorData. @pop_data must have been prepared with
  * nc_galaxy_shape_pop_prepare() since the parameters of @pop last changed.
- * nc_galaxy_shape_factor_eval_ln_marginal() computes the same value for the galaxy of a
+ * nc_galaxy_shape_factor_intrinsic_eval_ln_marginal() computes the same value for the galaxy of a
  * #NcGalaxyShapeFactorData.
  *
  * Returns: $\ln P(\epsilon_\mathrm{obs} \mid g)$.

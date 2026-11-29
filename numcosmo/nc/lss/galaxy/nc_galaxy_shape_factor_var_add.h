@@ -31,13 +31,13 @@
 #include <glib.h>
 #include <glib-object.h>
 #include <numcosmo/build_cfg.h>
-#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_intrinsic.h>
 
 G_BEGIN_DECLS
 
 #define NC_TYPE_GALAXY_SHAPE_FACTOR_VAR_ADD (nc_galaxy_shape_factor_var_add_get_type ())
 
-G_DECLARE_FINAL_TYPE (NcGalaxyShapeFactorVarAdd, nc_galaxy_shape_factor_var_add, NC, GALAXY_SHAPE_FACTOR_VAR_ADD, NcGalaxyShapeFactor)
+G_DECLARE_FINAL_TYPE (NcGalaxyShapeFactorVarAdd, nc_galaxy_shape_factor_var_add, NC, GALAXY_SHAPE_FACTOR_VAR_ADD, NcGalaxyShapeFactorIntrinsic)
 
 NcGalaxyShapeFactorVarAdd *nc_galaxy_shape_factor_var_add_new (NcGalaxyWLObsEllipConv ellip_conv);
 NcGalaxyShapeFactorVarAdd *nc_galaxy_shape_factor_var_add_ref (NcGalaxyShapeFactorVarAdd *gsfva);

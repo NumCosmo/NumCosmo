@@ -31,30 +31,22 @@
  *
  * Shape likelihood-factor calculator for the weak-lensing pipeline.
  *
- * The calculator provides the HSM measurement engine: the intrinsic
- * ellipticity $\chi_I$ is drawn from the #NcGalaxyShapePop resolved from the
- * #NcmMSet, mapped deterministically by the reduced-shear transformation with
- * calibration bias $\tilde g = (1+m)\,g + c$, and observed with additive
- * per-galaxy Gaussian pixel noise,
- * $\epsilon_\mathrm{obs} = f_{\tilde g}(\chi_I) + n$, $n \sim N_2(0, \sigma_\mathrm{noise}^2)$.
+ * A shape factor is the factor of a galaxy's shape measurement at a given reduced shear
+ * $g = g_1 + i g_2$, the shape term of the per-galaxy likelihood of
+ * #NcDataClusterWLFactor. The caller passes $g$, with the calibration bias
+ * $(1+m)\,g + c$ applied, in the frame of the galaxy's ellipticity. The per-galaxy data
+ * (#NcGalaxyShapeFactorData) holds the observed ellipticity, its noise and the
+ * calibration of the galaxy.
  *
- * The likelihood factor is the marginal over the latent intrinsic shape,
- * $$P(\epsilon_\mathrm{obs} \mid g) = \int_{|\chi_I| < 1} d^2\chi_I\,
- *   P_\mathrm{pop}(\chi_I)\, N_2\!\big(\epsilon_\mathrm{obs} - f_{\tilde g}(\chi_I);
- *   \sigma_\mathrm{noise}^2\big).$$
- * The calculator evaluates the marginal of each galaxy at a given reduced shear
- * $g = g_1 + i g_2$. The caller passes $g$, with the calibration bias applied, in the
- * frame of the galaxy's ellipticity. Subclasses implement the eval_marginal() and
- * eval_ln_marginal() hooks.
- *
- * This is a calculator, not a model: it holds no fitted parameters and does
- * not live in the #NcmMSet. The only model it uses is the shape population. A
- * caller that evaluates many galaxies takes the evaluation closure of
- * nc_galaxy_shape_factor_integ(), bound to the population of a model set and
- * refreshed with nc_galaxy_shape_factor_integrand_prepare(); the other
- * evaluation methods take the population as an argument. The reduced shear
- * comes from the caller, for example #NcDataClusterWLFactor through
- * #NcGalaxyHaloWL and #NcWLClusterLens.
+ * This is a calculator, not a model: it holds no fitted parameters and does not live in
+ * the #NcmMSet. A subclass lists the models it uses (`get_model_ids`), and
+ * nc_galaxy_shape_factor_prepare() counts their changes. A caller that evaluates many
+ * galaxies takes the evaluation closure of nc_galaxy_shape_factor_integ(), bound to the
+ * models of a model set and refreshed with nc_galaxy_shape_factor_integrand_prepare(); the
+ * per-galaxy update and the draw take the model set. The reduced shear comes from the
+ * caller, for example #NcDataClusterWLFactor through #NcGalaxyHaloWL and #NcWLClusterLens.
+ * #NcGalaxyShapeFactorIntrinsic implements these for the factors that marginalize over
+ * the intrinsic ellipticity.
  *
  * Thread safety: every subclass must support its per-galaxy methods being
  * called for different galaxies from different threads at the same time,
@@ -91,7 +83,6 @@
 typedef struct _NcGalaxyShapeFactorPrivate
 {
   NcGalaxyWLObsEllipConv ellip_conv;
-  NcmStatsVec *obs_stats;
 
   GArray *model_ids;      /* the NcmModelID of each model of the factor, from get_model_ids */
   GPtrArray *model_ctrls; /* one #NcmModelCtrl per model in model_ids */
@@ -112,20 +103,12 @@ G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (NcGalaxyShapeFactor, nc_galaxy_shape_factor
 G_DEFINE_BOXED_TYPE (NcGalaxyShapeFactorData, nc_galaxy_shape_factor_data, nc_galaxy_shape_factor_data_ref, nc_galaxy_shape_factor_data_unref);                     /* LCOV_EXCL_LINE */
 G_DEFINE_BOXED_TYPE (NcGalaxyShapeFactorIntegrand, nc_galaxy_shape_factor_integrand, nc_galaxy_shape_factor_integrand_copy, nc_galaxy_shape_factor_integrand_free); /* LCOV_EXCL_LINE */
 
-/* The payload of the default closure: the factor and the population it is bound to */
-typedef struct _NcGalaxyShapeFactorPopInteg
-{
-  NcGalaxyShapeFactor *gsf;
-  NcGalaxyShapePop *pop;
-} NcGalaxyShapeFactorPopInteg;
-
 static void
 nc_galaxy_shape_factor_init (NcGalaxyShapeFactor *gsf)
 {
   NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
 
   self->ellip_conv  = 0;
-  self->obs_stats   = ncm_stats_vec_new (6, NCM_STATS_VEC_COV, FALSE);
   self->model_ids   = g_array_new (FALSE, FALSE, sizeof (NcmModelID));
   self->model_ctrls = g_ptr_array_new_with_free_func ((GDestroyNotify) ncm_model_ctrl_free);
   self->model_hash  = 0;
@@ -175,7 +158,6 @@ _nc_galaxy_shape_factor_dispose (GObject *object)
   NcGalaxyShapeFactor *gsf                = NC_GALAXY_SHAPE_FACTOR (object);
   NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
 
-  ncm_stats_vec_clear (&self->obs_stats);
   g_clear_pointer (&self->model_ids, g_array_unref);
   g_clear_pointer (&self->model_ctrls, g_ptr_array_unref);
 
@@ -197,23 +179,33 @@ _nc_galaxy_shape_factor_data_init (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGa
   g_error ("_nc_galaxy_shape_factor_data_init: method not implemented.");
 }
 
-static gdouble
-_nc_galaxy_shape_factor_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+static NcGalaxyShapeFactorIntegrand *
+_nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
 {
-  g_error ("_nc_galaxy_shape_factor_eval_marginal: method not implemented.");
+  g_error ("_nc_galaxy_shape_factor_integ: method not implemented.");
 
-  return 0.0;
+  return NULL;
 }
 
-static gdouble
-_nc_galaxy_shape_factor_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+static void
+_nc_galaxy_shape_factor_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, NcmRNG *rng)
 {
-  g_error ("_nc_galaxy_shape_factor_eval_ln_marginal: method not implemented.");
-
-  return 0.0;
+  g_error ("_nc_galaxy_shape_factor_gen_shear: method not implemented.");
 }
 
 /* LCOV_EXCL_STOP */
+
+/* Default get_model_ids: the factor uses no model */
+static void
+_nc_galaxy_shape_factor_get_model_ids (NcGalaxyShapeFactor *gsf, GArray *model_ids)
+{
+}
+
+/* Default update_data: no per-galaxy state depends on the models */
+static void
+_nc_galaxy_shape_factor_update_data (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data)
+{
+}
 
 static void
 _nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
@@ -227,33 +219,6 @@ _nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, N
   /* Default: the evaluation strategy caches nothing per galaxy. */
 }
 
-/* Default eval_nodes: eval_marginal or eval_ln_marginal at each shear */
-static void
-_nc_galaxy_shape_factor_eval_nodes (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace,
-                                    const guint n, const gdouble *g_1, const gdouble *g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2,
-                                    const gboolean want_log, gdouble *out)
-{
-  NcGalaxyShapeFactorClass *klass = NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf);
-  guint j;
-
-  if (want_log)
-    for (j = 0; j < n; j++)
-      out[j] = klass->eval_ln_marginal (gsf, pop, data, g_1[j], g_2[j], epsilon_obs_1, epsilon_obs_2);
-
-  else
-    for (j = 0; j < n; j++)
-      out[j] = klass->eval_marginal (gsf, pop, data, g_1[j], g_2[j], epsilon_obs_1, epsilon_obs_2);
-}
-
-/* Default eval_line: no evaluation along the line */
-static gboolean
-_nc_galaxy_shape_factor_eval_line (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace,
-                                   const guint n, const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2,
-                                   const gdouble epsilon_obs_1, const gdouble epsilon_obs_2, const gboolean want_log, gdouble *out)
-{
-  return FALSE;
-}
-
 /* Default workspace: none, the evaluations need no scratch space */
 static gpointer
 _nc_galaxy_shape_factor_workspace_get (NcGalaxyShapeFactor *gsf)
@@ -264,95 +229,6 @@ _nc_galaxy_shape_factor_workspace_get (NcGalaxyShapeFactor *gsf)
 static void
 _nc_galaxy_shape_factor_workspace_return (NcGalaxyShapeFactor *gsf, gpointer workspace)
 {
-}
-
-static gdouble
-_nc_galaxy_shape_factor_pop_integ_eval (gpointer callback_data, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log)
-{
-  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
-
-  return nc_galaxy_shape_factor_eval_shear (pi->gsf, pi->pop, data, g_1, g_2, want_log);
-}
-
-static void
-_nc_galaxy_shape_factor_pop_integ_eval_nodes (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
-                                              const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out)
-{
-  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
-
-  nc_galaxy_shape_factor_eval_shear_nodes (pi->gsf, pi->pop, data, workspace, n, g_1, g_2, want_log, out);
-}
-
-static gboolean
-_nc_galaxy_shape_factor_pop_integ_eval_line (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t,
-                                             const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out)
-{
-  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
-
-  return nc_galaxy_shape_factor_eval_shear_line (pi->gsf, pi->pop, data, workspace, n, t, u_1, u_2, b_1, b_2, want_log, out);
-}
-
-static void
-_nc_galaxy_shape_factor_pop_integ_free (gpointer callback_data)
-{
-  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
-
-  nc_galaxy_shape_factor_clear (&pi->gsf);
-  nc_galaxy_shape_pop_clear (&pi->pop);
-  g_free (pi);
-}
-
-static gpointer
-_nc_galaxy_shape_factor_pop_integ_copy (gpointer callback_data)
-{
-  NcGalaxyShapeFactorPopInteg *pi     = (NcGalaxyShapeFactorPopInteg *) callback_data;
-  NcGalaxyShapeFactorPopInteg *new_pi = g_new0 (NcGalaxyShapeFactorPopInteg, 1);
-
-  new_pi->gsf = nc_galaxy_shape_factor_ref (pi->gsf);
-  new_pi->pop = (pi->pop != NULL) ? nc_galaxy_shape_pop_ref (pi->pop) : NULL;
-
-  return new_pi;
-}
-
-/* Binds the #NcGalaxyShapePop of @mset, replacing the one bound before */
-static void
-_nc_galaxy_shape_factor_pop_integ_prepare (gpointer callback_data, NcmMSet *mset)
-{
-  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
-  NcGalaxyShapePop *pop           = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
-
-  g_assert_nonnull (pop);
-
-  nc_galaxy_shape_pop_clear (&pi->pop);
-  pi->pop = nc_galaxy_shape_pop_ref (pop);
-}
-
-/* Default integ: the closure bound to the #NcGalaxyShapePop of @mset */
-static NcGalaxyShapeFactorIntegrand *
-_nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
-{
-  NcGalaxyShapeFactorPopInteg *pi = g_new0 (NcGalaxyShapeFactorPopInteg, 1);
-
-  pi->gsf = nc_galaxy_shape_factor_ref (gsf);
-  pi->pop = NULL;
-  _nc_galaxy_shape_factor_pop_integ_prepare (pi, mset);
-
-  return nc_galaxy_shape_factor_integrand_new (&_nc_galaxy_shape_factor_pop_integ_eval,
-                                               &_nc_galaxy_shape_factor_pop_integ_eval_nodes,
-                                               &_nc_galaxy_shape_factor_pop_integ_eval_line,
-                                               &_nc_galaxy_shape_factor_pop_integ_free,
-                                               &_nc_galaxy_shape_factor_pop_integ_copy,
-                                               &_nc_galaxy_shape_factor_pop_integ_prepare,
-                                               pi);
-}
-
-/* Default get_model_ids: the #NcGalaxyShapePop */
-static void
-_nc_galaxy_shape_factor_get_model_ids (NcGalaxyShapeFactor *gsf, GArray *model_ids)
-{
-  const NcmModelID pop_id = nc_galaxy_shape_pop_id ();
-
-  g_array_append_val (model_ids, pop_id);
 }
 
 static gchar *
@@ -393,15 +269,13 @@ nc_galaxy_shape_factor_class_init (NcGalaxyShapeFactorClass *klass)
   klass->data_init        = &_nc_galaxy_shape_factor_data_init;
   klass->prepare          = &_nc_galaxy_shape_factor_prepare;
   klass->data_prepare     = &_nc_galaxy_shape_factor_data_prepare;
-  klass->eval_marginal    = &_nc_galaxy_shape_factor_eval_marginal;
-  klass->eval_ln_marginal = &_nc_galaxy_shape_factor_eval_ln_marginal;
   klass->get_desc         = &_nc_galaxy_shape_factor_get_desc;
-  klass->eval_nodes       = &_nc_galaxy_shape_factor_eval_nodes;
-  klass->eval_line        = &_nc_galaxy_shape_factor_eval_line;
   klass->workspace_get    = &_nc_galaxy_shape_factor_workspace_get;
   klass->workspace_return = &_nc_galaxy_shape_factor_workspace_return;
   klass->integ            = &_nc_galaxy_shape_factor_integ;
   klass->get_model_ids    = &_nc_galaxy_shape_factor_get_model_ids;
+  klass->update_data      = &_nc_galaxy_shape_factor_update_data;
+  klass->gen_shear        = &_nc_galaxy_shape_factor_gen_shear;
 }
 
 static void
@@ -723,7 +597,7 @@ nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, Nc
  * @data: a #NcGalaxyShapeFactorData
  * @stage: prefetch stage, 0, 1 or 2
  *
- * Issues software prefetches for the memory nc_galaxy_shape_factor_eval_shear_nodes()
+ * Issues software prefetches for the memory nc_galaxy_shape_factor_intrinsic_eval_shear_nodes()
  * reads for @data, so that a loop over galaxies fetches the next galaxies'
  * state while it evaluates the current one. Each galaxy's state is a chain
  * of small heap allocations, which the hardware prefetcher cannot follow;
@@ -785,21 +659,17 @@ nc_galaxy_shape_factor_get_model_hash (NcGalaxyShapeFactor *gsf)
 /**
  * nc_galaxy_shape_factor_update_data:
  * @gsf: a #NcGalaxyShapeFactor
- * @mset: a #NcmMSet with a #NcGalaxyShapePop
+ * @mset: a #NcmMSet with the models of @gsf
  * @data: a #NcGalaxyShapeFactorData
  *
- * Resolves the current parameters of the #NcGalaxyShapePop of @mset into @data's
- * population fragment. Unconditional: call it when nc_galaxy_shape_factor_get_model_hash()
- * changed.
+ * Updates the per-galaxy state of @data that depends on the models of @gsf in @mset, for
+ * the intrinsic-ellipticity factors the population fragment. Unconditional: call it when
+ * nc_galaxy_shape_factor_get_model_hash() changed.
  */
 void
 nc_galaxy_shape_factor_update_data (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data)
 {
-  NcGalaxyShapePop *pop = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
-
-  g_assert_nonnull (pop);
-
-  nc_galaxy_shape_pop_prepare (pop, data->pop_data);
+  NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->update_data (gsf, mset, data);
 }
 
 /**
@@ -1178,35 +1048,11 @@ nc_galaxy_shape_factor_prepare_data_array (NcGalaxyShapeFactor *gsf, NcmMSet *ms
 }
 
 /**
- * nc_galaxy_shape_factor_eval_shear:
- * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop of the last nc_galaxy_shape_factor_prepare()
- * @data: a #NcGalaxyShapeFactorData
- * @g_1: real part of the reduced shear, bias applied, in the frame of @data
- * @g_2: imaginary part of the reduced shear
- * @want_log: whether to return the logarithm
- *
- * Evaluates the marginal $P(\epsilon_\mathrm{obs} | g)$ of the galaxy of @data, or its
- * logarithm, with @pop.
- *
- * Returns: the marginal or its logarithm.
- */
-gdouble
-nc_galaxy_shape_factor_eval_shear (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log)
-{
-  NcGalaxyShapeFactorClass *klass = NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf);
-
-  return want_log ?
-         klass->eval_ln_marginal (gsf, pop, data, g_1, g_2, data->epsilon_obs_1, data->epsilon_obs_2) :
-         klass->eval_marginal (gsf, pop, data, g_1, g_2, data->epsilon_obs_1, data->epsilon_obs_2);
-}
-
-/**
  * nc_galaxy_shape_factor_workspace_get: (skip)
  * @gsf: a #NcGalaxyShapeFactor
  *
- * Takes a workspace of @gsf: the scratch space of nc_galaxy_shape_factor_eval_shear_nodes()
- * and nc_galaxy_shape_factor_eval_shear_line(). A caller that evaluates many galaxies takes
+ * Takes a workspace of @gsf: the scratch space of nc_galaxy_shape_factor_intrinsic_eval_shear_nodes()
+ * and nc_galaxy_shape_factor_intrinsic_eval_shear_line(). A caller that evaluates many galaxies takes
  * it once and passes it to every call, instead of each call taking one. A workspace is used
  * by one thread at a time. It is %NULL when @gsf needs none. Return it with
  * nc_galaxy_shape_factor_workspace_return().
@@ -1233,304 +1079,22 @@ nc_galaxy_shape_factor_workspace_return (NcGalaxyShapeFactor *gsf, gpointer work
 }
 
 /**
- * nc_galaxy_shape_factor_eval_shear_nodes:
- * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop of the last nc_galaxy_shape_factor_prepare()
- * @data: a #NcGalaxyShapeFactorData
- * @workspace: (nullable): a workspace of @gsf (nc_galaxy_shape_factor_workspace_get()), or %NULL
- * @n: the number of shears
- * @g_1: (array length=n): real parts of the reduced shears, bias applied
- * @g_2: (array length=n): imaginary parts of the reduced shears
- * @want_log: whether to compute the logarithms
- * @out: (array length=n) (out caller-allocates): the values
- *
- * Evaluates nc_galaxy_shape_factor_eval_shear() of the galaxy of @data at the @n shears,
- * together when the subclass supports it. With %NULL for @workspace the subclass takes a
- * workspace of its own for the call.
- */
-void
-nc_galaxy_shape_factor_eval_shear_nodes (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out)
-{
-  NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->eval_nodes (gsf, pop, data, workspace, n, g_1, g_2, data->epsilon_obs_1, data->epsilon_obs_2, want_log, out);
-}
-
-/**
- * nc_galaxy_shape_factor_eval_shear_line:
- * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop of the last nc_galaxy_shape_factor_prepare()
- * @data: a #NcGalaxyShapeFactorData
- * @workspace: (nullable): a workspace of @gsf (nc_galaxy_shape_factor_workspace_get()), or %NULL
- * @n: the number of shears
- * @t: (array length=n): the positions $t_j$ along the line
- * @u_1: real part of the direction $u$
- * @u_2: imaginary part of the direction
- * @b_1: real part of the offset $b$
- * @b_2: imaginary part of the offset
- * @want_log: whether to compute the logarithms
- * @out: (array length=n): the values
- *
- * Evaluates nc_galaxy_shape_factor_eval_shear() of the galaxy of @data at the @n shears
- * $b + t_j u$ of one line, when the subclass computes them along the line. @out may be
- * @t. With %NULL for @workspace the subclass takes a workspace of its own for the call.
- *
- * Returns: whether the subclass computed them; when FALSE, @out is unchanged unless it is
- *   @t.
- */
-gboolean
-nc_galaxy_shape_factor_eval_shear_line (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t,
-                                        const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out)
-{
-  return NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->eval_line (gsf, pop, data, workspace, n, t, u_1, u_2, b_1, b_2, data->epsilon_obs_1, data->epsilon_obs_2, want_log, out);
-}
-
-/**
  * nc_galaxy_shape_factor_gen_shear:
  * @gsf: a #NcGalaxyShapeFactor
- * @mset: a #NcmMSet with a #NcGalaxyShapePop
+ * @mset: a #NcmMSet with the models of @gsf
  * @data: a #NcGalaxyShapeFactorData
  * @lensed: whether the galaxy is behind the lens
  * @g_1: real part of the reduced shear, bias applied, in the frame of @data
  * @g_2: imaginary part of the reduced shear
  * @rng: a #NcmRNG
  *
- * Draws the intrinsic and observed ellipticities of the galaxy of @data with the
- * #NcGalaxyShapePop of @mset: the
- * noise, then the intrinsic ellipticity, both expressed in the frame of @data; the
- * observed one is the intrinsic one sheared by $g$ when @lensed and translated by $g$
- * (the bias alone) otherwise, plus the noise.
+ * Draws the observed ellipticity of the galaxy of @data at the reduced shear $g$ with the
+ * models of @gsf in @mset; for the intrinsic-ellipticity factors also the intrinsic
+ * ellipticity. When @lensed is %FALSE, $g$ is the additive bias alone.
  */
 void
 nc_galaxy_shape_factor_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, NcmRNG *rng)
 {
-  NcGalaxyShapePop *pop  = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
-  const gdouble noise1   = ncm_rng_gaussian_gen (rng, 0.0, data->std_noise);
-  const gdouble noise2   = ncm_rng_gaussian_gen (rng, 0.0, data->std_noise);
-  complex double noise   = noise1 + I * noise2;
-  const complex double g = g_1 + I * g_2;
-  gdouble e_int_1, e_int_2;
-  complex double e_s, e_o;
-
-  nc_galaxy_shape_pop_prepare (pop, data->pop_data);
-  nc_galaxy_shape_pop_gen (pop, data->pop_data, rng, &e_int_1, &e_int_2);
-  e_s = e_int_1 + I * e_int_2;
-
-  /*
-   * e_s and the noise are isotropic: expressing them in data->coord changes nothing
-   * statistically and keeps them in the frame of g
-   */
-  e_s   = nc_wl_ellipticity_celestial_to_frame (data->coord, e_s);
-  noise = nc_wl_ellipticity_celestial_to_frame (data->coord, noise);
-
-  if (lensed)
-  {
-    NcmComplex cplx_E_s = NCM_COMPLEX_INIT (e_s);
-    NcmComplex cplx_E_o, cplx_g;
-
-    ncm_complex_set_c (&cplx_g, g);
-    nc_galaxy_shape_factor_apply_shear (gsf, &cplx_g, &cplx_E_s, &cplx_E_o);
-
-    e_o = ncm_complex_c (&cplx_E_o);
-  }
-  else
-  {
-    e_o = e_s + g;
-  }
-
-  e_o += noise;
-
-  data->epsilon_int_1 = creal (e_s);
-  data->epsilon_int_2 = cimag (e_s);
-  data->epsilon_obs_1 = creal (e_o);
-  data->epsilon_obs_2 = cimag (e_o);
-}
-
-/**
- * nc_galaxy_shape_factor_direct_estimate:
- * @gsf: a #NcGalaxyShapeFactor
- * @mset: a #NcmMSet
- * @data_array: (element-type NcGalaxyShapeFactorData): a #GPtrArray of #NcGalaxyShapeFactorData
- * @rotations: (element-type gdouble): the pairs $\cos 2\phi_i$, $\sin 2\phi_i$ of every galaxy
- * @gt: (out): the reduced tangential shear
- * @gx: (out): the cross shear
- * @sigma_t: (out): the tangential scatter
- * @sigma_x: (out): the cross scatter
- * @rho: (out): the correlation
- *
- * Computes the inverse-variance-weighted direct estimate of the reduced shear
- * from the observed ellipticities. The per-galaxy intrinsic scatter enters
- * through the population model's rms (see nc_galaxy_shape_pop_e_rms()). The
- * ellipticity and the additive bias c1, c2 of each galaxy are rotated to its
- * tangential/cross frame before they are averaged.
- *
- * The angle $\phi_i$ is the celestial position angle of galaxy $i$ around the
- * halo center (nc_galaxy_halo_wl_data_get_rotation()). @rotations holds
- * $2 n$ values for the $n$ galaxies of @data_array.
- */
-void
-nc_galaxy_shape_factor_direct_estimate (NcGalaxyShapeFactor *gsf, NcmMSet *mset, GPtrArray *data_array, GArray *rotations, gdouble *gt, gdouble *gx, gdouble *sigma_t, gdouble *sigma_x, gdouble *rho)
-{
-  NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
-  NcGalaxyShapePop *pop                   = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
-  NcGalaxyWLObsEllipConv ellip_conv       = nc_galaxy_shape_factor_get_ellip_conv (gsf);
-  guint i;
-
-  g_assert_nonnull (pop);
-  g_assert_cmpuint (rotations->len, ==, 2 * data_array->len);
-
-  ncm_stats_vec_reset (self->obs_stats, TRUE);
-
-  for (i = 0; i < data_array->len; i++)
-  {
-    NcGalaxyShapeFactorData *data_i = g_ptr_array_index (data_array, i);
-    const gdouble rot_re            = g_array_index (rotations, gdouble, 2 * i);
-    const gdouble rot_im            = g_array_index (rotations, gdouble, 2 * i + 1);
-    const gdouble e1                = data_i->epsilon_obs_1;
-    const gdouble e2                = data_i->epsilon_obs_2;
-    const gdouble std_noise         = data_i->std_noise;
-    const gdouble m                 = data_i->m;
-    const gdouble c1                = data_i->c1;
-    const gdouble c2                = data_i->c2;
-    complex double e_o              = e1 + I * e2;
-    complex double c_o              = c1 + I * c2;
-    gdouble std_shape;
-    complex double hat_g, hat_c;
-    gdouble var_tot, weight;
-    NcmComplex rot;
-
-    nc_galaxy_shape_pop_prepare (pop, data_i->pop_data);
-    std_shape = nc_galaxy_shape_pop_e_rms (pop, data_i->pop_data);
-    var_tot   = std_shape * std_shape + std_noise * std_noise;
-    weight    = 1.0 / var_tot;
-
-    /* Rotate the data-frame ellipticity and additive bias into the tangential/cross frame */
-    rot   = nc_wl_ellipticity_celestial_to_frame (data_i->coord, rot_re + I * rot_im);
-    hat_g = e_o * conj (rot);
-    hat_c = c_o * conj (rot);
-
-    ncm_stats_vec_set (self->obs_stats, 0, creal (hat_g));
-    ncm_stats_vec_set (self->obs_stats, 1, cimag (hat_g));
-    ncm_stats_vec_set (self->obs_stats, 2, std_shape * std_shape);
-    ncm_stats_vec_set (self->obs_stats, 3, m);
-    ncm_stats_vec_set (self->obs_stats, 4, creal (hat_c));
-    ncm_stats_vec_set (self->obs_stats, 5, cimag (hat_c));
-
-    ncm_stats_vec_update_weight (self->obs_stats, weight);
-  }
-
-  {
-    const gdouble mean_gt          = ncm_stats_vec_get_mean (self->obs_stats, 0);
-    const gdouble mean_gx          = ncm_stats_vec_get_mean (self->obs_stats, 1);
-    const gdouble mean_sigma_true2 = ncm_stats_vec_get_mean (self->obs_stats, 2);
-    const gdouble mean_m           = ncm_stats_vec_get_mean (self->obs_stats, 3);
-    const gdouble mean_ct          = ncm_stats_vec_get_mean (self->obs_stats, 4);
-    const gdouble mean_cx          = ncm_stats_vec_get_mean (self->obs_stats, 5);
-    const gdouble R                = 1.0 - mean_sigma_true2;
-
-    switch (ellip_conv)
-    {
-      case NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET:
-        /* epsilon convention: <epsilon> = g, no responsivity factor R */
-        *gt      = (mean_gt - mean_ct) / (1.0 + mean_m);
-        *gx      = (mean_gx - mean_cx) / (1.0 + mean_m);
-        *sigma_t = ncm_stats_vec_get_sd (self->obs_stats, 0) / (1.0 + mean_m);
-        *sigma_x = ncm_stats_vec_get_sd (self->obs_stats, 1) / (1.0 + mean_m);
-        *rho     = ncm_stats_vec_get_cor (self->obs_stats, 0, 1);
-        break;
-      case NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE:
-        /* distortion convention: <chi> = 2 R g, responsivity applies to both components */
-        *gt      = (0.5 * mean_gt / R - mean_ct) / (1.0 + mean_m);
-        *gx      = (0.5 * mean_gx / R - mean_cx) / (1.0 + mean_m);
-        *sigma_t = 0.5 * ncm_stats_vec_get_sd (self->obs_stats, 0) / R / (1.0 + mean_m);
-        *sigma_x = 0.5 * ncm_stats_vec_get_sd (self->obs_stats, 1) / R / (1.0 + mean_m);
-        *rho     = ncm_stats_vec_get_cor (self->obs_stats, 0, 1);
-        break;
-      default:                   /* LCOV_EXCL_LINE */
-        g_assert_not_reached (); /* LCOV_EXCL_LINE */
-        break;                   /* LCOV_EXCL_LINE */
-    }
-  }
-}
-
-/**
- * nc_galaxy_shape_factor_eval_marginal: (virtual eval_marginal)
- * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop intrinsic-ellipticity model
- * @data: a #NcGalaxyShapeFactorData
- * @g_1: real part of the reduced shear (bias applied)
- * @g_2: imaginary part of the reduced shear (bias applied)
- * @epsilon_obs_1: observed ellipticity component 1 (same frame as @g_1, @g_2)
- * @epsilon_obs_2: observed ellipticity component 2 (same frame as @g_1, @g_2)
- *
- * Evaluates the intrinsic-ellipticity marginal
- * P(epsilon_obs | g) = int d^2chi_I P_pop(chi_I) N_2(epsilon_obs - f_g(chi_I); std_noise^2)
- * using the subclass evaluation strategy. The shear and the observed
- * ellipticity must be expressed in the same frame; @data supplies the
- * per-galaxy noise (std_noise) and the population fragment (pop_data).
- *
- * Returns: the marginal probability density.
- */
-gdouble
-nc_galaxy_shape_factor_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
-{
-  return NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->eval_marginal (gsf, pop, data, g_1, g_2, epsilon_obs_1, epsilon_obs_2);
-}
-
-/**
- * nc_galaxy_shape_factor_eval_ln_marginal: (virtual eval_ln_marginal)
- * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop intrinsic-ellipticity model
- * @data: a #NcGalaxyShapeFactorData
- * @g_1: real part of the reduced shear (bias applied)
- * @g_2: imaginary part of the reduced shear (bias applied)
- * @epsilon_obs_1: observed ellipticity component 1 (same frame as @g_1, @g_2)
- * @epsilon_obs_2: observed ellipticity component 2 (same frame as @g_1, @g_2)
- *
- * Logarithmic counterpart of nc_galaxy_shape_factor_eval_marginal().
- *
- * Returns: the natural logarithm of the marginal probability density.
- */
-gdouble
-nc_galaxy_shape_factor_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
-{
-  return NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->eval_ln_marginal (gsf, pop, data, g_1, g_2, epsilon_obs_1, epsilon_obs_2);
-}
-
-/**
- * nc_galaxy_shape_factor_eval_ln_marginal_array:
- * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop intrinsic-ellipticity model
- * @data: a #NcGalaxyShapeFactorData
- * @g_1: real parts of the reduced shears
- * @g_2: imaginary parts of the reduced shears
- * @epsilon_obs_1: observed ellipticities, component 1
- * @epsilon_obs_2: observed ellipticities, component 2
- * @out: a #NcmVector receiving the results
- *
- * Sets element $i$ of @out to nc_galaxy_shape_factor_eval_ln_marginal() at element $i$
- * of @g_1, @g_2, @epsilon_obs_1 and @epsilon_obs_2, in order and in one call, for the
- * galaxy of @data. The five vectors must have the same length. It evaluates many points
- * without a call per point from the caller, for example to time the evaluation of a
- * class from a language binding without the cost of the binding.
- */
-void
-nc_galaxy_shape_factor_eval_ln_marginal_array (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data,
-                                               const NcmVector *g_1, const NcmVector *g_2,
-                                               const NcmVector *epsilon_obs_1, const NcmVector *epsilon_obs_2,
-                                               NcmVector *out)
-{
-  NcGalaxyShapeFactorClass *klass = NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf);
-  const guint n                   = ncm_vector_len (out);
-  guint i;
-
-  g_assert_cmpuint (ncm_vector_len (g_1), ==, n);
-  g_assert_cmpuint (ncm_vector_len (g_2), ==, n);
-  g_assert_cmpuint (ncm_vector_len (epsilon_obs_1), ==, n);
-  g_assert_cmpuint (ncm_vector_len (epsilon_obs_2), ==, n);
-
-  for (i = 0; i < n; i++)
-    ncm_vector_set (out, i,
-                    klass->eval_ln_marginal (gsf, pop, data,
-                                             ncm_vector_get (g_1, i), ncm_vector_get (g_2, i),
-                                             ncm_vector_get (epsilon_obs_1, i), ncm_vector_get (epsilon_obs_2, i)));
+  NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->gen_shear (gsf, mset, data, lensed, g_1, g_2, rng);
 }
 

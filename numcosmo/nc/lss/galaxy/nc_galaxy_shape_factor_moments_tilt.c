@@ -1196,7 +1196,7 @@ _moments_tilt_ln_P0 (NcGalaxyShapePop *pop, NcGalaxyShapePopData *pop_data, gdou
 
 struct _NcGalaxyShapeFactorMomentsTilt
 {
-  NcGalaxyShapeFactor parent_instance;
+  NcGalaxyShapeFactorIntrinsic parent_instance;
 };
 
 /*
@@ -1325,7 +1325,7 @@ enum
   PROP_LEN,
 };
 
-G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorMomentsTilt, nc_galaxy_shape_factor_moments_tilt, NC_TYPE_GALAXY_SHAPE_FACTOR)
+G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorMomentsTilt, nc_galaxy_shape_factor_moments_tilt, NC_TYPE_GALAXY_SHAPE_FACTOR_INTRINSIC)
 
 /*
  * ---- Serializing the table set ----
@@ -2067,8 +2067,9 @@ _nc_galaxy_shape_factor_moments_tilt_data_prefetch (NcGalaxyShapeFactor *gsf, Nc
 }
 
 static gdouble
-_nc_galaxy_shape_factor_moments_tilt_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_moments_tilt_eval_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
+  NcGalaxyShapeFactor *gsf                           = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorMomentsTiltPrivate * const self =
     nc_galaxy_shape_factor_moments_tilt_get_instance_private (NC_GALAXY_SHAPE_FACTOR_MOMENTS_TILT (gsf));
   const NcGalaxyShapeFactorMomentsTable *table;
@@ -2080,8 +2081,9 @@ _nc_galaxy_shape_factor_moments_tilt_eval_marginal (NcGalaxyShapeFactor *gsf, Nc
 }
 
 static gdouble
-_nc_galaxy_shape_factor_moments_tilt_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_moments_tilt_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
+  NcGalaxyShapeFactor *gsf                           = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorMomentsTiltPrivate * const self =
     nc_galaxy_shape_factor_moments_tilt_get_instance_private (NC_GALAXY_SHAPE_FACTOR_MOMENTS_TILT (gsf));
   const NcGalaxyShapeFactorMomentsTable *table;
@@ -2142,8 +2144,9 @@ _nc_galaxy_shape_factor_moments_tilt_finalize (GObject *object)
 static void
 nc_galaxy_shape_factor_moments_tilt_class_init (NcGalaxyShapeFactorMomentsTiltClass *klass)
 {
-  NcGalaxyShapeFactorClass *gsf_class = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
-  GObjectClass *object_class          = G_OBJECT_CLASS (klass);
+  NcGalaxyShapeFactorClass *gsf_class           = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
+  NcGalaxyShapeFactorIntrinsicClass *gsfi_class = NC_GALAXY_SHAPE_FACTOR_INTRINSIC_CLASS (klass);
+  GObjectClass *object_class                    = G_OBJECT_CLASS (klass);
 
   object_class->set_property = &_nc_galaxy_shape_factor_moments_tilt_set_property;
   object_class->get_property = &_nc_galaxy_shape_factor_moments_tilt_get_property;
@@ -2306,12 +2309,12 @@ nc_galaxy_shape_factor_moments_tilt_class_init (NcGalaxyShapeFactorMomentsTiltCl
 
   /* The table cache and the shared profile copy are locked (see the
    * private struct); everything else a galaxy touches is its own. */
-  gsf_class->prepare          = &_nc_galaxy_shape_factor_moments_tilt_prepare;
-  gsf_class->data_prepare     = &_nc_galaxy_shape_factor_moments_tilt_data_prepare;
-  gsf_class->eval_marginal    = &_nc_galaxy_shape_factor_moments_tilt_eval_marginal;
-  gsf_class->data_prefetch    = &_nc_galaxy_shape_factor_moments_tilt_data_prefetch;
-  gsf_class->eval_ln_marginal = &_nc_galaxy_shape_factor_moments_tilt_eval_ln_marginal;
-  gsf_class->get_desc         = &_nc_galaxy_shape_factor_moments_tilt_get_desc;
+  gsf_class->prepare           = &_nc_galaxy_shape_factor_moments_tilt_prepare;
+  gsf_class->data_prepare      = &_nc_galaxy_shape_factor_moments_tilt_data_prepare;
+  gsfi_class->eval_marginal    = &_nc_galaxy_shape_factor_moments_tilt_eval_marginal;
+  gsf_class->data_prefetch     = &_nc_galaxy_shape_factor_moments_tilt_data_prefetch;
+  gsfi_class->eval_ln_marginal = &_nc_galaxy_shape_factor_moments_tilt_eval_ln_marginal;
+  gsf_class->get_desc          = &_nc_galaxy_shape_factor_moments_tilt_get_desc;
 }
 
 /**

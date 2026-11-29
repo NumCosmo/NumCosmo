@@ -74,7 +74,7 @@
 
 struct _NcGalaxyShapeFactorVarAdd
 {
-  NcGalaxyShapeFactor parent_instance;
+  NcGalaxyShapeFactorIntrinsic parent_instance;
 };
 
 typedef struct _NcGalaxyShapeFactorVarAddPrivate
@@ -86,7 +86,7 @@ typedef struct _NcGalaxyShapeFactorVarAddPrivate
   gdouble (*lndet_jac) (complex double g, complex double e_obs);
 } NcGalaxyShapeFactorVarAddPrivate;
 
-G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorVarAdd, nc_galaxy_shape_factor_var_add, NC_TYPE_GALAXY_SHAPE_FACTOR)
+G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorVarAdd, nc_galaxy_shape_factor_var_add, NC_TYPE_GALAXY_SHAPE_FACTOR_INTRINSIC)
 
 static void
 nc_galaxy_shape_factor_var_add_init (NcGalaxyShapeFactorVarAdd *gsfva)
@@ -195,8 +195,9 @@ _nc_galaxy_shape_factor_var_add_chi2 (NcGalaxyShapeFactorVarAddPrivate * const s
 }
 
 static gdouble
-_nc_galaxy_shape_factor_var_add_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_var_add_eval_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
+  NcGalaxyShapeFactor *gsf                      = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorVarAddPrivate * const self = nc_galaxy_shape_factor_var_add_get_instance_private (NC_GALAXY_SHAPE_FACTOR_VAR_ADD (gsf));
   gdouble total_var, chi2, lndetjac;
 
@@ -206,8 +207,9 @@ _nc_galaxy_shape_factor_var_add_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalax
 }
 
 static gdouble
-_nc_galaxy_shape_factor_var_add_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_var_add_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
+  NcGalaxyShapeFactor *gsf                      = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorVarAddPrivate * const self = nc_galaxy_shape_factor_var_add_get_instance_private (NC_GALAXY_SHAPE_FACTOR_VAR_ADD (gsf));
   gdouble total_var, chi2, lndetjac;
 
@@ -219,16 +221,17 @@ _nc_galaxy_shape_factor_var_add_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGa
 static void
 nc_galaxy_shape_factor_var_add_class_init (NcGalaxyShapeFactorVarAddClass *klass)
 {
-  NcGalaxyShapeFactorClass *gsf_class = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
-  GObjectClass *object_class          = G_OBJECT_CLASS (klass);
+  NcGalaxyShapeFactorClass *gsf_class           = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
+  NcGalaxyShapeFactorIntrinsicClass *gsfi_class = NC_GALAXY_SHAPE_FACTOR_INTRINSIC_CLASS (klass);
+  GObjectClass *object_class                    = G_OBJECT_CLASS (klass);
 
   object_class->constructed = &_nc_galaxy_shape_factor_var_add_constructed;
   object_class->finalize    = &_nc_galaxy_shape_factor_var_add_finalize;
 
-  gsf_class->data_init        = &_nc_galaxy_shape_factor_var_add_data_init;
-  gsf_class->prepare          = &_nc_galaxy_shape_factor_var_add_prepare;
-  gsf_class->eval_marginal    = &_nc_galaxy_shape_factor_var_add_eval_marginal;
-  gsf_class->eval_ln_marginal = &_nc_galaxy_shape_factor_var_add_eval_ln_marginal;
+  gsf_class->data_init         = &_nc_galaxy_shape_factor_var_add_data_init;
+  gsf_class->prepare           = &_nc_galaxy_shape_factor_var_add_prepare;
+  gsfi_class->eval_marginal    = &_nc_galaxy_shape_factor_var_add_eval_marginal;
+  gsfi_class->eval_ln_marginal = &_nc_galaxy_shape_factor_var_add_eval_ln_marginal;
 }
 
 /**

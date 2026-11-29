@@ -1675,7 +1675,7 @@ _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const sel
   return num;
 }
 
-/* Number of shears per nc_galaxy_shape_factor_eval_shear_nodes() call of _eval_nodes_range() */
+/* Number of shears per nc_galaxy_shape_factor_intrinsic_eval_shear_nodes() call of _eval_nodes_range() */
 #define NC_DATA_CLUSTER_WL_NODES_CHUNK (64)
 
 /*
@@ -1685,9 +1685,9 @@ _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const sel
  * lens have the shears b + t_j u on one line, t_j = (1 + m) g_t (z_j) from the lens' table
  * of 1/Sigma_cr (nc_wl_cluster_lens_peek_sigma_crit_inv()) and u the rotation. When they
  * are consecutive and out is contiguous, the t_j are written to out and passed to
- * nc_galaxy_shape_factor_eval_shear_line(); when the nodes are not consecutive, out is
+ * nc_galaxy_shape_factor_intrinsic_eval_shear_line(); when the nodes are not consecutive, out is
  * strided, or that function returns FALSE, the shears are passed to
- * nc_galaxy_shape_factor_eval_shear_nodes() in chunks of NC_DATA_CLUSTER_WL_NODES_CHUNK.
+ * nc_galaxy_shape_factor_intrinsic_eval_shear_nodes() in chunks of NC_DATA_CLUSTER_WL_NODES_CHUNK.
  */
 static void
 _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * const self, gpointer workspace, const guint gal_i, const NcmVector *z_nodes,
