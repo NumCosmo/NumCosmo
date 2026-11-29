@@ -85,6 +85,8 @@ void test_nc_galaxy_shape_factor_wtg_free_sigma_subprocess (void);
 void test_nc_galaxy_shape_factor_wtg_rotation (void);
 void test_nc_galaxy_shape_factor_wtg_mass (void);
 void test_nc_galaxy_shape_factor_wtg_serialize (void);
+void test_nc_galaxy_shape_factor_wtg_is_compatible (void);
+void test_nc_galaxy_shape_factor_wtg_is_compatible_subprocess (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -103,6 +105,8 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/galaxy_shape_factor_wtg/rotation", &test_nc_galaxy_shape_factor_wtg_rotation);
   g_test_add_func ("/nc/galaxy_shape_factor_wtg/mass", &test_nc_galaxy_shape_factor_wtg_mass);
   g_test_add_func ("/nc/galaxy_shape_factor_wtg/serialize", &test_nc_galaxy_shape_factor_wtg_serialize);
+  g_test_add_func ("/nc/galaxy_shape_factor_wtg/is_compatible", &test_nc_galaxy_shape_factor_wtg_is_compatible);
+  g_test_add_func ("/nc/galaxy_shape_factor_wtg/is_compatible/subprocess", &test_nc_galaxy_shape_factor_wtg_is_compatible_subprocess);
 
   g_test_run ();
 
@@ -698,5 +702,51 @@ test_nc_galaxy_shape_factor_wtg_serialize (void)
   nc_galaxy_shape_factor_wtg_free (dup);
   nc_galaxy_shape_factor_wtg_free (gsfwtg);
   ncm_serialize_free (ser);
+}
+
+/*
+ * WtG evaluates with an NcGalaxyShearScatter and not with a population; Spectral the
+ * reverse; VarAdd with a population that has a Gaussian width (Gauss) and not with Beta,
+ * on which prepare aborts.
+ */
+void
+test_nc_galaxy_shape_factor_wtg_is_compatible (void)
+{
+  NcGalaxyShapeFactor *wtg      = NC_GALAXY_SHAPE_FACTOR (nc_galaxy_shape_factor_wtg_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE, FALSE));
+  NcGalaxyShapeFactor *spectral = NC_GALAXY_SHAPE_FACTOR (nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE));
+  NcGalaxyShapeFactor *var_add  = NC_GALAXY_SHAPE_FACTOR (nc_galaxy_shape_factor_var_add_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE));
+  NcmModel *gss                 = NCM_MODEL (nc_galaxy_shear_scatter_new ());
+  NcmModel *gauss               = NCM_MODEL (nc_galaxy_shape_pop_gauss_new ());
+  NcmModel *beta                = NCM_MODEL (nc_galaxy_shape_pop_beta_new ());
+
+  g_assert_true (nc_galaxy_shape_factor_is_compatible (wtg, gss));
+  g_assert_false (nc_galaxy_shape_factor_is_compatible (wtg, gauss));
+  g_assert_false (nc_galaxy_shape_factor_is_compatible (spectral, gss));
+  g_assert_true (nc_galaxy_shape_factor_is_compatible (spectral, gauss));
+  g_assert_true (nc_galaxy_shape_factor_is_compatible (spectral, beta));
+  g_assert_true (nc_galaxy_shape_factor_is_compatible (var_add, gauss));
+  g_assert_false (nc_galaxy_shape_factor_is_compatible (var_add, beta));
+
+  g_test_trap_subprocess ("/nc/galaxy_shape_factor_wtg/is_compatible/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*NcGalaxyShapeFactorVarAdd cannot evaluate with the model NcGalaxyShapePopBeta*");
+
+  ncm_model_free (beta);
+  ncm_model_free (gauss);
+  ncm_model_free (gss);
+  nc_galaxy_shape_factor_free (var_add);
+  nc_galaxy_shape_factor_free (spectral);
+  nc_galaxy_shape_factor_free (wtg);
+}
+
+void
+test_nc_galaxy_shape_factor_wtg_is_compatible_subprocess (void)
+{
+  NcGalaxyShapeFactor *var_add = NC_GALAXY_SHAPE_FACTOR (nc_galaxy_shape_factor_var_add_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE));
+  NcmMSet *mset                = ncm_mset_empty_new ();
+  NcmModel *beta               = NCM_MODEL (nc_galaxy_shape_pop_beta_new ());
+
+  ncm_mset_set (mset, beta, NULL);
+  nc_galaxy_shape_factor_prepare (var_add, mset);
 }
 

@@ -179,8 +179,15 @@ struct _NcGalaxyShapeFactorClass
    */
   void (*gen_shear) (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, const gdouble u_1, const gdouble u_2, NcmRNG *rng);
 
+  /*
+   * Whether the factor can evaluate with @model. The default accepts a model whose id is
+   * one of get_model_ids; a subclass that needs more of the model chains up and adds its
+   * condition.
+   */
+  gboolean (*is_compatible) (NcGalaxyShapeFactor *gsf, NcmModel *model);
+
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[7];
+  gpointer padding[6];
 };
 
 /*
@@ -260,6 +267,7 @@ NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor 
 void nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max);
 void nc_galaxy_shape_factor_data_prefetch (NcGalaxyShapeFactor *gsf, NcGalaxyShapeFactorData *data, const guint stage);
 guint64 nc_galaxy_shape_factor_get_model_hash (NcGalaxyShapeFactor *gsf);
+gboolean nc_galaxy_shape_factor_is_compatible (NcGalaxyShapeFactor *gsf, NcmModel *model);
 void nc_galaxy_shape_factor_update_data (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data);
 
 void nc_galaxy_shape_factor_apply_shear (NcGalaxyShapeFactor *gsf, const NcmComplex *g, const NcmComplex *E, NcmComplex *E_obs);

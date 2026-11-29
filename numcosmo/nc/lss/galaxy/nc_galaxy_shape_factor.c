@@ -200,6 +200,25 @@ _nc_galaxy_shape_factor_get_model_ids (NcGalaxyShapeFactor *gsf, GArray *model_i
 {
 }
 
+/* Default is_compatible: the id of @model is one of the factor's model ids */
+static gboolean
+_nc_galaxy_shape_factor_is_compatible (NcGalaxyShapeFactor *gsf, NcmModel *model)
+{
+  GArray *model_ids    = g_array_new (FALSE, FALSE, sizeof (NcmModelID));
+  const NcmModelID mid = ncm_model_id (model);
+  gboolean compatible  = FALSE;
+  guint i;
+
+  NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->get_model_ids (gsf, model_ids);
+
+  for (i = 0; i < model_ids->len; i++)
+    compatible = compatible || (g_array_index (model_ids, NcmModelID, i) == mid);
+
+  g_array_unref (model_ids);
+
+  return compatible;
+}
+
 /* Default update_data: no per-galaxy state depends on the models */
 static void
 _nc_galaxy_shape_factor_update_data (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data)
@@ -275,6 +294,7 @@ nc_galaxy_shape_factor_class_init (NcGalaxyShapeFactorClass *klass)
   klass->get_model_ids    = &_nc_galaxy_shape_factor_get_model_ids;
   klass->update_data      = &_nc_galaxy_shape_factor_update_data;
   klass->gen_shear        = &_nc_galaxy_shape_factor_gen_shear;
+  klass->is_compatible    = &_nc_galaxy_shape_factor_is_compatible;
 }
 
 static void
@@ -386,6 +406,10 @@ nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
     NcmModel *model = ncm_mset_peek (mset, g_array_index (self->model_ids, NcmModelID, i));
 
     g_assert_nonnull (model);
+
+    if (!klass->is_compatible (gsf, model))
+      g_error ("nc_galaxy_shape_factor_prepare: %s cannot evaluate with the model %s.",
+               G_OBJECT_TYPE_NAME (gsf), G_OBJECT_TYPE_NAME (model));
 
     /* Every ctrl is updated, also after a change was found */
     if (ncm_model_ctrl_update (g_ptr_array_index (self->model_ctrls, i), model))
@@ -657,6 +681,24 @@ nc_galaxy_shape_factor_get_model_hash (NcGalaxyShapeFactor *gsf)
   NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
 
   return self->model_hash;
+}
+
+/**
+ * nc_galaxy_shape_factor_is_compatible: (virtual is_compatible)
+ * @gsf: a #NcGalaxyShapeFactor
+ * @model: a #NcmModel
+ *
+ * Whether @gsf can evaluate with @model: @model is one of the models @gsf uses and has what
+ * @gsf needs of it, for #NcGalaxyShapeFactorVarAdd a population with a Gaussian width.
+ * nc_galaxy_shape_factor_prepare() aborts on the models of the #NcmMSet it returns %FALSE
+ * for.
+ *
+ * Returns: whether @gsf can evaluate with @model.
+ */
+gboolean
+nc_galaxy_shape_factor_is_compatible (NcGalaxyShapeFactor *gsf, NcmModel *model)
+{
+  return NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->is_compatible (gsf, model);
 }
 
 /**
