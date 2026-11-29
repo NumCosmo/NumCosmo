@@ -2638,8 +2638,15 @@ static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_ru
  *                              (a point alone waits on the latency of its recurrences)
  *   the expansion              EXPAND_FIXED + EXPAND_OP E
  *
+ * Slices (fixed variables) were refitted after the faster mode product and factor vectors, by a
+ * search of the constants that pick the faster forced build (K = 5 to 33, 1 to 4 free variables,
+ * fixed values new every call): a point from the factors SLICE_FACTOR_POINT + FACTOR_OP F, the
+ * expansion SLICE_EXPAND_OP E, the 2-variable DENSE runs priced with the nested Clenshaw passes.
+ *
  * See _ncm_spectral_tensor_tucker_run().
  */
+#define NCM_SPECTRAL_TENSOR_COST_SLICE_FACTOR_POINT (150.0)
+#define NCM_SPECTRAL_TENSOR_COST_SLICE_EXPAND_OP (2.25)
 #define NCM_SPECTRAL_TENSOR_COST_FACTOR_POINT (53.0)
 #define NCM_SPECTRAL_TENSOR_COST_FACTOR_OP (2.2)
 #define NCM_SPECTRAL_TENSOR_COST_DENSE_POINT (21.0)
@@ -2659,7 +2666,7 @@ static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_ru
 
 /* The costs of the entry ke of a TUCKER panel of K coefficients and ranks r in nf free variables (see above) */
 static void
-_ncm_spectral_tensor_tucker_costs (const guint *K, const guint *r, const guint nf, NcmSpectralTensorKept *ke)
+_ncm_spectral_tensor_tucker_costs (const guint *K, const guint *r, const guint nf, const gboolean slice, NcmSpectralTensorKept *ke)
 {
   gdouble F = 1.0, Kprod = 1.0, Ksum = 0.0, E = 0.0;
   guint i, j;
@@ -2688,7 +2695,7 @@ _ncm_spectral_tensor_tucker_costs (const guint *K, const guint *r, const guint n
     E += cost;
   }
 
-  ke->factor_point = NCM_SPECTRAL_TENSOR_COST_FACTOR_POINT + NCM_SPECTRAL_TENSOR_COST_FACTOR_OP * F;
+  ke->factor_point = (slice ? NCM_SPECTRAL_TENSOR_COST_SLICE_FACTOR_POINT : NCM_SPECTRAL_TENSOR_COST_FACTOR_POINT) + NCM_SPECTRAL_TENSOR_COST_FACTOR_OP * F;
   ke->one_point    = NCM_SPECTRAL_TENSOR_COST_DENSE_ONE_POINT + NCM_SPECTRAL_TENSOR_COST_DENSE_ONE * Kprod + NCM_SPECTRAL_TENSOR_COST_DENSE_T * Ksum;
 
   if (_ncm_spectral_tensor_use_clenshaw2 (K, nf, 2))
@@ -2701,7 +2708,7 @@ _ncm_spectral_tensor_tucker_costs (const guint *K, const guint *r, const guint n
     ke->lane_point = NCM_SPECTRAL_TENSOR_COST_DENSE_POINT + NCM_SPECTRAL_TENSOR_COST_DENSE_LANE * Kprod + NCM_SPECTRAL_TENSOR_COST_DENSE_T * Ksum;
     ke->pass4      = 4.0 * ke->lane_point;
   }
-  ke->expand_cost  = NCM_SPECTRAL_TENSOR_COST_EXPAND_FIXED + NCM_SPECTRAL_TENSOR_COST_EXPAND_OP * E;
+  ke->expand_cost  = slice ? NCM_SPECTRAL_TENSOR_COST_SLICE_EXPAND_OP * E : NCM_SPECTRAL_TENSOR_COST_EXPAND_FIXED + NCM_SPECTRAL_TENSOR_COST_EXPAND_OP * E;
   ke->size         = Kprod;
   ke->costed       = TRUE;
 }
@@ -3310,7 +3317,7 @@ _ncm_spectral_tensor_tucker_run (NcmSpectralTensor *st, guint p, const guint m, 
   kept = found && (ke->block != NULL) && (ke->block->len > 0);
 
   if (G_UNLIKELY (!ke->costed))
-    _ncm_spectral_tensor_tucker_costs (K, r, nf, ke);
+    _ncm_spectral_tensor_tucker_costs (K, r, nf, m > 0, ke);
 
   {
     /* The extra cost of the run from the factors (negative when they are cheaper) */
