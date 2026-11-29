@@ -2021,23 +2021,27 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
       }
     }
 
-    for (j = 0; j < M; j++)
-      acc3[j] = 0.0;
+    /*
+     * Every sum over an index is an innermost loop, the points of the pass unrolled inside it:
+     * the values u of the rows of a block are stored, then summed over k1 in a loop of their
+     * own, and so the blocks over k2 and k3. Accumulated across an outer loop instead, as
+     * acc1 over k1 around the loop over k0, the 8 sums were left in scalar registers in some
+     * of the functions this code is inlined into (8 scalar multiply-adds and the extraction
+     * of the lanes of u at every row, 1.3 times the instructions). The order of the sums is
+     * that of the nested loops.
+     */
+    gdouble R[NCM_SPECTRAL_TENSOR_LANES_K_MAX][8];  /* u of the row k1 of the current block */
+    gdouble B2[NCM_SPECTRAL_TENSOR_LANES_K_MAX][8]; /* the series of the block k2 in the first two variables */
+    gdouble B3[NCM_SPECTRAL_TENSOR_LANES_K_MAX][8]; /* the series of the block k3 in the first three variables */
 
     for (k3 = K3; k3-- > 0; )
     {
       gdouble acc2[8];
 
-      for (j = 0; j < M; j++)
-        acc2[j] = 0.0;
-
       for (k2 = K2; k2-- > 0; )
       {
         const gdouble *block = c + ((gsize) k3 * K2 + k2) * K1 * K0;
         gdouble acc1[8];
-
-        for (j = 0; j < M; j++)
-          acc1[j] = 0.0;
 
         for (k1 = K1; k1-- > 0; )
         {
@@ -2056,25 +2060,58 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
           }
 
           for (j = 0; j < M; j++)
-            acc1[j] += T[1][k1][j] * u[j];
+            R[k1][j] = u[j];
         }
 
-        if (n_vars > 2)
-          for (j = 0; j < M; j++)
-            acc2[j] += T[2][k2][j] * acc1[j];
+        for (j = 0; j < M; j++)
+          acc1[j] = 0.0;
 
-        else
+        for (k1 = K1; k1-- > 0; )
+        {
           for (j = 0; j < M; j++)
-            acc2[j] = acc1[j];
+            acc1[j] += T[1][k1][j] * R[k1][j];
+        }
+
+        for (j = 0; j < M; j++)
+          B2[k2][j] = acc1[j];
       }
 
-      if (n_vars > 3)
+      if (n_vars > 2)
+      {
         for (j = 0; j < M; j++)
-          acc3[j] += T[3][k3][j] * acc2[j];
+          acc2[j] = 0.0;
 
+        for (k2 = K2; k2-- > 0; )
+        {
+          for (j = 0; j < M; j++)
+            acc2[j] += T[2][k2][j] * B2[k2][j];
+        }
+      }
       else
+      {
         for (j = 0; j < M; j++)
-          acc3[j] = acc2[j];
+          acc2[j] = B2[0][j];
+      }
+
+      for (j = 0; j < M; j++)
+        B3[k3][j] = acc2[j];
+    }
+
+    if (n_vars > 3)
+    {
+      for (j = 0; j < M; j++)
+        acc3[j] = 0.0;
+
+      for (k3 = K3; k3-- > 0; )
+      {
+        for (j = 0; j < M; j++)
+          acc3[j] += T[3][k3][j] * B3[k3][j];
+      }
+    }
+    else
+    {
+      for (j = 0; j < M; j++)
+        acc3[j] = B3[0][j];
     }
 
     for (j = 0; j < M; j++)
