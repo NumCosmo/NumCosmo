@@ -37,7 +37,6 @@
 #include <numcosmo/ncm/model/ncm_mset.h>
 #include <numcosmo/ncm/algebra/ncm_vector.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_wl_obs.h>
-#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_pop.h>
 #include <numcosmo/nc/lss/wl/nc_wl_ellipticity.h>
 
 G_BEGIN_DECLS
@@ -183,16 +182,17 @@ struct _NcGalaxyShapeFactorClass
 };
 
 /*
- * Per-galaxy shape data. The intrinsic-ellipticity fragment @pop_data belongs to the
- * NcGalaxyShapePop resolved from the mset at data_new time. @ldata is the
- * integration-method subclass scratch. The position and redshift of the galaxy are in
- * the fragments of the position and redshift factors, held beside this one by
+ * Per-galaxy shape data: the observation of the galaxy (frame, ellipticities, noise and
+ * calibration), the state of the intermediate class of the factor in @pdata (for
+ * #NcGalaxyShapeFactorIntrinsic, the #NcGalaxyShapePopData of the population) and the
+ * state of the concrete class in @ldata. Each state comes with its destroy, row and
+ * column hooks, set by the data_init of its class; @pdata and its hooks are NULL when the
+ * factor has no intermediate class. The position and redshift of the galaxy are in the
+ * fragments of the position and redshift factors, held beside this one by
  * #NcDataClusterWLFactor.
  */
 struct _NcGalaxyShapeFactorData
 {
-  NcGalaxyShapePopData *pop_data;
-
   /* Handedness frame in which this galaxy's ellipticity components are
    * expressed (see #NcWLEllipticityFrame). Sky positions are always RA/Dec, so
    * only the ellipticity basis is selected by this field. */
@@ -222,6 +222,11 @@ struct _NcGalaxyShapeFactorData
   gdouble bound_R_min;
   gdouble bound_kappa;
   gdouble bound_g_t;
+  gpointer pdata;
+  GDestroyNotify pdata_destroy;
+  void (*pdata_read_row) (NcGalaxyShapeFactorData *data, NcGalaxyWLObs *obs, const guint i);
+  void (*pdata_write_row) (NcGalaxyShapeFactorData *data, NcGalaxyWLObs *obs, const guint i);
+  void (*pdata_required_columns) (NcGalaxyShapeFactorData *data, GList **columns);
   gpointer ldata;
   GDestroyNotify ldata_destroy;
   void (*ldata_read_row) (NcGalaxyShapeFactorData *data, NcGalaxyWLObs *obs, const guint i);

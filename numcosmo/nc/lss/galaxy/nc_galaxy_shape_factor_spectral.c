@@ -881,6 +881,9 @@ _nc_galaxy_shape_factor_spectral_data_init (NcGalaxyShapeFactor *gsf, NcmMSet *m
 {
   NcGalaxyShapeFactorSpectralData *ldata = g_new0 (NcGalaxyShapeFactorSpectralData, 1);
 
+  /* Chain up: start */
+  NC_GALAXY_SHAPE_FACTOR_CLASS (nc_galaxy_shape_factor_spectral_parent_class)->data_init (gsf, mset, data);
+
   ldata->st       = NULL;
   ldata->valid    = FALSE;
   ldata->loaded   = FALSE;
@@ -1041,12 +1044,12 @@ _nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic 
   NcGalaxyShapeFactorSpectralData *ldata = data->ldata;
 
   if (!_nc_galaxy_shape_factor_spectral_has_interp (ldata))
-    return _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, data->pop_data, data->std_noise, g_1, g_2, epsilon_obs_1, epsilon_obs_2, NULL, NULL);
+    return _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, g_1, g_2, epsilon_obs_1, epsilon_obs_2, NULL, NULL);
 
   _nc_galaxy_shape_factor_spectral_interp_check (gsfs, pop, data, epsilon_obs_1, epsilon_obs_2);
 
   if (g_1 * g_1 + g_2 * g_2 > gsl_pow_2 (ldata->g_max))
-    return _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, data->pop_data, data->std_noise, g_1, g_2, epsilon_obs_1, epsilon_obs_2, NULL, NULL);
+    return _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, g_1, g_2, epsilon_obs_1, epsilon_obs_2, NULL, NULL);
 
   {
     {
@@ -1094,7 +1097,7 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
   {
     for (j = 0; j < n; j++)
     {
-      const gdouble lnP = _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, data->pop_data, data->std_noise, g_1[j], g_2[j],
+      const gdouble lnP = _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, g_1[j], g_2[j],
                                                                     epsilon_obs_1, epsilon_obs_2, work, NULL);
 
       out[j] = want_log ? lnP : exp (lnP);
@@ -1118,7 +1121,7 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
   {
     if (g_1[j] * g_1[j] + g_2[j] * g_2[j] > g_max2)
     {
-      out[j] = _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, data->pop_data, data->std_noise, g_1[j], g_2[j],
+      out[j] = _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, g_1[j], g_2[j],
                                                          epsilon_obs_1, epsilon_obs_2, work, NULL);
       continue;
     }
@@ -1193,7 +1196,7 @@ _nc_galaxy_shape_factor_spectral_line_ln_P (gpointer user_data, gdouble t)
 {
   const NcGalaxyShapeFactorSpectralLine *line = user_data;
 
-  return _nc_galaxy_shape_factor_spectral_eval_ln (line->gsfs, line->pop, line->data->pop_data, line->data->std_noise,
+  return _nc_galaxy_shape_factor_spectral_eval_ln (line->gsfs, line->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (line->data), line->data->std_noise,
                                                    line->b_1 + t * line->u_1, line->b_2 + t * line->u_2,
                                                    line->epsilon_obs_1, line->epsilon_obs_2, line->work, NULL);
 }
@@ -1520,7 +1523,7 @@ _nc_galaxy_shape_factor_spectral_interp_build (NcGalaxyShapeFactorSpectral *gsfs
   const gdouble psi_min                           = (g_c < g_max) ? 0.0 : M_PI - asin (g_max / g_c);
   const gdouble psi_max                           = M_PI;
   NcGalaxyShapeFactorSpectralInterp interp        = {
-    gsfs, pop, data->pop_data, data->std_noise, e, g_c, ldata->pop_idx,
+    gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, e, g_c, ldata->pop_idx,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, -1, -1
   };
   GError *error = NULL;

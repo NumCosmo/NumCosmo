@@ -68,7 +68,6 @@
 #include "nc/lss/galaxy/nc_galaxy_wl_obs.h"
 #include "nc/lss/galaxy/nc_galaxy_shape_factor.h"
 #include "ncm/core/ncm_prefetch_private.h"
-#include "nc/lss/galaxy/nc_galaxy_shape_pop.h"
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/stats/ncm_stats_vec.h"
 #include "ncm/model/ncm_model.h"
@@ -802,7 +801,10 @@ nc_galaxy_shape_factor_data_unref (NcGalaxyShapeFactorData *data)
   {
     g_assert_nonnull (data->ldata_destroy);
     data->ldata_destroy (data->ldata);
-    nc_galaxy_shape_pop_data_unref (data->pop_data);
+
+    if (data->pdata_destroy != NULL)
+      data->pdata_destroy (data->pdata);
+
     g_free (data);
   }
 }
@@ -829,7 +831,9 @@ nc_galaxy_shape_factor_data_read_row (NcGalaxyShapeFactorData *data, NcGalaxyWLO
   data->c2            = ncm_catalog_get (NCM_CATALOG (obs), NC_GALAXY_SHAPE_FACTOR_COL_C2, i, NULL);
   data->m             = ncm_catalog_get (NCM_CATALOG (obs), NC_GALAXY_SHAPE_FACTOR_COL_M, i, NULL);
 
-  nc_galaxy_shape_pop_data_read_row (data->pop_data, obs, i);
+  if (data->pdata_read_row != NULL)
+    data->pdata_read_row (data, obs, i);
+
   data->ldata_read_row (data, obs, i);
 }
 
@@ -854,7 +858,9 @@ nc_galaxy_shape_factor_data_write_row (NcGalaxyShapeFactorData *data, NcGalaxyWL
   ncm_catalog_set (NCM_CATALOG (obs), NC_GALAXY_SHAPE_FACTOR_COL_C2, i, data->c2, NULL);
   ncm_catalog_set (NCM_CATALOG (obs), NC_GALAXY_SHAPE_FACTOR_COL_M, i, data->m, NULL);
 
-  nc_galaxy_shape_pop_data_write_row (data->pop_data, obs, i);
+  if (data->pdata_write_row != NULL)
+    data->pdata_write_row (data, obs, i);
+
   data->ldata_write_row (data, obs, i);
 }
 
@@ -879,7 +885,9 @@ nc_galaxy_shape_factor_data_required_columns (NcGalaxyShapeFactorData *data)
   columns = g_list_append (columns, g_strdup (NC_GALAXY_SHAPE_FACTOR_COL_C2));
   columns = g_list_append (columns, g_strdup (NC_GALAXY_SHAPE_FACTOR_COL_M));
 
-  columns = g_list_concat (columns, nc_galaxy_shape_pop_data_required_columns (data->pop_data));
+  if (data->pdata_required_columns != NULL)
+    data->pdata_required_columns (data, &columns);
+
   data->ldata_required_columns (data, &columns);
 
   return columns;
@@ -940,12 +948,8 @@ NcGalaxyShapeFactorData *
 nc_galaxy_shape_factor_data_new (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
 {
   NcGalaxyShapeFactorData *data = g_new0 (NcGalaxyShapeFactorData, 1);
-  NcGalaxyShapePop *pop         = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
 
-  g_assert_nonnull (pop);
-
-  data->pop_data = nc_galaxy_shape_pop_data_new (pop);
-  data->coord    = NC_WL_ELLIPTICITY_FRAME_CELESTIAL;
+  data->coord = NC_WL_ELLIPTICITY_FRAME_CELESTIAL;
 
   data->bound_ready = FALSE;
   data->bound_holds = FALSE;
@@ -954,6 +958,11 @@ nc_galaxy_shape_factor_data_new (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
   data->bound_kappa = GSL_NAN;
   data->bound_g_t   = GSL_NAN;
 
+  data->pdata                  = NULL;
+  data->pdata_destroy          = NULL;
+  data->pdata_read_row         = NULL;
+  data->pdata_write_row        = NULL;
+  data->pdata_required_columns = NULL;
   data->ldata                  = NULL;
   data->ldata_destroy          = NULL;
   data->ldata_read_row         = NULL;

@@ -50,8 +50,8 @@ G_DECLARE_DERIVABLE_TYPE (NcGalaxyShapeFactorIntrinsic, nc_galaxy_shape_factor_i
  * moment series, spectral approximation) through eval_marginal and eval_ln_marginal, and
  * optionally eval_nodes and eval_line. The hooks receive the reduced shear g, with the
  * calibration bias (1+m) g + c applied by the caller, and the observed ellipticity in the
- * frame of @data; the population and its per-galaxy fragment come via @pop and
- * @data->pop_data.
+ * frame of @data; the population comes via @pop and its per-galaxy fragment is
+ * NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (@data).
  */
 struct _NcGalaxyShapeFactorIntrinsicClass
 {
@@ -82,9 +82,14 @@ struct _NcGalaxyShapeFactorIntrinsicClass
   gpointer padding[14];
 };
 
+/* The population fragment of a galaxy, the pdata of its #NcGalaxyShapeFactorData */
+#define NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP(data) ((NcGalaxyShapePopData *) (data)->pdata)
+
 NcGalaxyShapeFactorIntrinsic *nc_galaxy_shape_factor_intrinsic_ref (NcGalaxyShapeFactorIntrinsic *gsfi);
 void nc_galaxy_shape_factor_intrinsic_free (NcGalaxyShapeFactorIntrinsic *gsfi);
 void nc_galaxy_shape_factor_intrinsic_clear (NcGalaxyShapeFactorIntrinsic **gsfi);
+
+NcGalaxyShapePopData *nc_galaxy_shape_factor_intrinsic_data_peek_pop_data (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapeFactorData *data);
 
 gdouble nc_galaxy_shape_factor_intrinsic_eval_shear (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log);
 void nc_galaxy_shape_factor_intrinsic_eval_shear_nodes (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out);

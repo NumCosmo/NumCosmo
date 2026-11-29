@@ -498,6 +498,11 @@ class InspectGalaxyShapeIntegrand(InspectExperiment):
         dcwlf = self._find_wl_factor()
         pop = self._find_galaxy_shape_pop()
         shape_factor = dcwlf.props.shape_factor
+        if not isinstance(shape_factor, Nc.GalaxyShapeFactorIntrinsic):
+            raise typer.BadParameter(
+                "the integrand is that of the intrinsic-ellipticity marginal; the "
+                f"shape factor {type(shape_factor).__name__} has none"
+            )
         ellip_conv = shape_factor.get_property("ellip-conv")
 
         shape_factor.prepare(self.mset)
@@ -510,9 +515,11 @@ class InspectGalaxyShapeIntegrand(InspectExperiment):
             )
         data.read_row(obs, self.galaxy_index)
         # update_data() resolves the current parameters of the population
-        # into pop_data; without it pop_data keeps its default-constructed
-        # values, not the experiment's population, and eval_p() is wrong.
+        # into the population fragment; without it the fragment keeps its
+        # default-constructed values, not the experiment's population, and
+        # eval_p() is wrong.
         shape_factor.update_data(self.mset, data)
+        pop_data = shape_factor.data_peek_pop_data(data)
 
         eps_obs = complex(data.epsilon_obs_1, data.epsilon_obs_2)
         sig2 = data.std_noise**2
@@ -558,7 +565,7 @@ class InspectGalaxyShapeIntegrand(InspectExperiment):
         r_safe = np.clip(r_arr, 1.0e-12, None)
         ln_p_pop = np.log(
             np.clip(
-                [pop.eval_p(data.pop_data, float(r)) for r in r_safe],
+                [pop.eval_p(pop_data, float(r)) for r in r_safe],
                 1.0e-300,
                 None,
             )
@@ -590,7 +597,7 @@ class InspectGalaxyShapeIntegrand(InspectExperiment):
         if self.show_panels and isinstance(shape_factor, Nc.GalaxyShapeFactorSpectral):
             panels, ln_marginal = shape_factor.eval_panels(
                 pop,
-                data.pop_data,
+                pop_data,
                 self.g1,
                 self.g2,
                 eps_obs.real,

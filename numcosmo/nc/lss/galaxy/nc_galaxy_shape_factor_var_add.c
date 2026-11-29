@@ -150,6 +150,9 @@ _nc_galaxy_shape_factor_var_add_data_init (NcGalaxyShapeFactor *gsf, NcmMSet *ms
 {
   NcGalaxyShapeFactorVarAddData *ldata = g_new0 (NcGalaxyShapeFactorVarAddData, 1);
 
+  /* Chain up: start */
+  NC_GALAXY_SHAPE_FACTOR_CLASS (nc_galaxy_shape_factor_var_add_parent_class)->data_init (gsf, mset, data);
+
   data->ldata                  = ldata;
   data->ldata_destroy          = &g_free;
   data->ldata_read_row         = &_nc_galaxy_shape_factor_var_add_ldata_noop;
@@ -180,7 +183,7 @@ _nc_galaxy_shape_factor_var_add_chi2 (NcGalaxyShapeFactorVarAddPrivate * const s
                                       const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2,
                                       gdouble *total_var, gdouble *chi2, gdouble *lndetjac)
 {
-  const gdouble sigma      = nc_galaxy_shape_pop_get_sigma (pop, data->pop_data);
+  const gdouble sigma      = nc_galaxy_shape_pop_get_sigma (pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data));
   const complex double g   = g_1 + I * g_2;
   const complex double e_o = epsilon_obs_1 + I * epsilon_obs_2;
   const complex double e_s = self->apply_shear_inv (g, e_o);

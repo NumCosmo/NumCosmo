@@ -94,6 +94,42 @@ typedef struct _NcGalaxyShapeFactorIntrinsicPopInteg
   NcGalaxyShapePop *pop;
 } NcGalaxyShapeFactorIntrinsicPopInteg;
 
+static void
+_nc_galaxy_shape_factor_intrinsic_pdata_read_row (NcGalaxyShapeFactorData *data, NcGalaxyWLObs *obs, const guint i)
+{
+  nc_galaxy_shape_pop_data_read_row (NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), obs, i);
+}
+
+static void
+_nc_galaxy_shape_factor_intrinsic_pdata_write_row (NcGalaxyShapeFactorData *data, NcGalaxyWLObs *obs, const guint i)
+{
+  nc_galaxy_shape_pop_data_write_row (NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), obs, i);
+}
+
+static void
+_nc_galaxy_shape_factor_intrinsic_pdata_required_columns (NcGalaxyShapeFactorData *data, GList **columns)
+{
+  *columns = g_list_concat (*columns, nc_galaxy_shape_pop_data_required_columns (NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data)));
+}
+
+/*
+ * data_init: the population fragment of the galaxy, from the #NcGalaxyShapePop of @mset.
+ * The concrete classes chain up to it before setting their own state.
+ */
+static void
+_nc_galaxy_shape_factor_intrinsic_data_init (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data)
+{
+  NcGalaxyShapePop *pop = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
+
+  g_assert_nonnull (pop);
+
+  data->pdata                  = nc_galaxy_shape_pop_data_new (pop);
+  data->pdata_destroy          = (GDestroyNotify) nc_galaxy_shape_pop_data_unref;
+  data->pdata_read_row         = &_nc_galaxy_shape_factor_intrinsic_pdata_read_row;
+  data->pdata_write_row        = &_nc_galaxy_shape_factor_intrinsic_pdata_write_row;
+  data->pdata_required_columns = &_nc_galaxy_shape_factor_intrinsic_pdata_required_columns;
+}
+
 /* LCOV_EXCL_START */
 static gdouble
 _nc_galaxy_shape_factor_intrinsic_eval_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
@@ -238,7 +274,7 @@ _nc_galaxy_shape_factor_intrinsic_update_data (NcGalaxyShapeFactor *gsf, NcmMSet
 
   g_assert_nonnull (pop);
 
-  nc_galaxy_shape_pop_prepare (pop, data->pop_data);
+  nc_galaxy_shape_pop_prepare (pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data));
 }
 
 /*
@@ -258,8 +294,8 @@ _nc_galaxy_shape_factor_intrinsic_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *
   gdouble e_int_1, e_int_2;
   complex double e_s, e_o;
 
-  nc_galaxy_shape_pop_prepare (pop, data->pop_data);
-  nc_galaxy_shape_pop_gen (pop, data->pop_data, rng, &e_int_1, &e_int_2);
+  nc_galaxy_shape_pop_prepare (pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data));
+  nc_galaxy_shape_pop_gen (pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), rng, &e_int_1, &e_int_2);
   e_s = e_int_1 + I * e_int_2;
 
   /*
@@ -300,6 +336,7 @@ nc_galaxy_shape_factor_intrinsic_class_init (NcGalaxyShapeFactorIntrinsicClass *
 
   object_class->dispose = &_nc_galaxy_shape_factor_intrinsic_dispose;
 
+  gsf_class->data_init     = &_nc_galaxy_shape_factor_intrinsic_data_init;
   gsf_class->integ         = &_nc_galaxy_shape_factor_intrinsic_integ;
   gsf_class->get_model_ids = &_nc_galaxy_shape_factor_intrinsic_get_model_ids;
   gsf_class->update_data   = &_nc_galaxy_shape_factor_intrinsic_update_data;
@@ -347,6 +384,19 @@ void
 nc_galaxy_shape_factor_intrinsic_clear (NcGalaxyShapeFactorIntrinsic **gsfi)
 {
   g_clear_object (gsfi);
+}
+
+/**
+ * nc_galaxy_shape_factor_intrinsic_data_peek_pop_data:
+ * @gsfi: a #NcGalaxyShapeFactorIntrinsic
+ * @data: a #NcGalaxyShapeFactorData created by @gsfi
+ *
+ * Returns: (transfer none): the population fragment of the galaxy of @data.
+ */
+NcGalaxyShapePopData *
+nc_galaxy_shape_factor_intrinsic_data_peek_pop_data (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapeFactorData *data)
+{
+  return NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data);
 }
 
 /**
@@ -477,8 +527,8 @@ nc_galaxy_shape_factor_intrinsic_direct_estimate (NcGalaxyShapeFactorIntrinsic *
     gdouble var_tot, weight;
     NcmComplex rot;
 
-    nc_galaxy_shape_pop_prepare (pop, data_i->pop_data);
-    std_shape = nc_galaxy_shape_pop_e_rms (pop, data_i->pop_data);
+    nc_galaxy_shape_pop_prepare (pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_i));
+    std_shape = nc_galaxy_shape_pop_e_rms (pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_i));
     var_tot   = std_shape * std_shape + std_noise * std_noise;
     weight    = 1.0 / var_tot;
 

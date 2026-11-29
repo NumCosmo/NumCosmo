@@ -339,6 +339,9 @@ _nc_galaxy_shape_factor_moments_gauss_data_init (NcGalaxyShapeFactor *gsf, NcmMS
 {
   NcGalaxyShapeFactorMomentsGaussLData *ldata = g_new0 (NcGalaxyShapeFactorMomentsGaussLData, 1);
 
+  /* Chain up: start */
+  NC_GALAXY_SHAPE_FACTOR_CLASS (nc_galaxy_shape_factor_moments_gauss_parent_class)->data_init (gsf, mset, data);
+
   data->ldata                  = ldata;
   data->ldata_destroy          = &_nc_galaxy_shape_factor_moments_gauss_ldata_destroy;
   data->ldata_read_row         = &_nc_galaxy_shape_factor_moments_gauss_ldata_read_row;
@@ -373,7 +376,7 @@ _nc_galaxy_shape_factor_moments_gauss_refresh_table (NcGalaxyShapeFactorMomentsG
 {
   NcGalaxyShapeFactorMomentsGaussLData *ldata = (NcGalaxyShapeFactorMomentsGaussLData *) data->ldata;
 
-  const NcGalaxyShapeFactorMomentsKey key = { 0.0, data->pop_data->e_rms, NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_PANELS };
+  const NcGalaxyShapeFactorMomentsKey key = { 0.0, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data)->e_rms, NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_PANELS };
   NcGalaxyShapeFactorMomentsTable *table;
 
   /* Lookup and insertion under the lock, the build outside it; the
@@ -390,7 +393,7 @@ _nc_galaxy_shape_factor_moments_gauss_refresh_table (NcGalaxyShapeFactorMomentsG
   if (table == NULL)
   {
     NcmSpectral **sp                       = ncm_memory_pool_get (self->spectral_pool);
-    NcGalaxyShapeFactorMomentsTable *built = _moments_gauss_build_table (self, *sp, pop, data->pop_data);
+    NcGalaxyShapeFactorMomentsTable *built = _moments_gauss_build_table (self, *sp, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data));
 
     ncm_memory_pool_return (sp);
     g_atomic_int_inc (&self->table_build_count);
@@ -758,7 +761,7 @@ nc_galaxy_shape_factor_moments_gauss_exact_moments (NcGalaxyShapeFactorMomentsGa
   gdouble t[3];
 
   g_array_set_size (r_arr, NC_GALAXY_SHAPE_FACTOR_MOMENTS_MOMENT_NNODES);
-  _nc_galaxy_shape_factor_moments_exact_t (self->ellip_conv, pop, data->pop_data, ghat, 0.0, r_arr, &p_arr, t);
+  _nc_galaxy_shape_factor_moments_exact_t (self->ellip_conv, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), ghat, 0.0, r_arr, &p_arr, t);
 
   *mu    = t[0];
   *var_x = t[1] - t[0] * t[0] + sn2;

@@ -1593,6 +1593,9 @@ _nc_galaxy_shape_factor_moments_tilt_data_init (NcGalaxyShapeFactor *gsf, NcmMSe
 {
   NcGalaxyShapeFactorMomentsTiltLData *ldata = g_new0 (NcGalaxyShapeFactorMomentsTiltLData, 1);
 
+  /* Chain up: start */
+  NC_GALAXY_SHAPE_FACTOR_CLASS (nc_galaxy_shape_factor_moments_tilt_parent_class)->data_init (gsf, mset, data);
+
   data->ldata                  = ldata;
   data->ldata_destroy          = &_nc_galaxy_shape_factor_moments_tilt_ldata_destroy;
   data->ldata_read_row         = &_nc_galaxy_shape_factor_moments_tilt_ldata_read_row;
@@ -1844,7 +1847,7 @@ _nc_galaxy_shape_factor_moments_tilt_acquire_table (NcGalaxyShapeFactorMomentsTi
                                                     NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data,
                                                     const gdouble sn, const guint n_panels, const gdouble top)
 {
-  const NcGalaxyShapeFactorMomentsKey key = { sn, data->pop_data->e_rms, n_panels };
+  const NcGalaxyShapeFactorMomentsKey key = { sn, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data)->e_rms, n_panels };
   NcGalaxyShapeFactorMomentsTable *table;
   NcGalaxyShapeFactorMomentsTable *built;
 
@@ -1862,7 +1865,7 @@ _nc_galaxy_shape_factor_moments_tilt_acquire_table (NcGalaxyShapeFactorMomentsTi
   {
     NcmSpectral **sp = ncm_memory_pool_get (self->spectral_pool);
 
-    built = _moments_tilt_build_table (*sp, self->ellip_conv, pop, data->pop_data, sn, n_panels, top,
+    built = _moments_tilt_build_table (*sp, self->ellip_conv, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), sn, n_panels, top,
                                        self->accuracy_gate, self->max_degree, self->newton_maxit);
     ncm_memory_pool_return (sp);
   }
@@ -1956,7 +1959,7 @@ _nc_galaxy_shape_factor_moments_tilt_refresh_ln_P0 (NcGalaxyShapeFactorMomentsTi
   NcGalaxyShapeFactorMomentsTiltLData *ldata = (NcGalaxyShapeFactorMomentsTiltLData *) data->ldata;
   const gdouble sn                           = data->std_noise;
 
-  ldata->ln_P0 = _moments_tilt_ln_P0 (pop, data->pop_data, sqrt (R2), sn);
+  ldata->ln_P0 = _moments_tilt_ln_P0 (pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), sqrt (R2), sn);
 
   ldata->pop_hash_seen_p0 = self->pop_hash;
   ldata->R2_seen          = R2;
@@ -2567,7 +2570,7 @@ nc_galaxy_shape_factor_moments_tilt_exact_moments (NcGalaxyShapeFactorMomentsTil
   gdouble t[3];
 
   g_array_set_size (r_arr, nq);
-  _nc_galaxy_shape_factor_moments_exact_t (nc_galaxy_shape_factor_get_ellip_conv (NC_GALAXY_SHAPE_FACTOR (gsfmt)), pop, data->pop_data, ghat, sn2, r_arr, &p_arr, t);
+  _nc_galaxy_shape_factor_moments_exact_t (nc_galaxy_shape_factor_get_ellip_conv (NC_GALAXY_SHAPE_FACTOR (gsfmt)), pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), ghat, sn2, r_arr, &p_arr, t);
 
   *mu  = t[0];
   *Ex2 = t[1];
