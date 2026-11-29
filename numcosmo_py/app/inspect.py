@@ -509,10 +509,10 @@ class InspectGalaxyShapeIntegrand(InspectExperiment):
                 f"--galaxy-index {self.galaxy_index} out of range " f"[0,{obs.len()})."
             )
         data.read_row(obs, self.galaxy_index)
-        # update_data_pop() resolves the current parameters of the population
+        # update_data() resolves the current parameters of the population
         # into pop_data; without it pop_data keeps its default-constructed
         # values, not the experiment's population, and eval_p() is wrong.
-        shape_factor.update_data_pop(pop, data)
+        shape_factor.update_data(self.mset, data)
 
         eps_obs = complex(data.epsilon_obs_1, data.epsilon_obs_2)
         sig2 = data.std_noise**2

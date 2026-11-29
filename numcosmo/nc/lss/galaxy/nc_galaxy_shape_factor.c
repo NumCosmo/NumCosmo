@@ -478,7 +478,7 @@ nc_galaxy_shape_factor_get_desc (NcGalaxyShapeFactor *gsf)
  * #NcGalaxyShapePop of @mset is another object or its state changed (#NcmModelCtrl), then
  * calls the subclass's `prepare` hook. The factor keeps no model: the evaluation closure
  * (nc_galaxy_shape_factor_integ()) binds the population of a model set, and the
- * per-galaxy updates and the draw take it as an argument. It does nothing else when
+ * per-galaxy updates and the draw take the model set. It does nothing else when
  * nothing changed, so it can be called every prepare cycle.
  */
 void
@@ -672,7 +672,7 @@ nc_galaxy_shape_factor_integrand_eval_line (NcGalaxyShapeFactorIntegrand *integ,
  *
  * Per-galaxy prepare: calls the subclass's data_prepare with @mset and
  * @data, so that it precomputes what depends on the galaxy and on the
- * models together. Call it after nc_galaxy_shape_factor_update_data_pop() and
+ * models together. Call it after nc_galaxy_shape_factor_update_data() and
  * after setting the bound fields of @data, whose values it may read, and
  * before any redshift quadrature evaluates the marginal of the galaxy.
  *
@@ -754,17 +754,22 @@ nc_galaxy_shape_factor_get_pop_hash (NcGalaxyShapeFactor *gsf)
 }
 
 /**
- * nc_galaxy_shape_factor_update_data_pop:
+ * nc_galaxy_shape_factor_update_data:
  * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop of the last nc_galaxy_shape_factor_prepare()
+ * @mset: a #NcmMSet with a #NcGalaxyShapePop
  * @data: a #NcGalaxyShapeFactorData
  *
- * Resolves the current parameters of @pop into @data's population fragment.
- * Unconditional: call it when nc_galaxy_shape_factor_get_pop_hash() changed.
+ * Resolves the current parameters of the #NcGalaxyShapePop of @mset into @data's
+ * population fragment. Unconditional: call it when nc_galaxy_shape_factor_get_pop_hash()
+ * changed.
  */
 void
-nc_galaxy_shape_factor_update_data_pop (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data)
+nc_galaxy_shape_factor_update_data (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data)
 {
+  NcGalaxyShapePop *pop = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
+
+  g_assert_nonnull (pop);
+
   nc_galaxy_shape_pop_prepare (pop, data->pop_data);
 }
 
@@ -1126,20 +1131,19 @@ nc_galaxy_shape_factor_data_get (NcGalaxyShapeFactor *gsf, NcGalaxyShapeFactorDa
  * @data_array: (element-type NcGalaxyShapeFactorData): a #GPtrArray of #NcGalaxyShapeFactorData
  *
  * Prepares @gsf (nc_galaxy_shape_factor_prepare()) and the population fragment
- * of every galaxy of @data_array (nc_galaxy_shape_factor_update_data_pop()).
+ * of every galaxy of @data_array (nc_galaxy_shape_factor_update_data()).
  *
  * Returns: TRUE.
  */
 gboolean
 nc_galaxy_shape_factor_prepare_data_array (NcGalaxyShapeFactor *gsf, NcmMSet *mset, GPtrArray *data_array)
 {
-  NcGalaxyShapePop *pop = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
   guint i;
 
   nc_galaxy_shape_factor_prepare (gsf, mset);
 
   for (i = 0; i < data_array->len; i++)
-    nc_galaxy_shape_factor_update_data_pop (gsf, pop, g_ptr_array_index (data_array, i));
+    nc_galaxy_shape_factor_update_data (gsf, mset, g_ptr_array_index (data_array, i));
 
   return TRUE;
 }
@@ -1253,21 +1257,23 @@ nc_galaxy_shape_factor_eval_shear_line (NcGalaxyShapeFactor *gsf, NcGalaxyShapeP
 /**
  * nc_galaxy_shape_factor_gen_shear:
  * @gsf: a #NcGalaxyShapeFactor
- * @pop: the #NcGalaxyShapePop of the last nc_galaxy_shape_factor_prepare()
+ * @mset: a #NcmMSet with a #NcGalaxyShapePop
  * @data: a #NcGalaxyShapeFactorData
  * @lensed: whether the galaxy is behind the lens
  * @g_1: real part of the reduced shear, bias applied, in the frame of @data
  * @g_2: imaginary part of the reduced shear
  * @rng: a #NcmRNG
  *
- * Draws the intrinsic and observed ellipticities of the galaxy of @data with @pop: the
+ * Draws the intrinsic and observed ellipticities of the galaxy of @data with the
+ * #NcGalaxyShapePop of @mset: the
  * noise, then the intrinsic ellipticity, both expressed in the frame of @data; the
  * observed one is the intrinsic one sheared by $g$ when @lensed and translated by $g$
  * (the bias alone) otherwise, plus the noise.
  */
 void
-nc_galaxy_shape_factor_gen_shear (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, NcmRNG *rng)
+nc_galaxy_shape_factor_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, NcmRNG *rng)
 {
+  NcGalaxyShapePop *pop  = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
   const gdouble noise1   = ncm_rng_gaussian_gen (rng, 0.0, data->std_noise);
   const gdouble noise2   = ncm_rng_gaussian_gen (rng, 0.0, data->std_noise);
   complex double noise   = noise1 + I * noise2;

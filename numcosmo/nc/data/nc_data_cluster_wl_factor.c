@@ -389,9 +389,7 @@ _step_halo_profile (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClu
 static void
 _step_shape_pop (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal, guint gal_i)
 {
-  NcGalaxyShapePop *pop = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
-
-  nc_galaxy_shape_factor_update_data_pop (self->shape_factor, pop, gal->s_data);
+  nc_galaxy_shape_factor_update_data (self->shape_factor, mset, gal->s_data);
 }
 
 /*
@@ -2004,7 +2002,6 @@ _nc_data_cluster_wl_factor_resample (NcmData *data, NcmMSet *mset, NcmRNG *rng)
   NcHICosmo *cosmo                          = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
   NcHaloPosition *hp                        = NC_HALO_POSITION (ncm_mset_peek (mset, nc_halo_position_id ()));
   NcHaloDensityProfile *dp                  = NC_HALO_DENSITY_PROFILE (ncm_mset_peek (mset, nc_halo_density_profile_id ()));
-  NcGalaxyShapePop *pop                     = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
   guint gal_i;
 
   /* @obs is shared with the other duplicates: this realization goes to a catalog of its own */
@@ -2075,7 +2072,7 @@ _nc_data_cluster_wl_factor_resample (NcmData *data, NcmMSet *mset, NcmRNG *rng)
         }
       }
 
-      nc_galaxy_shape_factor_gen_shear (self->shape_factor, pop, s_data, lensed, g_1, g_2, rng);
+      nc_galaxy_shape_factor_gen_shear (self->shape_factor, mset, s_data, lensed, g_1, g_2, rng);
     }
     _galaxy_write_row (gal, self->obs, _nc_data_cluster_wl_factor_row (self, gal_i));
   }

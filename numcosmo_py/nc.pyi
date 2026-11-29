@@ -9834,7 +9834,7 @@ class GalaxyShapeFactor(GObject.Object):
     def free(self) -> None: ...
     def gen_shear(
         self,
-        pop: GalaxyShapePop,
+        mset: NumCosmoMath.MSet,
         data: GalaxyShapeFactorData,
         lensed: bool,
         g_1: float,
@@ -9855,8 +9855,8 @@ class GalaxyShapeFactor(GObject.Object):
         data_array: typing.Sequence[GalaxyShapeFactorData],
     ) -> bool: ...
     def ref(self) -> GalaxyShapeFactor: ...
-    def update_data_pop(
-        self, pop: GalaxyShapePop, data: GalaxyShapeFactorData
+    def update_data(
+        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData
     ) -> None: ...
 
 class GalaxyShapeFactorClass(GObject.GPointer):

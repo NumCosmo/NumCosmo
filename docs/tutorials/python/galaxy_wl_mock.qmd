@@ -152,8 +152,8 @@ wl_obs = Nc.GalaxyWLObs.new(
 For each galaxy we draw a position and a redshift and fix the noise and calibration
 inputs (`std_noise`, `c1`, `c2`, `m`, plain scalars on the shape factor's data). The
 reduced shear of the galaxy is $g = g_t(z)\, e^{2i\phi}$, since $m$ and $c$ are zero.
-`gen_shear` draws the observed ellipticity with that shear for a galaxy behind the
-cluster and without shear otherwise. The three fragments are then written into their row.
+`gen_shear` draws the observed ellipticity with that shear and the population of the
+`mset` for a galaxy behind the cluster, and without shear otherwise. The three fragments are then written into their row.
 `gen_shear` takes the shear at which `eval_shear` evaluates the likelihood below; see
 [Generation and Likelihood Use the Same Shear](../../theory/nc/lss/galaxy/galaxy_wl_framework.qmd#sec-gen-like).
 
@@ -177,7 +177,7 @@ for i in range(n_galaxies):
     lensed = z_data.z > lens.get_z_cl()
 
     shape_factor.gen_shear(
-        pop_shape, shape_data, lensed, g_t * rot_re, g_t * rot_im, rng
+        mset, shape_data, lensed, g_t * rot_re, g_t * rot_im, rng
     )
 
     pos_data.write_row(wl_obs, i)
