@@ -177,7 +177,7 @@ _nc_galaxy_shape_factor_intrinsic_eval_line (NcGalaxyShapeFactorIntrinsic *gsfi,
 }
 
 static gdouble
-_nc_galaxy_shape_factor_intrinsic_pop_integ_eval (gpointer callback_data, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log)
+_nc_galaxy_shape_factor_intrinsic_pop_integ_eval (gpointer callback_data, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble u_1, const gdouble u_2, const gboolean want_log)
 {
   NcGalaxyShapeFactorIntrinsicPopInteg *pi = (NcGalaxyShapeFactorIntrinsicPopInteg *) callback_data;
 
@@ -186,7 +186,7 @@ _nc_galaxy_shape_factor_intrinsic_pop_integ_eval (gpointer callback_data, NcGala
 
 static void
 _nc_galaxy_shape_factor_intrinsic_pop_integ_eval_nodes (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
-                                                        const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out)
+                                                        const gdouble *g_1, const gdouble *g_2, const gdouble u_1, const gdouble u_2, const gboolean want_log, gdouble *out)
 {
   NcGalaxyShapeFactorIntrinsicPopInteg *pi = (NcGalaxyShapeFactorIntrinsicPopInteg *) callback_data;
 
@@ -284,7 +284,7 @@ _nc_galaxy_shape_factor_intrinsic_update_data (NcGalaxyShapeFactor *gsf, NcmMSet
  * noise.
  */
 static void
-_nc_galaxy_shape_factor_intrinsic_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, NcmRNG *rng)
+_nc_galaxy_shape_factor_intrinsic_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, const gdouble u_1, const gdouble u_2, NcmRNG *rng)
 {
   NcGalaxyShapePop *pop  = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
   const gdouble noise1   = ncm_rng_gaussian_gen (rng, 0.0, data->std_noise);

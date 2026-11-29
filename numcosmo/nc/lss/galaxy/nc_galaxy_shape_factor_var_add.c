@@ -160,22 +160,23 @@ _nc_galaxy_shape_factor_var_add_data_init (NcGalaxyShapeFactor *gsf, NcmMSet *ms
   data->ldata_required_columns = &_nc_galaxy_shape_factor_var_add_ldata_required_columns;
 }
 
-static void
-_nc_galaxy_shape_factor_var_add_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
+/* is_compatible: a population that supports nc_galaxy_shape_pop_get_sigma(). The support is
+ * a property of the population model, the same for every galaxy, read here from a throwaway
+ * per-galaxy fragment. */
+static gboolean
+_nc_galaxy_shape_factor_var_add_is_compatible (NcGalaxyShapeFactor *gsf, NcmModel *model)
 {
-  /* Sigma-support is a property of the pop MODEL, identical for every
-   * galaxy sharing it -- checked once here via a throwaway pop_data, not
-   * per-galaxy (this is factory-level state, not something a specific
-   * galaxy's data could vary). */
-  NcGalaxyShapePop *pop              = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
-  NcGalaxyShapePopData *tmp_pop_data = nc_galaxy_shape_pop_data_new (pop);
-  const gboolean has_sigma           = tmp_pop_data->ldata_get_sigma != NULL;
+  if (!NC_GALAXY_SHAPE_FACTOR_CLASS (nc_galaxy_shape_factor_var_add_parent_class)->is_compatible (gsf, model))
+    return FALSE;
 
-  nc_galaxy_shape_pop_data_unref (tmp_pop_data);
+  {
+    NcGalaxyShapePopData *tmp_pop_data = nc_galaxy_shape_pop_data_new (NC_GALAXY_SHAPE_POP (model));
+    const gboolean has_sigma           = tmp_pop_data->ldata_get_sigma != NULL;
 
-  if (!has_sigma)
-    g_error ("NcGalaxyShapeFactorVarAdd: the variance-add approximation requires a population "
-             "supporting nc_galaxy_shape_pop_get_sigma(), got %s.", G_OBJECT_TYPE_NAME (pop));
+    nc_galaxy_shape_pop_data_unref (tmp_pop_data);
+
+    return has_sigma;
+  }
 }
 
 static inline void
@@ -232,7 +233,7 @@ nc_galaxy_shape_factor_var_add_class_init (NcGalaxyShapeFactorVarAddClass *klass
   object_class->finalize    = &_nc_galaxy_shape_factor_var_add_finalize;
 
   gsf_class->data_init         = &_nc_galaxy_shape_factor_var_add_data_init;
-  gsf_class->prepare           = &_nc_galaxy_shape_factor_var_add_prepare;
+  gsf_class->is_compatible     = &_nc_galaxy_shape_factor_var_add_is_compatible;
   gsfi_class->eval_marginal    = &_nc_galaxy_shape_factor_var_add_eval_marginal;
   gsfi_class->eval_ln_marginal = &_nc_galaxy_shape_factor_var_add_eval_ln_marginal;
 }

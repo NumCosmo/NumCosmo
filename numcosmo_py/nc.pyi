@@ -132,12 +132,17 @@ GALAXY_SHAPE_FACTOR_COL_EPSILON_OBS_1: str = r"epsilon_obs_1"
 GALAXY_SHAPE_FACTOR_COL_EPSILON_OBS_2: str = r"epsilon_obs_2"
 GALAXY_SHAPE_FACTOR_COL_M: str = r"m"
 GALAXY_SHAPE_FACTOR_COL_STD_NOISE: str = r"std_noise"
+GALAXY_SHAPE_FACTOR_WTG_COL_E_RMS: str = r"e_rms"
+GALAXY_SHAPE_FACTOR_WTG_COL_RESPONSIVITY: str = r"responsivity"
 GALAXY_SHAPE_POP_BETA_DEFAULT_ALPHA: float = 1.55
 GALAXY_SHAPE_POP_BETA_DEFAULT_BETA: float = 1.55
 GALAXY_SHAPE_POP_BETA_DEFAULT_PARAMS_ABSTOL: float = 0.0
 GALAXY_SHAPE_POP_GAUSS_DEFAULT_PARAMS_ABSTOL: float = 0.0
 GALAXY_SHAPE_POP_GAUSS_DEFAULT_SIGMA: float = 0.3
 GALAXY_SHAPE_POP_GAUSS_LOCAL_COL_E_RMS: str = r"e_rms"
+GALAXY_SHEAR_SCATTER_DEFAULT_GAMMA: float = 0.0
+GALAXY_SHEAR_SCATTER_DEFAULT_PARAMS_ABSTOL: float = 0.0
+GALAXY_SHEAR_SCATTER_DEFAULT_SIGMA: float = 0.25
 HALO_CM_BHATTACHARYA13_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_CM_BHATTACHARYA13_LOCAL_SPARAM_LEN: int = 1
 HALO_CM_DIEMER15_DEFAULT_PARAMS_ABSTOL: float = 0.0
@@ -9724,10 +9729,13 @@ class GalaxyShapeFactor(GObject.Object):
         lensed: bool,
         g_1: float,
         g_2: float,
+        u_1: float,
+        u_2: float,
         rng: NumCosmoMath.RNG,
     ) -> None: ...
     def do_get_desc(self) -> str: ...
     def do_integ(self, mset: NumCosmoMath.MSet) -> GalaxyShapeFactorIntegrand: ...
+    def do_is_compatible(self, model: NumCosmoMath.Model) -> bool: ...
     def do_prepare(self, mset: NumCosmoMath.MSet) -> None: ...
     def do_update_data(
         self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData
@@ -9740,12 +9748,15 @@ class GalaxyShapeFactor(GObject.Object):
         lensed: bool,
         g_1: float,
         g_2: float,
+        u_1: float,
+        u_2: float,
         rng: NumCosmoMath.RNG,
     ) -> None: ...
     def get_desc(self) -> str: ...
     def get_ellip_conv(self) -> GalaxyWLObsEllipConv: ...
     def get_model_hash(self) -> int: ...
     def integ(self, mset: NumCosmoMath.MSet) -> GalaxyShapeFactorIntegrand: ...
+    def is_compatible(self, model: NumCosmoMath.Model) -> bool: ...
     def lndet_jac(
         self, g: NumCosmoMath.Complex, E_obs: NumCosmoMath.Complex
     ) -> float: ...
@@ -9798,10 +9809,13 @@ class GalaxyShapeFactorClass(GObject.GPointer):
             bool,
             float,
             float,
+            float,
+            float,
             NumCosmoMath.RNG,
         ],
         None,
     ] = ...
+    is_compatible: typing.Callable[[GalaxyShapeFactor, NumCosmoMath.Model], bool] = ...
     padding: list[None] = ...
 
 class GalaxyShapeFactorData(GObject.GBoxed):
@@ -9867,11 +9881,23 @@ class GalaxyShapeFactorIntegrand(GObject.GBoxed):
         GalaxyShapeFactorIntegrand()
     """
 
-    eval: typing.Callable[[None, GalaxyShapeFactorData, float, float, bool], float] = (
-        ...
-    )
+    eval: typing.Callable[
+        [None, GalaxyShapeFactorData, float, float, float, float, bool], float
+    ] = ...
     eval_nodes: typing.Callable[
-        [None, GalaxyShapeFactorData, None, int, float, float, bool, float], None
+        [
+            None,
+            GalaxyShapeFactorData,
+            None,
+            int,
+            float,
+            float,
+            float,
+            float,
+            bool,
+            float,
+        ],
+        None,
     ] = ...
     eval_line: typing.Callable[
         [
@@ -9895,7 +9921,13 @@ class GalaxyShapeFactorIntegrand(GObject.GBoxed):
     callback_data: None = ...
     def copy(self) -> GalaxyShapeFactorIntegrand: ...
     def eval(
-        self, data: GalaxyShapeFactorData, g_1: float, g_2: float, want_log: bool
+        self,
+        data: GalaxyShapeFactorData,
+        g_1: float,
+        g_2: float,
+        u_1: float,
+        u_2: float,
+        want_log: bool,
     ) -> float: ...
     def eval_line(
         self,
@@ -9915,6 +9947,8 @@ class GalaxyShapeFactorIntegrand(GObject.GBoxed):
         workspace: None,
         g_1: typing.Sequence[float] | npt.NDArray[np.float64],
         g_2: typing.Sequence[float] | npt.NDArray[np.float64],
+        u_1: float,
+        u_2: float,
         want_log: bool,
     ) -> list[float]: ...
     def free(self) -> None: ...
@@ -10472,6 +10506,67 @@ class GalaxyShapeFactorVarAddClass(GObject.GPointer):
 
     parent_class: GalaxyShapeFactorIntrinsicClass = ...
 
+class GalaxyShapeFactorWtG(GalaxyShapeFactor):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeFactorWtG(**properties)
+        new(ellip_conv:NumCosmo.GalaxyWLObsEllipConv, sigma_from_catalog:bool) -> NumCosmo.GalaxyShapeFactorWtG
+
+    Object NcGalaxyShapeFactorWtG
+
+    Properties from NcGalaxyShapeFactorWtG:
+      sigma-from-catalog -> gboolean: sigma-from-catalog
+        Whether the width is the per-galaxy e_rms column
+
+    Properties from NcGalaxyShapeFactor:
+      ellip-conv -> NcGalaxyWLObsEllipConv: Ellipticity convention
+        Weak lensing observables ellipticity convention
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        sigma_from_catalog: bool
+        ellip_conv: GalaxyWLObsEllipConv
+
+    props: Props = ...
+    def __init__(
+        self, sigma_from_catalog: bool = ..., ellip_conv: GalaxyWLObsEllipConv = ...
+    ) -> None: ...
+    @staticmethod
+    def clear(gsfwtg: GalaxyShapeFactorWtG) -> None: ...
+    def data_get_e_rms(self, data: GalaxyShapeFactorData) -> float: ...
+    def data_get_responsivity(self, data: GalaxyShapeFactorData) -> float: ...
+    def data_get_shear_estimate(
+        self, data: GalaxyShapeFactorData, u_1: float, u_2: float
+    ) -> float: ...
+    def data_set_e_rms(self, data: GalaxyShapeFactorData, e_rms: float) -> None: ...
+    def data_set_responsivity(
+        self, data: GalaxyShapeFactorData, responsivity: float
+    ) -> None: ...
+    def free(self) -> None: ...
+    def get_sigma_from_catalog(self) -> bool: ...
+    @classmethod
+    def new(
+        cls, ellip_conv: GalaxyWLObsEllipConv, sigma_from_catalog: bool
+    ) -> GalaxyShapeFactorWtG: ...
+    def ref(self) -> GalaxyShapeFactorWtG: ...
+
+class GalaxyShapeFactorWtGClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeFactorWtGClass()
+    """
+
+    parent_class: GalaxyShapeFactorClass = ...
+
 class GalaxyShapePop(NumCosmoMath.Model):
     r"""
     :Constructors:
@@ -10885,6 +10980,108 @@ class GalaxyShapePopGaussLocalClass(GObject.GPointer):
     """
 
     parent_class: GalaxyShapePopClass = ...
+
+class GalaxyShearScatter(NumCosmoMath.Model):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShearScatter(**properties)
+        new() -> NumCosmo.GalaxyShearScatter
+
+    Object NcGalaxyShearScatter
+
+    Properties from NcGalaxyShearScatter:
+      include-noise -> gboolean: include-noise
+        Whether the measurement noise is added to the Gaussian core
+      sigma -> gdouble: sigma
+        \sigma
+      gamma -> gdouble: gamma
+        \Gamma
+      sigma-fit -> gboolean: sigma-fit
+        \sigma:fit
+      gamma-fit -> gboolean: gamma-fit
+        \Gamma:fit
+
+    Properties from NcmModel:
+      name -> gchararray: name
+        Model's name
+      nick -> gchararray: nick
+        Model's nick
+      scalar-params-len -> guint: scalar-params-len
+        Number of scalar parameters
+      vector-params-len -> guint: vector-params-len
+        Number of vector parameters
+      implementation -> guint64: implementation
+        Bitwise specification of functions implementation
+      sparam-array -> NcmObjDictInt: sparam-array
+        NcmModel array of NcmSParam
+      params-types -> GArray: params-types
+        Parameters' types
+      reparam -> NcmReparam: reparam
+        Model reparametrization
+      submodel-array -> NcmObjArray: submodel-array
+        NcmModel array of submodels
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        gamma: float
+        gamma_fit: bool
+        include_noise: bool
+        sigma: float
+        sigma_fit: bool
+        implementation: int
+        name: str
+        nick: str
+        params_types: list[None]
+        reparam: typing.Optional[NumCosmoMath.Reparam]
+        scalar_params_len: int
+        sparam_array: NumCosmoMath.ObjDictInt
+        submodel_array: NumCosmoMath.ObjArray
+        vector_params_len: int
+
+    props: Props = ...
+    def __init__(
+        self,
+        gamma: float = ...,
+        gamma_fit: bool = ...,
+        include_noise: bool = ...,
+        sigma: float = ...,
+        sigma_fit: bool = ...,
+        reparam: typing.Optional[NumCosmoMath.Reparam] = ...,
+        sparam_array: NumCosmoMath.ObjDictInt = ...,
+        submodel_array: NumCosmoMath.ObjArray = ...,
+    ) -> None: ...
+    @staticmethod
+    def clear(gss: GalaxyShearScatter) -> None: ...
+    def eval_ln_p(self, delta_g: float, var_g: float) -> float: ...
+    def eval_p(self, delta_g: float, var_g: float) -> float: ...
+    def free(self) -> None: ...
+    def gen(self, rng: NumCosmoMath.RNG, var_g: float) -> float: ...
+    def get_gamma(self) -> float: ...
+    def get_include_noise(self) -> bool: ...
+    def get_sigma(self) -> float: ...
+    @staticmethod
+    def id() -> int: ...
+    @classmethod
+    def new(cls) -> GalaxyShearScatter: ...
+    def ref(self) -> GalaxyShearScatter: ...
+    def set_include_noise(self, include_noise: bool) -> None: ...
+
+class GalaxyShearScatterClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShearScatterClass()
+    """
+
+    parent_class: NumCosmoMath.ModelClass = ...
 
 class GalaxyWLObs(NumCosmoMath.Catalog):
     r"""
@@ -28589,6 +28786,21 @@ class GalaxyShapePopBetaParams(GObject.GEnum):
 
 class GalaxyShapePopGaussParams(GObject.GEnum):
     SIGMA: GalaxyShapePopGaussParams = ...
+    _generate_next_value_: function = ...
+    _hashable_values_: list = ...
+    _member_map_: dict = ...
+    _member_names_: list = ...
+    _member_type_: type = ...
+    _new_member_: builtin_function_or_method = ...
+    _unhashable_values_: list = ...
+    _unhashable_values_map_: dict = ...
+    _use_args_: bool = ...
+    _value2member_map_: dict = ...
+    _value_repr_: wrapper_descriptor = ...
+
+class GalaxyShearScatterParams(GObject.GEnum):
+    GAMMA: GalaxyShearScatterParams = ...
+    SIGMA: GalaxyShearScatterParams = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...
     _member_map_: dict = ...

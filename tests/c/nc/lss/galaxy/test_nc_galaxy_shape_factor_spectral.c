@@ -2120,13 +2120,13 @@ test_nc_galaxy_shape_factor_spectral_integ (TestNcGalaxyShapeFactorSpectral *tes
       {
         const gdouble v = nc_galaxy_shape_factor_intrinsic_eval_shear (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g_1[i], g_2[i], want_log);
 
-        g_assert_cmpfloat (nc_galaxy_shape_factor_integrand_eval (integ, data, g_1[i], g_2[i], want_log), ==, v);
-        g_assert_cmpfloat (nc_galaxy_shape_factor_integrand_eval (copy, data, g_1[i], g_2[i], want_log), ==, v);
+        g_assert_cmpfloat (nc_galaxy_shape_factor_integrand_eval (integ, data, g_1[i], g_2[i], 0.6, 0.8, want_log), ==, v);
+        g_assert_cmpfloat (nc_galaxy_shape_factor_integrand_eval (copy, data, g_1[i], g_2[i], 0.6, 0.8, want_log), ==, v);
       }
 
       nc_galaxy_shape_factor_intrinsic_eval_shear_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, 3, g_1, g_2, want_log, out_d);
-      nc_galaxy_shape_factor_integrand_eval_nodes (integ, data, NULL, 3, g_1, g_2, want_log, out_c);
-      nc_galaxy_shape_factor_integrand_eval_nodes (copy, data, NULL, 3, g_1, g_2, want_log, out_y);
+      nc_galaxy_shape_factor_integrand_eval_nodes (integ, data, NULL, 3, g_1, g_2, 0.6, 0.8, want_log, out_c);
+      nc_galaxy_shape_factor_integrand_eval_nodes (copy, data, NULL, 3, g_1, g_2, 0.6, 0.8, want_log, out_y);
 
       for (i = 0; i < 3; i++)
       {

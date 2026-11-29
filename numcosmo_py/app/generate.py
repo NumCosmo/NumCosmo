@@ -58,7 +58,7 @@ from numcosmo_py.experiments.cluster_richness_count import (
 from numcosmo_py.experiments.cluster_wl import (
     DEFAULT_INTEG_CHEB_LEVEL_MIN,
     DEFAULT_INTEG_CHEB_TOL,
-    GalaxyPopGen,
+    GalaxyShapeDistGen,
     GalaxyZGen,
     HaloProfileType,
     IntegMethod,
@@ -67,7 +67,7 @@ from numcosmo_py.experiments.cluster_wl import (
     ShapeFactorGen,
     WLCatalogID,
     apply_shape_interp_bounds,
-    check_shape_pop_compat,
+    check_shape_dist_compat,
     generate_lsst_cluster_wl,
     load_cluster_wl,
     resolve_resample_flag,
@@ -628,12 +628,12 @@ class GenerateJpasForecast:
         )
 
 
-# Default --shape-factor and --pop-dist of the cluster weak lensing commands.
+# Default --shape-factor and --shape-dist of the cluster weak lensing commands.
 DEFAULT_CLUSTER_WL_SHAPE_FACTOR = (
     "var_add ellip_conv=trace-det ellip_coord=celestial "
     "std_noise=0.1 c1_sigma=0.05 c2_sigma=0.05 m_sigma=0.05"
 )
-DEFAULT_CLUSTER_WL_POP_DIST = "gauss sigma=0.3"
+DEFAULT_CLUSTER_WL_SHAPE_DIST = "gauss sigma=0.3"
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -685,15 +685,15 @@ class ClusterWL(ABC):
         ),
     ] = DEFAULT_CLUSTER_WL_SHAPE_FACTOR
 
-    pop_dist: Annotated[
+    shape_dist: Annotated[
         str | None,
         typer.Option(
-            help=GalaxyPopGen.get_help_text(),
+            help=GalaxyShapeDistGen.get_help_text(),
             show_default=True,
-            metavar=GalaxyPopGen.get_help_metavar(),
-            rich_help_panel="Galaxy intrinsic-ellipticity population distribution",
+            metavar=GalaxyShapeDistGen.get_help_metavar(),
+            rich_help_panel="Galaxy shape distribution",
         ),
-    ] = DEFAULT_CLUSTER_WL_POP_DIST
+    ] = DEFAULT_CLUSTER_WL_SHAPE_DIST
 
     parameter_list: Annotated[
         list[str],
@@ -771,9 +771,9 @@ class ClusterWL(ABC):
                 f"Invalid experiment file suffix: {self.experiment.suffix}"
             )
 
-        shape_gen, pop_gen = self._resolve_gens()
+        shape_gen, shape_dist_gen = self._resolve_gens()
 
-        exp = self._build_experiment(shape_gen, pop_gen)
+        exp = self._build_experiment(shape_gen, shape_dist_gen)
 
         mset = exp.peek("model-set")
         assert isinstance(mset, Ncm.MSet)
@@ -801,6 +801,11 @@ class ClusterWL(ABC):
                 )
             mset.param_set_ftype(pindex.mid, pindex.pid, Ncm.ParamType.FREE)
 
+        try:
+            shape_gen.check_free_params(mset)
+        except ValueError as e:
+            raise typer.BadParameter(str(e), param_hint="--parameter-list") from e
+
         mset.prepare_fparam_map()
 
         ser.to_binfile(
@@ -808,13 +813,13 @@ class ClusterWL(ABC):
         )
         ser.dict_str_to_yaml_file(exp, self.experiment.absolute().as_posix())
 
-        # Derived (nvar=0) NcmMSetFuncList entries the chosen population
+        # Derived (nvar=0) NcmMSetFuncList entries the chosen shape distribution
         # wants recorded as extra catalog columns in a later MC/MCMC run
         # (see LoadExperiment/esmcmc.py/run_mc.py's own .functions.yaml
         # loading) -- same convention every other generate command in this
         # CLI uses (e.g. GenerateQSpline's mean_kappa/q_transition).
         mfunc_oa = Ncm.ObjArray.new()
-        for func in pop_gen.get_mfuncs():
+        for func in shape_dist_gen.get_mfuncs():
             mfunc_oa.add(func)
         ser.array_to_yaml_file(
             mfunc_oa,
@@ -822,28 +827,28 @@ class ClusterWL(ABC):
         )
 
     def _resolve_gens(self):
-        """Return the shape-factor and population generators of the options.
+        """Return the shape-factor and shape-distribution generators of the options.
 
         Raises:
-            typer.BadParameter: The shape factor and the population are
+            typer.BadParameter: The shape factor and the shape distribution are
                 incompatible.
         """
         _shape_factor, shape_gen = parse_shape_factor(
             self.shape_factor or DEFAULT_CLUSTER_WL_SHAPE_FACTOR
         )
-        _pop_dist, pop_gen = parse_pop_dist(
-            self.pop_dist or DEFAULT_CLUSTER_WL_POP_DIST
+        _shape_dist, shape_dist_gen = parse_shape_dist(
+            self.shape_dist or DEFAULT_CLUSTER_WL_SHAPE_DIST
         )
 
         try:
-            check_shape_pop_compat(shape_gen, pop_gen)
+            check_shape_dist_compat(shape_gen, shape_dist_gen)
         except ValueError as e:
             raise typer.BadParameter(str(e)) from e
 
-        return shape_gen, pop_gen
+        return shape_gen, shape_dist_gen
 
     @abstractmethod
-    def _build_experiment(self, shape_gen, pop_gen) -> Ncm.ObjDictStr:
+    def _build_experiment(self, shape_gen, shape_dist_gen) -> Ncm.ObjDictStr:
         """Build (mock) or load (real data) the experiment's likelihood/model-set."""
 
 
@@ -895,28 +900,28 @@ def parse_shape_factor(shape_factor_str: str):
     return shape_factor, shape_factor_args
 
 
-def parse_pop_dist(pop_dist_str: str):
-    """Parse a --pop-dist string into its type and generator.
+def parse_shape_dist(shape_dist_str: str):
+    """Parse a --shape-dist string into its type and generator.
 
     Raises:
         typer.BadParameter: Empty string, unknown type or invalid arguments.
     """
-    pop_dist_list = shlex.split(pop_dist_str)
-    if not pop_dist_list:
-        raise typer.BadParameter("empty --pop-dist")
-    pop_dist_type = pop_dist_list.pop(0)
+    shape_dist_list = shlex.split(shape_dist_str)
+    if not shape_dist_list:
+        raise typer.BadParameter("empty --shape-dist")
+    shape_dist_type = shape_dist_list.pop(0)
     try:
         # Lookup by value; mypy checks it against the (value, model_cls)
         # signature that builds the members.
-        pop_dist = GalaxyPopGen(pop_dist_type)  # type: ignore[call-arg]
+        shape_dist = GalaxyShapeDistGen(shape_dist_type)  # type: ignore[call-arg]
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
 
     try:
-        pop_dist_args = pop_dist.model_cls.from_args(pop_dist_list)
+        shape_dist_args = shape_dist.model_cls.from_args(shape_dist_list)
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
-    return pop_dist, pop_dist_args
+    return shape_dist, shape_dist_args
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -994,7 +999,7 @@ class GenerateClusterWL(ClusterWL):
             raise typer.BadParameter(str(e)) from e
         return z_dist, z_dist_args
 
-    def _build_experiment(self, shape_gen, pop_gen) -> Ncm.ObjDictStr:
+    def _build_experiment(self, shape_gen, shape_dist_gen) -> Ncm.ObjDictStr:
         """Generate the mock LSST-SRD cluster weak lensing experiment."""
         if self.galaxy_density <= 0:
             raise typer.BadParameter(
@@ -1020,7 +1025,7 @@ class GenerateClusterWL(ClusterWL):
             profile_type=self.profile_type,
             z_gen=z_gen,
             shape_gen=shape_gen,
-            pop_gen=pop_gen,
+            shape_dist_gen=shape_dist_gen,
             density=self.galaxy_density,
             seed=self.seed,
             integ_options=self.integ_options,
@@ -1041,7 +1046,7 @@ class LoadClusterWL(ClusterWL):
     A catalog prepared by ``numcosmo wl-catalog tables --shape-interp`` carries the
     interpolants of its galaxies and the shape factor and population that
     built them; the experiment takes both from the catalog, and giving
-    --shape-factor, --pop-dist or a population parameter in --parameter-list
+    --shape-factor, --shape-dist or a population parameter in --parameter-list
     is an error.
     """
 
@@ -1058,16 +1063,16 @@ class LoadClusterWL(ClusterWL):
         ),
     ] = None
 
-    pop_dist: Annotated[
+    shape_dist: Annotated[
         str | None,
         typer.Option(
             help=(
-                GalaxyPopGen.get_help_text()
-                + f" Default: {DEFAULT_CLUSTER_WL_POP_DIST}; taken from a "
+                GalaxyShapeDistGen.get_help_text()
+                + f" Default: {DEFAULT_CLUSTER_WL_SHAPE_DIST}; taken from a "
                 "catalog prepared by wl-catalog tables --shape-interp."
             ),
-            metavar=GalaxyPopGen.get_help_metavar(),
-            rich_help_panel="Galaxy intrinsic-ellipticity population distribution",
+            metavar=GalaxyShapeDistGen.get_help_metavar(),
+            rich_help_panel="Galaxy shape distribution",
         ),
     ] = None
 
@@ -1172,7 +1177,7 @@ class LoadClusterWL(ClusterWL):
 
         Raises:
             typer.BadParameter: The catalog carries a record and --shape-factor,
-                --pop-dist or a population parameter in --parameter-list is given.
+                --shape-dist or a population parameter in --parameter-list is given.
         """
         self._obs = self._load_obs()
         gens = shape_interp_gens(self._obs)
@@ -1180,11 +1185,11 @@ class LoadClusterWL(ClusterWL):
         if gens is None:
             return super()._resolve_gens()
 
-        if (self.shape_factor is not None) or (self.pop_dist is not None):
+        if (self.shape_factor is not None) or (self.shape_dist is not None):
             raise typer.BadParameter(
                 "the catalog carries the interpolants of its galaxies; the shape "
                 "factor and the population are those that built them, so "
-                "--shape-factor and --pop-dist must not be given"
+                "--shape-factor and --shape-dist must not be given"
             )
 
         # The experiment stores the bare name of the interpolants file.
@@ -1230,7 +1235,7 @@ class LoadClusterWL(ClusterWL):
         except (ValueError, yaml.YAMLError) as e:
             raise typer.BadParameter(f"--mask {self.mask}: {e}") from e
 
-    def _build_experiment(self, shape_gen, pop_gen) -> Ncm.ObjDictStr:
+    def _build_experiment(self, shape_gen, shape_dist_gen) -> Ncm.ObjDictStr:
         """Load the real-data cluster weak lensing experiment."""
         exp = load_cluster_wl(
             obs=self._obs,
@@ -1245,7 +1250,7 @@ class LoadClusterWL(ClusterWL):
             r_max=self.r_max,
             profile_type=self.profile_type,
             shape_gen=shape_gen,
-            pop_gen=pop_gen,
+            shape_dist_gen=shape_dist_gen,
             integ_options=self.integ_options,
             summary=self.summary,
             resample_flag=resolve_resample_flag(self.resample_flag),
