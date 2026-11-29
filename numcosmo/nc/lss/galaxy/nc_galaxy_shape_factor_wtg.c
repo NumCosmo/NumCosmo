@@ -64,6 +64,10 @@
  * would change the data with the parameters: nc_galaxy_shape_factor_prepare() aborts when
  * the right ascension or the declination of the #NcHaloPosition is free, and when
  * #NcGalaxyShearScatter:sigma is free while sigma-from-catalog is %TRUE.
+ *
+ * See the
+ * <a href="../../theory/nc/lss/galaxy/wl_ellipticity.html#the-shear-estimator-likelihood-weighing-the-giants">Shear-Estimator Likelihood</a>
+ * section of the theory page.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -437,7 +441,7 @@ nc_galaxy_shape_factor_wtg_class_init (NcGalaxyShapeFactorWtGClass *klass)
    *
    * Whether the width of the Gaussian core is the per-galaxy catalog column "e_rms", in
    * ellipticity units, converted to shear units, instead of #NcGalaxyShearScatter:sigma.
-   * It decides the catalog columns the factor reads, so it is fixed at construction.
+   * The catalog columns the factor reads depend on it, so it is fixed at construction.
    */
   g_object_class_install_property (object_class,
                                    PROP_SIGMA_FROM_CATALOG,

@@ -39,7 +39,9 @@
  * $\sigma_t^2$, evaluated in closed form. The caller supplies $\sigma_t^2$: the square of a
  * width, #NcGalaxyShearScatter:sigma or a per-galaxy value, plus the measurement-noise
  * variance in shear units when #NcGalaxyShearScatter:include-noise is %TRUE.
- * #NcGalaxyShapeFactorWtG evaluates the likelihood with it.
+ * #NcGalaxyShapeFactorWtG evaluates the likelihood with it. See the
+ * <a href="../../theory/nc/lss/galaxy/wl_ellipticity.html#the-shear-estimator-likelihood-weighing-the-giants">Shear-Estimator Likelihood</a>
+ * section of the theory page.
  */
 
 #ifdef HAVE_CONFIG_H
