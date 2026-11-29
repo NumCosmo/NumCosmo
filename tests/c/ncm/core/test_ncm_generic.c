@@ -139,6 +139,7 @@ void test_nc_galaxy_redshift_pop_basic (void);
 void test_nc_galaxy_shape_factor_basic (void);
 void test_nc_galaxy_shape_factor_intrinsic_basic (void);
 void test_nc_galaxy_shear_scatter_basic (void);
+void test_nc_galaxy_shape_factor_wtg_basic (void);
 void test_nc_galaxy_shape_factor_spectral_basic (void);
 void test_nc_galaxy_shape_factor_moments_tilt_basic (void);
 void test_nc_galaxy_shape_factor_moments_gauss_basic (void);
@@ -259,6 +260,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/galaxy/shape_factor/basic", test_nc_galaxy_shape_factor_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_intrinsic/basic", test_nc_galaxy_shape_factor_intrinsic_basic);
   g_test_add_func ("/nc/galaxy/shear_scatter/basic", test_nc_galaxy_shear_scatter_basic);
+  g_test_add_func ("/nc/galaxy/shape_factor_wtg/basic", test_nc_galaxy_shape_factor_wtg_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_spectral/basic", test_nc_galaxy_shape_factor_spectral_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_moments_tilt/basic", test_nc_galaxy_shape_factor_moments_tilt_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_moments_gauss/basic", test_nc_galaxy_shape_factor_moments_gauss_basic);
@@ -2217,6 +2219,24 @@ test_nc_galaxy_shear_scatter_basic (void)
   g_assert_true (NC_IS_GALAXY_SHEAR_SCATTER (gss));
 
   NCM_TEST_FREE (nc_galaxy_shear_scatter_free, gss);
+}
+
+void
+test_nc_galaxy_shape_factor_wtg_basic (void)
+{
+  NcGalaxyShapeFactorWtG *gsfwtg = nc_galaxy_shape_factor_wtg_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET, FALSE);
+  NcGalaxyShapeFactorWtG *gsfwtg2;
+
+  g_assert_true (gsfwtg != NULL);
+  g_assert_true (NC_IS_GALAXY_SHAPE_FACTOR_WTG (gsfwtg));
+
+  gsfwtg2 = nc_galaxy_shape_factor_wtg_ref (gsfwtg);
+  nc_galaxy_shape_factor_wtg_clear (&gsfwtg2);
+  g_assert_true (gsfwtg2 == NULL);
+
+  g_assert_true (NC_IS_GALAXY_SHAPE_FACTOR_WTG (gsfwtg));
+
+  NCM_TEST_FREE (nc_galaxy_shape_factor_wtg_free, gsfwtg);
 }
 
 void

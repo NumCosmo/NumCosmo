@@ -132,6 +132,8 @@ GALAXY_SHAPE_FACTOR_COL_EPSILON_OBS_1: str = r"epsilon_obs_1"
 GALAXY_SHAPE_FACTOR_COL_EPSILON_OBS_2: str = r"epsilon_obs_2"
 GALAXY_SHAPE_FACTOR_COL_M: str = r"m"
 GALAXY_SHAPE_FACTOR_COL_STD_NOISE: str = r"std_noise"
+GALAXY_SHAPE_FACTOR_WTG_COL_E_RMS: str = r"e_rms"
+GALAXY_SHAPE_FACTOR_WTG_COL_RESPONSIVITY: str = r"responsivity"
 GALAXY_SHAPE_POP_BETA_DEFAULT_ALPHA: float = 1.55
 GALAXY_SHAPE_POP_BETA_DEFAULT_BETA: float = 1.55
 GALAXY_SHAPE_POP_BETA_DEFAULT_PARAMS_ABSTOL: float = 0.0
@@ -10500,6 +10502,67 @@ class GalaxyShapeFactorVarAddClass(GObject.GPointer):
     """
 
     parent_class: GalaxyShapeFactorIntrinsicClass = ...
+
+class GalaxyShapeFactorWtG(GalaxyShapeFactor):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeFactorWtG(**properties)
+        new(ellip_conv:NumCosmo.GalaxyWLObsEllipConv, sigma_from_catalog:bool) -> NumCosmo.GalaxyShapeFactorWtG
+
+    Object NcGalaxyShapeFactorWtG
+
+    Properties from NcGalaxyShapeFactorWtG:
+      sigma-from-catalog -> gboolean: sigma-from-catalog
+        Whether the width is the per-galaxy e_rms column
+
+    Properties from NcGalaxyShapeFactor:
+      ellip-conv -> NcGalaxyWLObsEllipConv: Ellipticity convention
+        Weak lensing observables ellipticity convention
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        sigma_from_catalog: bool
+        ellip_conv: GalaxyWLObsEllipConv
+
+    props: Props = ...
+    def __init__(
+        self, sigma_from_catalog: bool = ..., ellip_conv: GalaxyWLObsEllipConv = ...
+    ) -> None: ...
+    @staticmethod
+    def clear(gsfwtg: GalaxyShapeFactorWtG) -> None: ...
+    def data_get_e_rms(self, data: GalaxyShapeFactorData) -> float: ...
+    def data_get_responsivity(self, data: GalaxyShapeFactorData) -> float: ...
+    def data_get_shear_estimate(
+        self, data: GalaxyShapeFactorData, u_1: float, u_2: float
+    ) -> float: ...
+    def data_set_e_rms(self, data: GalaxyShapeFactorData, e_rms: float) -> None: ...
+    def data_set_responsivity(
+        self, data: GalaxyShapeFactorData, responsivity: float
+    ) -> None: ...
+    def free(self) -> None: ...
+    def get_sigma_from_catalog(self) -> bool: ...
+    @classmethod
+    def new(
+        cls, ellip_conv: GalaxyWLObsEllipConv, sigma_from_catalog: bool
+    ) -> GalaxyShapeFactorWtG: ...
+    def ref(self) -> GalaxyShapeFactorWtG: ...
+
+class GalaxyShapeFactorWtGClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeFactorWtGClass()
+    """
+
+    parent_class: GalaxyShapeFactorClass = ...
 
 class GalaxyShapePop(NumCosmoMath.Model):
     r"""
