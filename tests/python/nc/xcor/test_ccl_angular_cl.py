@@ -74,13 +74,16 @@ def test_bessel_transform_matches_quadrature(cosmology, tracer, k):
     sp.set_array(chi_a.tolist(), W_a.tolist(), True)
 
     got = bessel_transform(tracer, cosmology, ell, np.array([k]), reltol=1.0e-8)[0]
+    # A request below 1e-8 hits quad's roundoff detection on this integrand (cancellation
+    # factor 200 at k = 0.02); at 1e-8 the reference is within 4e-9 of a piecewise
+    # Gauss-Legendre evaluation.
     ref = quad(
         lambda c: sp.eval(c) * spherical_jn(ell, k * c),
         chi_a[0],
         chi_a[-1],
         limit=4000,
         epsabs=1.0e-16,
-        epsrel=1.0e-12,
+        epsrel=1.0e-8,
     )[0]
 
     assert_allclose(got, ref, rtol=1.0e-5)
@@ -93,11 +96,19 @@ def test_angular_cl_matches_ccl_non_limber(cosmology, ccl_cosmo, tracer, ell):
     Note pyccl's `l_limber` is the multipole *beyond which Limber is used*, so
     `l_limber=100000` selects non-Limber and the default `-1` selects Limber
     everywhere. Getting this backwards makes a correct result look like Limber.
+    The FKEM sampling is the one pyccl would choose for this tracer: twice its 512
+    chi samples, from chi = 1e-6 Mpc.
     """
     got = angular_cl(cosmology, tracer, tracer, np.array([ell]))[0]
-    ref = pyccl.angular_cl(ccl_cosmo, tracer, tracer, np.array([ell]), l_limber=100000)[
-        0
-    ]
+    ref = pyccl.angular_cl(
+        ccl_cosmo,
+        tracer,
+        tracer,
+        np.array([ell]),
+        l_limber=100000,
+        fkem_Nchi=1024,
+        fkem_chi_min=1.0e-6,
+    )[0]
 
     assert_allclose(got, ref, rtol=3.0e-3)
 

@@ -43,20 +43,24 @@ struct _NcmCatalogClass
   /*< private >*/
   GObjectClass parent_class;
 
+  NcmCatalog *(*shallow_dup) (NcmCatalog *catalog);
+
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[18];
+  gpointer padding[17];
 };
 
 /**
  * NcmCatalogColType:
  * @NCM_CATALOG_COL_TYPE_INVALID: invalid column type.
- * @NCM_CATALOG_COL_TYPE_DOUBLE: a real-valued column.
- * @NCM_CATALOG_COL_TYPE_INT: an integer-valued column (stored losslessly in the double matrix).
- * @NCM_CATALOG_COL_TYPE_BOOL: a boolean-valued column (stored as 0.0/1.0 in the double matrix).
+ * @NCM_CATALOG_COL_TYPE_DOUBLE: a real-valued column, stored in the double matrix.
+ * @NCM_CATALOG_COL_TYPE_INT: an integer-valued column, stored in its own array of 64-bit
+ *   integers.
+ * @NCM_CATALOG_COL_TYPE_BOOL: a boolean-valued column, stored in its own array of #gboolean.
+ * @NCM_CATALOG_COL_TYPE_DOUBLE_SEPARATE: a real-valued column, stored in its own array,
+ *   outside the double matrix.
  *
- * Logical type of a catalog column. All values are physically stored in the
- * double backing matrix; the type is schema metadata used to restore the
- * intended dtype when converting to/from external table formats.
+ * Type of a catalog column. The DOUBLE columns form one matrix; every other column has an
+ * array of its own.
  *
  */
 typedef enum _NcmCatalogColType /*< prefix=NCM_CATALOG_COL_TYPE >*/
@@ -65,6 +69,7 @@ typedef enum _NcmCatalogColType /*< prefix=NCM_CATALOG_COL_TYPE >*/
   NCM_CATALOG_COL_TYPE_DOUBLE  = 0,
   NCM_CATALOG_COL_TYPE_INT,
   NCM_CATALOG_COL_TYPE_BOOL,
+  NCM_CATALOG_COL_TYPE_DOUBLE_SEPARATE,
   /* < private > */
   NCM_CATALOG_COL_TYPE_LEN, /*< skip >*/
 } NcmCatalogColType;
@@ -75,6 +80,7 @@ typedef enum _NcmCatalogColType /*< prefix=NCM_CATALOG_COL_TYPE >*/
  * NcmCatalogError:
  * @NCM_CATALOG_ERROR_COLUMN_NOT_FOUND: The column was not found.
  * @NCM_CATALOG_ERROR_ROW_OUT_OF_RANGE: The row index is not smaller than the number of rows.
+ * @NCM_CATALOG_ERROR_WRONG_TYPE: The column is not of the type of the accessor.
  *
  * Error codes returned by the #NcmCatalog class.
  *
@@ -91,6 +97,7 @@ typedef enum _NcmCatalogError /*< enum,prefix=NCM_CATALOG_ERROR >*/
 {
   NCM_CATALOG_ERROR_COLUMN_NOT_FOUND,
   NCM_CATALOG_ERROR_ROW_OUT_OF_RANGE,
+  NCM_CATALOG_ERROR_WRONG_TYPE,
 } NcmCatalogError;
 
 GQuark ncm_catalog_error_quark (void);
@@ -101,11 +108,15 @@ GQuark ncm_catalog_error_quark (void);
 NcmCatalog *ncm_catalog_new (guint nrows, GStrv col_names);
 NcmCatalog *ncm_catalog_new_full (guint nrows, GStrv col_names, const NcmCatalogColType *col_types, guint n_types);
 NcmCatalog *ncm_catalog_ref (NcmCatalog *catalog);
+NcmCatalog *ncm_catalog_shallow_dup (NcmCatalog *catalog);
+void ncm_catalog_replace_by_copy (NcmCatalog *catalog, const gchar *col, GError **error);
+void ncm_catalog_replace_data_by_copy (NcmCatalog *catalog);
 
 void ncm_catalog_free (NcmCatalog *catalog);
 void ncm_catalog_clear (NcmCatalog **catalog);
 
 gboolean ncm_catalog_get_index (NcmCatalog *catalog, const gchar *col, guint *i);
+gboolean ncm_catalog_get_data_index (NcmCatalog *catalog, const gchar *col, guint *j);
 gboolean ncm_catalog_has_column (NcmCatalog *catalog, const gchar *col);
 
 NcmCatalogColType ncm_catalog_get_col_type (NcmCatalog *catalog, const gchar *col, GError **error);
@@ -118,6 +129,13 @@ gint64 ncm_catalog_get_int (NcmCatalog *catalog, const gchar *col, const guint i
 
 void ncm_catalog_set_bool (NcmCatalog *catalog, const gchar *col, const guint i, gboolean val, GError **error);
 gboolean ncm_catalog_get_bool (NcmCatalog *catalog, const gchar *col, const guint i, GError **error);
+
+void ncm_catalog_set_int_column (NcmCatalog *catalog, const gchar *col, GArray *vals, GError **error);
+void ncm_catalog_get_int_column (NcmCatalog *catalog, const gchar *col, GArray **vals, GError **error);
+void ncm_catalog_set_bool_column (NcmCatalog *catalog, const gchar *col, GArray *vals, GError **error);
+void ncm_catalog_get_bool_column (NcmCatalog *catalog, const gchar *col, GArray **vals, GError **error);
+void ncm_catalog_set_double_column (NcmCatalog *catalog, const gchar *col, GArray *vals, GError **error);
+void ncm_catalog_get_double_column (NcmCatalog *catalog, const gchar *col, GArray **vals, GError **error);
 
 GStrv ncm_catalog_peek_columns (NcmCatalog *catalog);
 NcmMatrix *ncm_catalog_peek_data (NcmCatalog *catalog);

@@ -87,6 +87,8 @@ struct _NcGalaxyWLObsPrivate
   NcGalaxyWLObsEllipConv ellip_conv;
   NcGalaxyWLObsShapeInterp *shape_interp;
   guint64 shape_interp_key; /* catalog key of the rows the interpolants describe */
+  NcGalaxyWLObsChebGrid *cheb_grid;
+  guint64 cheb_grid_key; /* catalog key of the rows the grid describes */
 };
 
 enum
@@ -95,6 +97,7 @@ enum
   PROP_COORD,
   PROP_ELLIP_CONV,
   PROP_SHAPE_INTERP,
+  PROP_CHEB_GRID,
 };
 
 G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyWLObs, nc_galaxy_wl_obs, NCM_TYPE_CATALOG)
@@ -109,9 +112,12 @@ nc_galaxy_wl_obs_init (NcGalaxyWLObs *obs)
   self->ellip_conv       = 0;
   self->shape_interp     = NULL;
   self->shape_interp_key = NCM_CATALOG_KEY_PENDING;
+  self->cheb_grid        = NULL;
+  self->cheb_grid_key    = NCM_CATALOG_KEY_PENDING;
 }
 
 static gboolean _nc_galaxy_wl_obs_shape_interp_current (NcGalaxyWLObs *obs);
+static gboolean _nc_galaxy_wl_obs_cheb_grid_current (NcGalaxyWLObs *obs);
 
 static void
 _nc_galaxy_wl_obs_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec *pspec)
@@ -134,6 +140,12 @@ _nc_galaxy_wl_obs_get_property (GObject *object, guint prop_id, GValue *value, G
 
       if (_nc_galaxy_wl_obs_shape_interp_current (obs))
         g_value_set_object (value, self->shape_interp);
+
+      break;
+    case PROP_CHEB_GRID:
+
+      if (_nc_galaxy_wl_obs_cheb_grid_current (obs))
+        g_value_set_object (value, self->cheb_grid);
 
       break;
     default:                                                      /* LCOV_EXCL_LINE */
@@ -167,6 +179,11 @@ _nc_galaxy_wl_obs_set_property (GObject *object, guint prop_id, const GValue *va
       self->shape_interp     = g_value_dup_object (value);
       self->shape_interp_key = NCM_CATALOG_KEY_PENDING;
       break;
+    case PROP_CHEB_GRID:
+      nc_galaxy_wl_obs_cheb_grid_clear (&self->cheb_grid);
+      self->cheb_grid     = g_value_dup_object (value);
+      self->cheb_grid_key = NCM_CATALOG_KEY_PENDING;
+      break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -188,6 +205,7 @@ _nc_galaxy_wl_obs_dispose (GObject *object)
 
   ncm_obj_dict_int_clear (&self->pz);
   nc_galaxy_wl_obs_shape_interp_clear (&self->shape_interp);
+  nc_galaxy_wl_obs_cheb_grid_clear (&self->cheb_grid);
 
   /* Chain up : end */
   G_OBJECT_CLASS (nc_galaxy_wl_obs_parent_class)->dispose (object);
@@ -207,16 +225,54 @@ _nc_galaxy_wl_obs_finalize (GObject *object)
   G_OBJECT_CLASS (nc_galaxy_wl_obs_parent_class)->finalize (object);
 }
 
+/*
+ * A catalog that references the columns of @catalog (see ncm_catalog_shallow_dup()), with
+ * its ellipticity convention and frame, references to its p(z) objects and its interpolants
+ * and CHEB_WEIGHTS grid. The tables are checked against the rows of the copy at their first
+ * use, as after deserialization.
+ */
+static NcmCatalog *
+_nc_galaxy_wl_obs_shallow_dup (NcmCatalog *catalog)
+{
+  NcGalaxyWLObsPrivate * const self  = nc_galaxy_wl_obs_get_instance_private (NC_GALAXY_WL_OBS (catalog));
+  NcmCatalog *dup                    = NCM_CATALOG_CLASS (nc_galaxy_wl_obs_parent_class)->shallow_dup (catalog);
+  NcGalaxyWLObsPrivate * const dself = nc_galaxy_wl_obs_get_instance_private (NC_GALAXY_WL_OBS (dup));
+  GArray *keys                       = ncm_obj_dict_int_keys (self->pz);
+  guint i;
+
+  dself->coord      = self->coord;
+  dself->ellip_conv = self->ellip_conv;
+
+  for (i = 0; i < keys->len; i++)
+  {
+    const gint key = g_array_index (keys, gint, i);
+
+    ncm_obj_dict_int_add (dself->pz, key, ncm_obj_dict_int_peek (self->pz, key));
+  }
+
+  g_array_unref (keys);
+
+  if (self->shape_interp != NULL)
+    dself->shape_interp = g_object_ref (self->shape_interp);
+
+  if (self->cheb_grid != NULL)
+    dself->cheb_grid = nc_galaxy_wl_obs_cheb_grid_ref (self->cheb_grid);
+
+  return dup;
+}
+
 static void
 nc_galaxy_wl_obs_class_init (NcGalaxyWLObsClass *klass)
 {
-  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+  GObjectClass *object_class     = G_OBJECT_CLASS (klass);
+  NcmCatalogClass *catalog_class = NCM_CATALOG_CLASS (klass);
 
   object_class->get_property = &_nc_galaxy_wl_obs_get_property;
   object_class->set_property = &_nc_galaxy_wl_obs_set_property;
   object_class->constructed  = &_nc_galaxy_wl_obs_constructed;
   object_class->dispose      = &_nc_galaxy_wl_obs_dispose;
   object_class->finalize     = &_nc_galaxy_wl_obs_finalize;
+  catalog_class->shallow_dup = &_nc_galaxy_wl_obs_shallow_dup;
 
   /**
    * NcGalaxyWLObs:pz:
@@ -277,6 +333,20 @@ nc_galaxy_wl_obs_class_init (NcGalaxyWLObsClass *klass)
                                                         "Interpolants of ln P in g of the galaxies",
                                                         NC_TYPE_GALAXY_WL_OBS_SHAPE_INTERP,
                                                         G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  /**
+   * NcGalaxyWLObs:cheb-grid:
+   *
+   * The CHEB_WEIGHTS redshift grid of the galaxies and the record of what built it; %NULL
+   * when there is none, after the values of the rows changed or after a p(z) was set.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_CHEB_GRID,
+                                   g_param_spec_object ("cheb-grid",
+                                                        "Chebyshev grid",
+                                                        "CHEB_WEIGHTS redshift grid of the galaxies",
+                                                        NC_TYPE_GALAXY_WL_OBS_CHEB_GRID,
+                                                        G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 /*
@@ -305,6 +375,53 @@ _nc_galaxy_wl_obs_shape_interp_current (NcGalaxyWLObs *obs)
   }
 
   return ncm_catalog_key_is_current (NCM_CATALOG (obs), &self->shape_interp_key);
+}
+
+/*
+ * Whether the grid describes the current rows. A grid set through the property is checked,
+ * at the first call, against the data hash of the rows; a mismatch aborts. After a change
+ * of the rows the data hash is compared again: rows written back with the same values, as
+ * by nc_data_cluster_wl_factor_write_shape_interp(), keep the grid; other values drop it.
+ */
+static gboolean
+_nc_galaxy_wl_obs_cheb_grid_current (NcGalaxyWLObs *obs)
+{
+  NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
+
+  if (self->cheb_grid == NULL)
+    return FALSE;
+
+  if (self->cheb_grid_key == NCM_CATALOG_KEY_PENDING)
+  {
+    const gchar *data_hash = nc_galaxy_wl_obs_cheb_grid_peek_data_hash (self->cheb_grid);
+    gchar *rows_hash       = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
+
+    if (g_strcmp0 (data_hash, rows_hash) != 0)
+      g_error ("nc_galaxy_wl_obs: the Chebyshev grid describes the rows of data hash %s, not these rows of data hash %s.",
+               data_hash, rows_hash);
+
+    g_free (rows_hash);
+  }
+
+  if (!ncm_catalog_key_is_current (NCM_CATALOG (obs), &self->cheb_grid_key))
+  {
+    const gchar *data_hash = nc_galaxy_wl_obs_cheb_grid_peek_data_hash (self->cheb_grid);
+    gchar *rows_hash       = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
+    const gboolean same    = (g_strcmp0 (data_hash, rows_hash) == 0);
+
+    g_free (rows_hash);
+
+    if (!same)
+    {
+      nc_galaxy_wl_obs_cheb_grid_clear (&self->cheb_grid);
+
+      return FALSE;
+    }
+
+    self->cheb_grid_key = ncm_catalog_get_key (NCM_CATALOG (obs));
+  }
+
+  return TRUE;
 }
 
 void
@@ -348,21 +465,45 @@ _nc_galaxy_wl_obs_take_pz (NcGalaxyWLObsPrivate *self, NcmObjDictInt *pz)
  * @ellip_conv: the ellipticity convention
  * @coord: the coordinate system used to store the data
  * @nrows: the number of data rows
- * @col_names: a #GStrv
+ * @col_names: the column names
+ * @col_types: (array length=n_types): the type of each column of @col_names
+ * @n_types: the number of entries of @col_types, the number of @col_names
  *
- * Creates a new #NcGalaxyWLObs object.
+ * Creates a new #NcGalaxyWLObs object with @nrows rows and the typed columns
+ * @col_names, as ncm_catalog_new_full(). The columns are read and written with the
+ * #NcmCatalog functions.
  *
  * Returns: (transfer full): a new #NcGalaxyWLObs object.
  */
 NcGalaxyWLObs *
-nc_galaxy_wl_obs_new (NcGalaxyWLObsEllipConv ellip_conv, NcWLEllipticityFrame coord, guint nrows, GStrv col_names)
+nc_galaxy_wl_obs_new (NcGalaxyWLObsEllipConv ellip_conv, NcWLEllipticityFrame coord, guint nrows, GStrv col_names,
+                      const NcmCatalogColType *col_types, guint n_types)
 {
-  return g_object_new (NC_TYPE_GALAXY_WL_OBS,
-                       "ellip-conv", ellip_conv,
-                       "columns", col_names,
-                       "coord", coord,
-                       "len", nrows,
-                       NULL);
+  GArray *types = g_array_sized_new (FALSE, TRUE, sizeof (guint32), n_types);
+  NcGalaxyWLObs *obs;
+  GVariant *var;
+  guint i;
+
+  for (i = 0; i < n_types; i++)
+  {
+    const guint32 t = col_types[i];
+
+    g_array_append_val (types, t);
+  }
+
+  var = ncm_cfg_array_to_variant (types, G_VARIANT_TYPE ("u"));
+  obs = g_object_new (NC_TYPE_GALAXY_WL_OBS,
+                      "ellip-conv", ellip_conv,
+                      "columns", col_names,
+                      "col-types", var,
+                      "coord", coord,
+                      "len", nrows,
+                      NULL);
+
+  g_variant_unref (var);
+  g_array_unref (types);
+
+  return obs;
 }
 
 /* Filenames of the curated Subaru HSC-SSP PDR1 catalogs in the NumCosmo
@@ -515,39 +656,6 @@ nc_galaxy_wl_obs_clear (NcGalaxyWLObs **obs)
 }
 
 /**
- * nc_galaxy_wl_obs_get_index:
- * @obs: a #NcGalaxyWLObs object
- * @col: column name
- * @i: a pointer to store the column index
- *
- * Gets the column index from the column name.
- *
- * Returns: %TRUE if the column was found, %FALSE otherwise.
- */
-gboolean
-nc_galaxy_wl_obs_get_index (NcGalaxyWLObs *obs, const gchar *col, guint *i)
-{
-  return ncm_catalog_get_index (NCM_CATALOG (obs), col, i);
-}
-
-/**
- * nc_galaxy_wl_obs_set:
- * @obs: a #NcGalaxyWLObs object
- * @col: column name
- * @i: row index
- * @val: value to be set
- * @error: a #GError for error reporting
- *
- * Sets a value in the observation data.
- *
- */
-void
-nc_galaxy_wl_obs_set (NcGalaxyWLObs *obs, const gchar *col, const guint i, gdouble val, GError **error)
-{
-  ncm_catalog_set (NCM_CATALOG (obs), col, i, val, error);
-}
-
-/**
  * nc_galaxy_wl_obs_set_pz:
  * @obs: a #NcGalaxyWLObs object.
  * @i: row index.
@@ -563,37 +671,52 @@ nc_galaxy_wl_obs_set_pz (NcGalaxyWLObs *obs, const guint i, NcGalaxyPz *pz)
   NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
 
   ncm_obj_dict_int_add (self->pz, i, G_OBJECT (pz));
+  nc_galaxy_wl_obs_cheb_grid_clear (&self->cheb_grid);
 }
 
 /**
- * nc_galaxy_wl_obs_get:
- * @obs: a #NcGalaxyWLObs object.
- * @col: column name.
- * @i: row index.
- * @error: a #GError for error reporting
+ * nc_galaxy_wl_obs_set_cheb_grid:
+ * @obs: a #NcGalaxyWLObs object
+ * @grid: (nullable): a #NcGalaxyWLObsChebGrid of the current rows
  *
- * Gets a value from the observation data.
- *
- * Returns: the requested value.
+ * Sets the CHEB_WEIGHTS redshift grid of the galaxies (#NcGalaxyWLObs:cheb-grid), or
+ * removes it when @grid is %NULL. A grid of another number of galaxies or of rows of
+ * another data hash aborts.
  */
-gdouble
-nc_galaxy_wl_obs_get (NcGalaxyWLObs *obs, const gchar *col, const guint i, GError **error)
+void
+nc_galaxy_wl_obs_set_cheb_grid (NcGalaxyWLObs *obs, NcGalaxyWLObsChebGrid *grid)
 {
-  return ncm_catalog_get (NCM_CATALOG (obs), col, i, error);
+  NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
+
+  nc_galaxy_wl_obs_cheb_grid_clear (&self->cheb_grid);
+  self->cheb_grid_key = NCM_CATALOG_KEY_PENDING;
+
+  if (grid == NULL)
+    return;
+
+  if (nc_galaxy_wl_obs_cheb_grid_len (grid) != ncm_catalog_len (NCM_CATALOG (obs)))
+    g_error ("nc_galaxy_wl_obs_set_cheb_grid: the grid has %u galaxies, the catalog %u.",
+             nc_galaxy_wl_obs_cheb_grid_len (grid), ncm_catalog_len (NCM_CATALOG (obs)));
+
+  self->cheb_grid = nc_galaxy_wl_obs_cheb_grid_ref (grid);
+  _nc_galaxy_wl_obs_cheb_grid_current (obs);
 }
 
 /**
- * nc_galaxy_wl_obs_peek_data:
- * @obs: a #NcGalaxyWLObs object.
+ * nc_galaxy_wl_obs_peek_cheb_grid:
+ * @obs: a #NcGalaxyWLObs object
  *
- * Gets the observation data matrix.
+ * Gets the CHEB_WEIGHTS redshift grid of the galaxies; %NULL when there is none, after
+ * the values of the rows changed or after a p(z) was set.
  *
- * Returns: (transfer none): the observation data matrix.
+ * Returns: (transfer none) (nullable): the #NcGalaxyWLObsChebGrid.
  */
-NcmMatrix *
-nc_galaxy_wl_obs_peek_data (NcGalaxyWLObs *obs)
+NcGalaxyWLObsChebGrid *
+nc_galaxy_wl_obs_peek_cheb_grid (NcGalaxyWLObs *obs)
 {
-  return ncm_catalog_peek_data (NCM_CATALOG (obs));
+  NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
+
+  return _nc_galaxy_wl_obs_cheb_grid_current (obs) ? self->cheb_grid : NULL;
 }
 
 /**
@@ -613,6 +736,39 @@ nc_galaxy_wl_obs_peek_pz (NcGalaxyWLObs *obs, const guint i)
   NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
 
   return (NcGalaxyPz *) ncm_obj_dict_int_peek (self->pz, i);
+}
+
+/**
+ * nc_galaxy_wl_obs_pz_cdf_array:
+ * @obs: a #NcGalaxyWLObs
+ * @z: the redshift
+ * @cdf: (out callee-allocates) (transfer full) (element-type gdouble): the cumulative distributions
+ *
+ * Computes, for each row, the cumulative distribution of its redshift density at @z
+ * (nc_galaxy_pz_cdf()), so $P(z' > z) = 1 - $ @cdf. A C caller may pass in @cdf an array to
+ * reuse, or a pointer to %NULL for a new one; it receives one value per row. A row without
+ * a redshift density aborts.
+ */
+void
+nc_galaxy_wl_obs_pz_cdf_array (NcGalaxyWLObs *obs, const gdouble z, GArray **cdf)
+{
+  const guint n = ncm_catalog_len (NCM_CATALOG (obs));
+  guint i;
+
+  if (*cdf == NULL)
+    *cdf = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  g_array_set_size (*cdf, n);
+
+  for (i = 0; i < n; i++)
+  {
+    NcGalaxyPz *gpz = nc_galaxy_wl_obs_peek_pz (obs, i);
+
+    if (gpz == NULL)
+      g_error ("nc_galaxy_wl_obs_pz_cdf_array: row %u has no redshift density.", i);
+
+    g_array_index (*cdf, gdouble, i) = nc_galaxy_pz_cdf (gpz, z);
+  }
 }
 
 /* The interpolants of obs, created empty in memory when there are none */
@@ -716,20 +872,6 @@ nc_galaxy_wl_obs_peek_shape_interp_source (NcGalaxyWLObs *obs)
 }
 
 /**
- * nc_galaxy_wl_obs_peek_columns:
- * @obs: a #NcGalaxyWLObs object.
- *
- * Gets the data columns names.
- *
- * Returns: (transfer none): the data columns names.
- */
-GStrv
-nc_galaxy_wl_obs_peek_columns (NcGalaxyWLObs *obs)
-{
-  return ncm_catalog_peek_columns (NCM_CATALOG (obs));
-}
-
-/**
  * nc_galaxy_wl_obs_set_coord:
  * @obs: a #NcGalaxyWLObs object.
  * @coord: the ellipticity handedness frame #NcWLEllipticityFrame.
@@ -787,18 +929,5 @@ nc_galaxy_wl_obs_get_coord (NcGalaxyWLObs *obs)
   NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
 
   return self->coord;
-}
-
-/**
- * nc_galaxy_wl_obs_len:
- * @obs: a #NcGalaxyWLObs object.
- *
- * Gets the number of rows of the observation data.
- *
- */
-guint
-nc_galaxy_wl_obs_len (NcGalaxyWLObs *obs)
-{
-  return ncm_catalog_len (NCM_CATALOG (obs));
 }
 

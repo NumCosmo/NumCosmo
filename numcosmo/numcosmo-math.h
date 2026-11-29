@@ -131,6 +131,7 @@
 #include <numcosmo/ncm/model/ncm_reparam_linear.h>
 #include <numcosmo/ncm/data/ncm_data.h>
 #include <numcosmo/ncm/data/ncm_data_dist1d.h>
+#include <numcosmo/ncm/data/ncm_data_dist2d.h>
 #include <numcosmo/ncm/data/ncm_data_gauss.h>
 #include <numcosmo/ncm/data/ncm_data_gauss_cov.h>
 #include <numcosmo/ncm/data/ncm_data_gauss_diag.h>
@@ -157,6 +158,7 @@
 
 /* Likelihood object */
 #include <numcosmo/ncm/fit/ncm_fit.h>
+#include <numcosmo/ncm/fit/ncm_fit_state.h>
 #include <numcosmo/ncm/fit/ncm_fit_nlopt.h>
 #include <numcosmo/ncm_fit_nlopt_enum.h>
 #include <numcosmo/ncm/fit/ncm_fit_levmar.h>

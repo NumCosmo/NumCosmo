@@ -26,6 +26,7 @@
 import dataclasses
 import math
 import shlex
+import sys
 from abc import ABC, abstractmethod
 from enum import StrEnum, auto
 from pathlib import Path
@@ -33,6 +34,7 @@ from typing import Annotated
 
 import numpy as np
 import typer
+import yaml
 
 from numcosmo_py import GLib, Nc, Ncm
 from numcosmo_py.datasets.dist_mu_obs import (
@@ -54,11 +56,8 @@ from numcosmo_py.experiments.cluster_richness_count import (
     load_cluster_richness_count,
 )
 from numcosmo_py.experiments.cluster_wl import (
-    DEFAULT_INTEG_AUTO_NODES,
-    DEFAULT_INTEG_MAX_TOTAL_NODES,
-    DEFAULT_INTEG_N_NODES,
-    DEFAULT_INTEG_NODE_RELTOL,
-    DEFAULT_INTEG_RULE_N,
+    DEFAULT_INTEG_CHEB_LEVEL_MIN,
+    DEFAULT_INTEG_CHEB_TOL,
     GalaxyPopGen,
     GalaxyZGen,
     HaloProfileType,
@@ -99,6 +98,7 @@ from numcosmo_py.experiments.planck18 import (
     generate_planck18_ttteee,
     mset_set_parameters,
 )
+from numcosmo_py.experiments.wl_row_selection import RowSelector, load_row_selector
 
 
 class KnotPlacement(StrEnum):
@@ -715,57 +715,35 @@ class ClusterWL(ABC):
             show_default=True,
             rich_help_panel="Redshift integration method",
         ),
-    ] = IntegMethod.LNINT
+    ] = IntegMethod.CHEB_WEIGHTS
 
-    auto_nodes: Annotated[
-        bool,
-        typer.Option(
-            help=(
-                "Calibrate each galaxy's own fixed-node count/rule instead "
-                "of the global --n-nodes/--rule-n (integ-method=fixed_nodes only)."
-            ),
-            show_default=True,
-            rich_help_panel="Redshift integration method",
-        ),
-    ] = DEFAULT_INTEG_AUTO_NODES
-
-    n_nodes: Annotated[
-        int,
-        typer.Option(
-            help="Number of fixed-quadrature panels (integ-method=fixed_nodes only).",
-            show_default=True,
-            rich_help_panel="Redshift integration method",
-        ),
-    ] = DEFAULT_INTEG_N_NODES
-
-    rule_n: Annotated[
-        int,
-        typer.Option(
-            help=(
-                "Gauss-Legendre rule order per panel (integ-method=fixed_nodes only)."
-            ),
-            show_default=True,
-            rich_help_panel="Redshift integration method",
-        ),
-    ] = DEFAULT_INTEG_RULE_N
-
-    node_reltol: Annotated[
+    cheb_tol: Annotated[
         float,
         typer.Option(
-            help="Target relative tolerance for --auto-nodes selection.",
+            help=(
+                "Relative tolerance of the nested Chebyshev levels "
+                "(integ-method=cheb_weights only)."
+            ),
             show_default=True,
+            min=sys.float_info.epsilon,
+            max=1.0,
             rich_help_panel="Redshift integration method",
         ),
-    ] = DEFAULT_INTEG_NODE_RELTOL
+    ] = DEFAULT_INTEG_CHEB_TOL
 
-    max_total_nodes: Annotated[
+    cheb_level_min: Annotated[
         int,
         typer.Option(
-            help="Safety ceiling on the total node count for --auto-nodes.",
+            help=(
+                "First level of the nested Chebyshev levels, 2 to 7 "
+                "(integ-method=cheb_weights only)."
+            ),
             show_default=True,
+            min=2,
+            max=7,
             rich_help_panel="Redshift integration method",
         ),
-    ] = DEFAULT_INTEG_MAX_TOTAL_NODES
+    ] = DEFAULT_INTEG_CHEB_LEVEL_MIN
 
     summary: Annotated[
         bool, typer.Option(help="Print experiment summary.", show_default=True)
@@ -776,11 +754,8 @@ class ClusterWL(ABC):
         """Return the redshift-integral method options bundle."""
         return IntegMethodOptions(
             integ_method=self.integ_method,
-            auto_nodes=self.auto_nodes,
-            n_nodes=self.n_nodes,
-            rule_n=self.rule_n,
-            node_reltol=self.node_reltol,
-            max_total_nodes=self.max_total_nodes,
+            cheb_tol=self.cheb_tol,
+            cheb_level_min=self.cheb_level_min,
         )
 
     def __post_init__(self):
@@ -812,9 +787,18 @@ class ClusterWL(ABC):
         ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
 
         for param in self.parameter_list:
-            pindex = mset.param_get_by_full_name(param)
+            try:
+                pindex = mset.param_get_by_full_name(param)
+            except GLib.Error as e:
+                raise typer.BadParameter(
+                    f"{e.message.rstrip('.')}; give the full name, as "
+                    f"NcHaloMassSummary:log10MDelta.",
+                    param_hint="--parameter-list",
+                ) from e
             if pindex is None:
-                raise ValueError(f"Invalid parameter: {param}")
+                raise typer.BadParameter(
+                    f"Invalid parameter: {param}", param_hint="--parameter-list"
+                )
             mset.param_set_ftype(pindex.mid, pindex.pid, Ncm.ParamType.FREE)
 
         mset.prepare_fparam_map()
@@ -1054,7 +1038,7 @@ class LoadClusterWL(ClusterWL):
     footprint is the bounding box of the catalog's RA/Dec. --shape-dist's
     ellip_conv/ellip_coord must match the catalog's own convention.
 
-    A catalog prepared by ``numcosmo wl-catalog shape-interp`` carries the
+    A catalog prepared by ``numcosmo wl-catalog tables --shape-interp`` carries the
     interpolants of its galaxies and the shape factor and population that
     built them; the experiment takes both from the catalog, and giving
     --shape-factor, --pop-dist or a population parameter in --parameter-list
@@ -1067,7 +1051,7 @@ class LoadClusterWL(ClusterWL):
             help=(
                 ShapeFactorGen.get_help_text()
                 + f" Default: {DEFAULT_CLUSTER_WL_SHAPE_FACTOR}; taken from a "
-                "catalog prepared by wl-catalog shape-interp."
+                "catalog prepared by wl-catalog tables --shape-interp."
             ),
             metavar=ShapeFactorGen.get_help_metavar(),
             rich_help_panel="Galaxy shape-marginalization factor",
@@ -1080,7 +1064,7 @@ class LoadClusterWL(ClusterWL):
             help=(
                 GalaxyPopGen.get_help_text()
                 + f" Default: {DEFAULT_CLUSTER_WL_POP_DIST}; taken from a "
-                "catalog prepared by wl-catalog shape-interp."
+                "catalog prepared by wl-catalog tables --shape-interp."
             ),
             metavar=GalaxyPopGen.get_help_metavar(),
             rich_help_panel="Galaxy intrinsic-ellipticity population distribution",
@@ -1107,7 +1091,7 @@ class LoadClusterWL(ClusterWL):
                 "Path to a local NcGalaxyWLObs (.gvar) file with real galaxy "
                 "shape/position/redshift data. Mutually exclusive with "
                 "--catalog; exactly one of the two is required. A catalog "
-                "prepared by numcosmo wl-catalog shape-interp refers to its "
+                "prepared by numcosmo wl-catalog tables --shape-interp refers to its "
                 "interpolants file; the experiment stores the bare name of that "
                 "file and must be written in its directory."
             ),
@@ -1170,6 +1154,19 @@ class LoadClusterWL(ClusterWL):
         ),
     ]
 
+    mask: Annotated[
+        str | None,
+        typer.Option(
+            help=(
+                "Row selection of the catalog, a YAML file or inline YAML such as "
+                "'{kind: radius, r_max: 4.46}': the likelihood uses only the rows it "
+                "keeps (radius, column, z-support and object-id selectors, combined "
+                "with and, or and not; see numcosmo_py.experiments.wl_row_selection). "
+                "It is evaluated at the cluster and cosmology of the experiment."
+            ),
+        ),
+    ] = None
+
     def _resolve_gens(self):
         """Return the generators of the catalog's record, or of the options.
 
@@ -1210,7 +1207,7 @@ class LoadClusterWL(ClusterWL):
             raise typer.BadParameter(
                 "the catalog carries interpolants built for fixed values of these "
                 f"population parameters; they cannot be fitted: {', '.join(fixed)}. "
-                "Prepare the catalog with numcosmo wl-catalog shape-interp "
+                "Prepare the catalog with numcosmo wl-catalog tables --shape-interp "
                 "--free-pop to fit them."
             )
 
@@ -1219,6 +1216,19 @@ class LoadClusterWL(ClusterWL):
     def _load_obs(self) -> Nc.GalaxyWLObs:
         """Load the real NcGalaxyWLObs catalog from --catalog or --data-file."""
         return load_wl_obs(self.catalog, self.data_file)
+
+    def _load_row_selector(self) -> RowSelector | None:
+        """Read the row selection of --mask.
+
+        Raises:
+            typer.BadParameter: The value is not a valid row selection.
+        """
+        if self.mask is None:
+            return None
+        try:
+            return load_row_selector(self.mask)
+        except (ValueError, yaml.YAMLError) as e:
+            raise typer.BadParameter(f"--mask {self.mask}: {e}") from e
 
     def _build_experiment(self, shape_gen, pop_gen) -> Ncm.ObjDictStr:
         """Load the real-data cluster weak lensing experiment."""
@@ -1239,6 +1249,7 @@ class LoadClusterWL(ClusterWL):
             integ_options=self.integ_options,
             summary=self.summary,
             resample_flag=resolve_resample_flag(self.resample_flag),
+            row_selector=self._load_row_selector(),
         )
         mset = exp.peek("model-set")
         assert isinstance(mset, Ncm.MSet)
@@ -1431,9 +1442,18 @@ class GenerateClusterRichnessCount:
         assert isinstance(mset, Ncm.MSet)
 
         for param in self.parameter_list:
-            pindex = mset.param_get_by_full_name(param)
+            try:
+                pindex = mset.param_get_by_full_name(param)
+            except GLib.Error as e:
+                raise typer.BadParameter(
+                    f"{e.message.rstrip('.')}; give the full name, as "
+                    f"NcHaloMassSummary:log10MDelta.",
+                    param_hint="--parameter-list",
+                ) from e
             if pindex is None:
-                raise ValueError(f"Invalid parameter: {param}")
+                raise typer.BadParameter(
+                    f"Invalid parameter: {param}", param_hint="--parameter-list"
+                )
             mset.param_set_ftype(pindex.mid, pindex.pid, Ncm.ParamType.FREE)
 
         mset.prepare_fparam_map()

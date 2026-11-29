@@ -457,7 +457,7 @@ class MockGenerator:
         x3 = detected["x3"] + np.random.uniform(-D_DIM, D_DIM, n)
 
         ra = np.degrees(np.arctan2(x2, x1))
-        dec = np.degrees(np.arcsin(x3 / detected["halo_r"]))
+        dec = np.degrees(np.arctan2(x3, np.hypot(x1, x2)))
         r = np.sqrt(x1**2 + x2**2 + x3**2)
         z = np.array(
             [self.dist().inv_comoving(self.cosmo, ri / self.cosmo.RH_Mpc()) for ri in r]
@@ -703,7 +703,6 @@ class MockGenerator:
         cluster_x1 = clusters["x1"]
         cluster_x2 = clusters["x2"]
         cluster_x3 = clusters["x3"]
-        cluster_r = clusters["cluster_r"]
         cluster_logm = clusters["Mass"]
 
         # Generate halo positions, redshifts, and masses around the clusters
@@ -711,7 +710,7 @@ class MockGenerator:
         halo_x2 = cluster_x2 + np.random.uniform(-D_DIM, D_DIM, self.cluster_set_size)
         halo_x3 = cluster_x3 + np.random.uniform(-D_DIM, D_DIM, self.cluster_set_size)
         halo_ra = np.degrees(np.arctan2(halo_x2, halo_x1))
-        halo_dec = np.degrees(np.arcsin(halo_x3 / cluster_r))
+        halo_dec = np.degrees(np.arctan2(halo_x3, np.hypot(halo_x1, halo_x2)))
         halo_r = np.sqrt(halo_x1**2 + halo_x2**2 + halo_x3**2)
         halo_z = np.array(
             [dist.inv_comoving(self.cosmo, r / self.cosmo.RH_Mpc()) for r in halo_r]
