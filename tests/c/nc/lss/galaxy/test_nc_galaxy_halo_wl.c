@@ -352,10 +352,10 @@ test_nc_galaxy_halo_wl_shear_rotation (TestNcGalaxyHaloWL *test, gconstpointer p
       {
         const gdouble phi_q = nc_wl_ellipticity_celestial_to_frame_angle (frames[q], phi);
 
-        ln_p[q] = nc_galaxy_shape_factor_eval_ln_marginal (test->gsf, pop, s_data, gt * cos (2.0 * phi_q), gt * sin (2.0 * phi_q), e_1, e_2);
+        ln_p[q] = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (test->gsf), pop, s_data, gt * cos (2.0 * phi_q), gt * sin (2.0 * phi_q), e_1, e_2);
       }
 
-      ncm_assert_cmpdouble_e (nc_galaxy_shape_factor_eval_shear (test->gsf, pop, s_data, gt_lens * rot_re, gt_lens * rot_im, TRUE), ==, ln_p[f], 1.0e-9, 0.0);
+      ncm_assert_cmpdouble_e (nc_galaxy_shape_factor_intrinsic_eval_shear (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (test->gsf), pop, s_data, gt_lens * rot_re, gt_lens * rot_im, TRUE), ==, ln_p[f], 1.0e-9, 0.0);
       g_assert_cmpfloat (fabs (ln_p[1 - f] - ln_p[f]), >, 1.0e-3);
     }
   }

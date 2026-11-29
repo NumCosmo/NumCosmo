@@ -157,7 +157,8 @@ def _galaxy_shear(gsf, mset, pos_data, data):
     as a function of its source redshift,
     in the frame of data, as NcDataClusterWLFactor builds it from NcGalaxyHaloWL and
     NcWLClusterLens: g = (1 + m) g_t(z) exp(2 i phi) + c. In front of the lens g_t is
-    that just behind it times exp((z - z_cl) / 0.001). Also prepares gsf."""
+    that just behind it times exp((z - z_cl) / 0.001). Returns the function, z_cl
+    and the rotation exp(2 i phi) as (real, imaginary). Also prepares gsf."""
     smd = mset.peek(Nc.WLSurfaceMassDensity.id())
     cosmo = mset.peek(Nc.HICosmo.id())
     hwl = Nc.GalaxyHaloWL.new(Nc.WLClusterLens.new(smd.props.distance))
@@ -185,13 +186,13 @@ def _galaxy_shear(gsf, mset, pos_data, data):
             gt = math.exp((z - z_cl) / 0.001) * gt0
         return (1.0 + m) * gt * rot_re + c1, (1.0 + m) * gt * rot_im + c2
 
-    return shear, z_cl
+    return shear, z_cl, (rot_re, rot_im)
 
 
 def _shape_at_z(gsf, mset, pos_data, data, use_lnp):
     """The shape factor of the galaxy of data as a function of the source redshift:
     eval_shear at the shear of _galaxy_shear."""
-    shear, _ = _galaxy_shear(gsf, mset, pos_data, data)
+    shear, _, _ = _galaxy_shear(gsf, mset, pos_data, data)
     pop = mset.peek(Nc.GalaxyShapePop.id())
 
     def f(z):
@@ -203,14 +204,14 @@ def _shape_at_z(gsf, mset, pos_data, data, use_lnp):
 
 def _gen(gsf, mset, pos_data, z_data, data, rng):
     """Draws the observed ellipticity of the galaxy at pos_data and z_data."""
-    shear, z_cl = _galaxy_shear(gsf, mset, pos_data, data)
+    shear, z_cl, (u_1, u_2) = _galaxy_shear(gsf, mset, pos_data, data)
     z = z_data.z
     lensed = z > z_cl
     if lensed:
         g_1, g_2 = shear(z)
     else:
         _, _, _, g_1, g_2, _ = gsf.data_get(data)
-    gsf.gen_shear(mset.peek(Nc.GalaxyShapePop.id()), data, lensed, g_1, g_2, rng)
+    gsf.gen_shear(mset, data, lensed, g_1, g_2, u_1, u_2, rng)
 
 
 def _set_galaxy(new, galaxy):

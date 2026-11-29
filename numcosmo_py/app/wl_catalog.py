@@ -31,20 +31,20 @@ from rich.console import Console
 
 from numcosmo_py import Nc, Ncm
 from numcosmo_py.experiments.cluster_wl import (
-    GalaxyPopGen,
+    GalaxyShapeDistGen,
     GalaxyShapeFactorGenSpectral,
     IntegMethod,
     IntegMethodOptions,
     ShapeFactorGen,
     WLCatalogID,
-    check_shape_pop_compat,
+    check_shape_dist_compat,
     load_cluster_wl,
 )
 
 from .generate import (
     ClusterWL,
     load_wl_obs,
-    parse_pop_dist,
+    parse_shape_dist,
     parse_shape_factor,
 )
 
@@ -72,7 +72,7 @@ class TablesWLCatalog:
     it; a dataset with another cluster redshift aborts.
 
     --shape-interp builds the interpolant of ln P(eps_obs | g) of every galaxy for the
-    population --pop-dist with the NcGalaxyShapeFactorSpectral of --shape-factor,
+    population --shape-dist with the NcGalaxyShapeFactorSpectral of --shape-factor,
     writes the interpolants to the file OUTPUT with the suffix ``.shape_interp.gvar``
     in place of ``.gvar``, and stores in OUTPUT the record of what built them and the
     name of that file. ``numcosmo generate cluster-wl-load --data-file OUTPUT`` builds
@@ -106,17 +106,17 @@ class TablesWLCatalog:
         bool,
         typer.Option(
             "--shape-interp",
-            help=("Build the shape interpolants of the galaxies; needs --pop-dist."),
+            help=("Build the shape interpolants of the galaxies; needs --shape-dist."),
             rich_help_panel="Tables",
         ),
     ] = False
 
-    pop_dist: Annotated[
+    shape_dist: Annotated[
         str | None,
         typer.Option(
-            help=GalaxyPopGen.get_help_text() + " Only with --shape-interp.",
-            metavar=GalaxyPopGen.get_help_metavar(),
-            rich_help_panel="Galaxy intrinsic-ellipticity population distribution",
+            help=GalaxyShapeDistGen.get_help_text() + " Only with --shape-interp.",
+            metavar=GalaxyShapeDistGen.get_help_metavar(),
+            rich_help_panel="Galaxy shape distribution",
         ),
     ] = None
 
@@ -194,13 +194,15 @@ class TablesWLCatalog:
             raise typer.BadParameter(
                 "choose at least one table: --cheb-grid, --shape-interp"
             )
-        if self.shape_interp and self.pop_dist is None:
-            raise typer.BadParameter("--shape-interp needs --pop-dist")
+        if self.shape_interp and self.shape_dist is None:
+            raise typer.BadParameter("--shape-interp needs --shape-dist")
         if not self.shape_interp and (
-            self.pop_dist is not None or self.shape_factor is not None or self.free_pop
+            self.shape_dist is not None
+            or self.shape_factor is not None
+            or self.free_pop
         ):
             raise typer.BadParameter(
-                "--pop-dist, --shape-factor and --free-pop apply only to --shape-interp"
+                "--shape-dist, --shape-factor and --free-pop apply only to --shape-interp"
             )
 
     def _generators(self, obs: Nc.GalaxyWLObs):
@@ -213,8 +215,8 @@ class TablesWLCatalog:
                 f"ellip_conv={obs.get_ellip_conv().value_nick} "
                 f"ellip_coord={obs.get_coord().value_nick}"
             )
-            _pop_dist, pop_gen = parse_pop_dist("gauss")
-            return shape_gen, pop_gen
+            _shape_dist, shape_dist_gen = parse_shape_dist("gauss")
+            return shape_gen, shape_dist_gen
 
         shape_factor = self.shape_factor
         if shape_factor is None:
@@ -224,8 +226,8 @@ class TablesWLCatalog:
                 f"ellip_coord={obs.get_coord().value_nick}"
             )
         _shape_factor, shape_gen = parse_shape_factor(shape_factor)
-        assert self.pop_dist is not None
-        _pop_dist, pop_gen = parse_pop_dist(self.pop_dist)
+        assert self.shape_dist is not None
+        _shape_dist, shape_dist_gen = parse_shape_dist(self.shape_dist)
 
         if not isinstance(shape_gen, GalaxyShapeFactorGenSpectral):
             raise typer.BadParameter("the shape factor must be spectral")
@@ -238,8 +240,8 @@ class TablesWLCatalog:
             _shape_factor, shape_gen = parse_shape_factor(
                 f"{shape_factor} restrict_range=false"
             )
-        check_shape_pop_compat(shape_gen, pop_gen)
-        return shape_gen, pop_gen
+        check_shape_dist_compat(shape_gen, shape_dist_gen)
+        return shape_gen, shape_dist_gen
 
     def __post_init__(self) -> None:
         """Build the tables chosen and write the catalog.
@@ -267,7 +269,7 @@ class TablesWLCatalog:
                         f"write the output in {tables.parent}"
                     )
 
-        shape_gen, pop_gen = self._generators(obs)
+        shape_gen, shape_dist_gen = self._generators(obs)
         exp = load_cluster_wl(
             obs=obs,
             cluster_ra=self.cluster_ra,
@@ -280,7 +282,7 @@ class TablesWLCatalog:
             r_min=ClusterWL.r_min,
             r_max=ClusterWL.r_max,
             shape_gen=shape_gen,
-            pop_gen=pop_gen,
+            shape_dist_gen=shape_dist_gen,
             integ_options=IntegMethodOptions(integ_method=IntegMethod.CHEB_WEIGHTS),
             summary=False,
         )
@@ -293,7 +295,7 @@ class TablesWLCatalog:
 
         built: list[str] = []
         if self.shape_interp:
-            built.append(self._write_shape_interp(mset, data, obs, pop_gen))
+            built.append(self._write_shape_interp(mset, data, obs, shape_dist_gen))
         if self.cheb_grid:
             t_start = time.perf_counter()
             data.write_cheb_grid(mset, obs)
@@ -314,7 +316,7 @@ class TablesWLCatalog:
         mset: Ncm.MSet,
         data: Nc.DataClusterWLFactor,
         obs: Nc.GalaxyWLObs,
-        pop_gen,
+        shape_dist_gen,
     ) -> str:
         """Build the interpolants into their file; return the summary of the build."""
         pop = mset.peek(Nc.GalaxyShapePop.id())
@@ -338,6 +340,6 @@ class TablesWLCatalog:
         t_build = time.perf_counter() - t_start
 
         return (
-            f"{tables}, interpolants of {obs.len()} galaxies for {pop_gen!r}{free}, "
+            f"{tables}, interpolants of {obs.len()} galaxies for {shape_dist_gen!r}{free}, "
             f"built in {t_build:.1f} s"
         )

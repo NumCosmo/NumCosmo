@@ -249,8 +249,8 @@ test_nc_galaxy_shape_factor_moments_tilt_newton_maxit_cap (TestNcGalaxyShapeFact
   {
     for (j = 0; j < G_N_ELEMENTS (e_obs); j += 2)
     {
-      const gdouble ln_ref = nc_galaxy_shape_factor_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR (gsf_ref), test->pop, data_ref, ghat[i], 0.0, e_obs[j], e_obs[j + 1]);
-      const gdouble ln_cap = nc_galaxy_shape_factor_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR (gsf_cap), test->pop, data_cap, ghat[i], 0.0, e_obs[j], e_obs[j + 1]);
+      const gdouble ln_ref = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsf_ref)), test->pop, data_ref, ghat[i], 0.0, e_obs[j], e_obs[j + 1]);
+      const gdouble ln_cap = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsf_cap)), test->pop, data_cap, ghat[i], 0.0, e_obs[j], e_obs[j + 1]);
 
       g_assert_true (gsl_finite (ln_cap));
       max_diff = MAX (max_diff, fabs (ln_cap - ln_ref));
@@ -334,7 +334,7 @@ test_nc_galaxy_shape_factor_moments_tilt_tables_short_vector (TestNcGalaxyShapeF
   gchar *stamp = NULL;
   gdouble ln_ref, ln_val;
 
-  ln_ref = nc_galaxy_shape_factor_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR (gsf_ref), test->pop, data_ref, 0.4, 0.0, 0.3, -0.2);
+  ln_ref = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsf_ref)), test->pop, data_ref, 0.4, 0.0, 0.3, -0.2);
   g_object_get (gsf_ref, "tables-stamp", &stamp, NULL);
   g_assert_nonnull (stamp);
 
@@ -358,7 +358,7 @@ test_nc_galaxy_shape_factor_moments_tilt_tables_short_vector (TestNcGalaxyShapeF
     g_assert_true (nc_galaxy_shape_factor_prepare_data_array (NC_GALAXY_SHAPE_FACTOR (gsfmt), test->mset, data_array));
   }
 
-  ln_val = nc_galaxy_shape_factor_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR (gsfmt), test->pop, data, 0.4, 0.0, 0.3, -0.2);
+  ln_val = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfmt)), test->pop, data, 0.4, 0.0, 0.3, -0.2);
 
   g_assert_cmpuint (nc_galaxy_shape_factor_moments_tilt_get_table_build_count (gsfmt), ==, 1);
   g_assert_cmpfloat (ln_val, ==, ln_ref);

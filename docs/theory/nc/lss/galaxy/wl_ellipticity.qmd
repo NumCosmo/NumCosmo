@@ -268,12 +268,86 @@ reduced shear real ($g \to g_t$) and the calibration bias is pre-rotated
 consistently. The full observed likelihood marginalizes this expression over the
 source redshift distribution, handled by [[numcosmo|NcDataClusterWLFactor]].
 
+### The Shear-Estimator Likelihood (Weighing the Giants)
+
+The likelihoods above model the intrinsic ellipticity of each galaxy and marginalize over
+it. The "P(z) method" of Weighing the Giants III [@Applegate2014] models instead the
+scatter of a linear estimate of the tangential reduced shear. The estimate of a galaxy is
+$$
+\hat g_t \equiv \frac{\mathrm{Re}\left(\epsilon^{(o)} e^{-2i\phi}\right)}{s\,\mathcal{R}},
+$$
+where $\epsilon^{(o)}$ is the observed ellipticity in either convention, $\phi$ is the
+position angle of the galaxy about the halo center, $s = 2$ for the $\chi$ convention and
+$s = 1$ for the $\epsilon$ convention, and $\mathcal{R}$ is the shear responsivity of the
+shape estimator. The likelihood of the estimate is a one-dimensional density $K$ about the
+tangential component of the calibrated model shear,
+$$
+P(\hat g_t \mid z) = K\left(\hat g_t - \mu_t(z)\right),
+\qquad
+\mu_t \equiv \mathrm{Re}\left\{\left[(1+m)\,g(z) + c\right] e^{-2i\phi}\right\},
+$$
+where $g(z) = g_t(z)\, e^{2i\phi}$ is the reduced shear of
+[The Reduced Shear](#the-reduced-shear). The calibration is applied to the model, as in
+Eq. (10) of @Applegate2014. The cross component of the estimate is not used, and the
+redshift marginalization is the one of the other likelihoods. The defining approximation
+is the linear response
+$\langle \mathrm{Re}\left(\epsilon^{(o)} e^{-2i\phi}\right) \rangle = s\,\mathcal{R}\, g_t$:
+the intrinsic shape enters only through the width of $K$. The class
+[[numcosmo|NcGalaxyShapeFactorWtG]] implements this likelihood.
+
+The density $K$ is the Voigt profile
+$$
+K(\delta) = \frac{\mathrm{Re}\, w(\zeta)}{\sigma_t\sqrt{2\pi}},
+\qquad
+\zeta \equiv \frac{\delta + i\Gamma}{\sigma_t\sqrt{2}},
+$$
+where $w$ is the Faddeeva function, $\sigma_t$ is the standard deviation of the Gaussian
+core, and $\Gamma \ge 0$ is the half width of the Lorentzian wings that @Applegate2014
+adopt for the tails of the distribution. At $\Gamma = 0$ the profile is the Gaussian of
+standard deviation $\sigma_t$. The model [[numcosmo|NcGalaxyShearScatter]] implements
+$K$; its parameters `sigma` ($\sigma_g$) and `gamma` ($\Gamma$) are in reduced-shear
+units. The variance of the core is
+$$
+\sigma_t^2 = \sigma_g^2 + \frac{\sigma_{\rm noise}^2}{(s\,\mathcal{R})^2},
+$$
+where $\sigma_{\rm noise}$ is the measurement noise of the galaxy. The noise term is
+present only when [[numcosmo|NcGalaxyShearScatter:include-noise]] is true; it is turned
+off when $\sigma_g$ and $\Gamma$ describe the whole scatter of the estimates, as in
+@Applegate2014.
+
+With [[numcosmo|NcGalaxyShapeFactorWtG:sigma-from-catalog]] the width is read per galaxy
+from the catalog column `e_rms`, the per-component dispersion of the intrinsic
+ellipticity, as $\sigma_g = e_{\rm rms}/(s\,\mathcal{R})$. At $\Gamma = 0$ the likelihood
+is then the per-galaxy Gaussian of variance
+$(e_{\rm rms}^2 + \sigma_{\rm noise}^2)/(s\,\mathcal{R})^2$, whose inverse is the weight
+of the HSC shape catalog [@Mandelbaum2018].
+
+The estimate depends on the halo center through $\phi$, so it is data only for a fixed
+center. The likelihood therefore requires a fixed right ascension and declination of
+[[numcosmo|NcHaloPosition]]. The function [[numcosmo|nc_galaxy_shape_factor_prepare]]
+aborts when either is free, and when `sigma` is free with sigma-from-catalog, where
+$\sigma_g$ is read from the catalog.
+
+The responsivity $\mathcal{R}$ is read from the catalog column `responsivity`. It
+calibrates the shape estimator and the selected sample; it is not a model quantity and is
+not fitted:
+
+- for re-Gaussianization shapes (HSC), $\mathcal{R} = 1 - \langle e_{\rm rms}^2\rangle$,
+  a weighted mean over the analyzed sample [@Mandelbaum2018];
+- for metacalibration, the mean response of the ensemble, including the selection
+  response [@Huff2017; @Sheldon2017; @Gatti2021];
+- for the analytic responses of AnaCal, the mean response of the ensemble [@Li2023].
+
+A per-galaxy column lets subsamples carry their own ensemble value. A different source
+selection (radial cut or mask) generally changes the value.
+
 ## API Reference
 
 The forward model and the frame machinery are spread over a few classes:
 
 - shape factor calculator: [[numcosmo|NcGalaxyShapeFactor]],
-  [[numcosmo|NcGalaxyShapeFactorVarAdd]]
+  [[numcosmo|NcGalaxyShapeFactorVarAdd]], [[numcosmo|NcGalaxyShapeFactorWtG]]
+- scatter of the shear estimate: [[numcosmo|NcGalaxyShearScatter]]
 - ellipticity convention and storage frame:
   [[numcosmo|NcGalaxyWLObsEllipConv]], [[numcosmo|NcWLEllipticityFrame]],
   [[numcosmo|NcGalaxyWLObs]]

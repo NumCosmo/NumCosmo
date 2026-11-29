@@ -200,6 +200,9 @@
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_position_factor.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_position_factor_flat.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_intrinsic.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shear_scatter.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_wtg.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_spectral.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_var_add.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_moments_tilt.h>

@@ -184,7 +184,9 @@ def test_local_matches_global_at_equal_e_rms(ellip_conv):
         )
 
     pop_local = mset_local.peek(Nc.GalaxyShapePop.id())
-    Nc.GalaxyShapePopGaussLocal.data_set(pop_local, data_l.pop_data, target_e_rms)
+    Nc.GalaxyShapePopGaussLocal.data_set(
+        pop_local, gsf_l.data_peek_pop_data(data_l), target_e_rms
+    )
     gsf_g.prepare_data_array(mset_global, [data_g])
     gsf_l.prepare_data_array(mset_local, [data_l])
     pop_global_m = mset_global.peek(Nc.GalaxyShapePop.id())
@@ -235,7 +237,7 @@ def test_integ_parity_legacy_per_galaxy(ellip_conv, galaxy, use_lnp):
     gsf.data_set(data, e1, e2, std_noise, c1, c2, m, Nc.WLEllipticityFrame.CELESTIAL)
 
     pop = mset.peek(Nc.GalaxyShapePop.id())
-    Nc.GalaxyShapePopGaussLocal.data_set(pop, data.pop_data, std_shape)
+    Nc.GalaxyShapePopGaussLocal.data_set(pop, gsf.data_peek_pop_data(data), std_shape)
 
     new_integ = _shape_at_z(gsf, mset, pos_data, data, use_lnp)
 
