@@ -1917,6 +1917,7 @@ _ncm_spectral_tensor_tucker_contract (const gdouble *core, const guint *r, const
  * panel takes them from the heap.
  */
 #define NCM_SPECTRAL_TENSOR_TUCKER_STACK (4096)
+#define NCM_SPECTRAL_TENSOR_TUCKER_ROWS (8)  /* measured: rank 8 and 16 gain, 2 and 4 lose */
 
 /*
  * The series of a TUCKER panel in its first nf variables at their Chebyshev variables s, from
@@ -1935,33 +1936,61 @@ _ncm_spectral_tensor_tucker_point (const gdouble *U, const guint *K, const guint
   gsize stride[NCM_SPECTRAL_TENSOR_MAX_VARS];
   gdouble *ubuf, *ui;
   gsize r_sum = 0;
+  gsize K_max = 0;
+  gdouble *T;
   gdouble val;
   guint i, a, k;
 
   for (i = 0; i < nf; i++)
+  {
     r_sum += r[i];
+    K_max  = MAX (K_max, K[i]);
+  }
 
-  ubuf = (r_sum <= NCM_SPECTRAL_TENSOR_TUCKER_STACK) ? ustack : g_new (gdouble, r_sum);
+  ubuf = (r_sum + K_max <= NCM_SPECTRAL_TENSOR_TUCKER_STACK) ? ustack : g_new (gdouble, r_sum + K_max);
   ui   = ubuf;
+  T    = ubuf + r_sum;
 
+  /* u_i = U_i^T T (s_i). From rank NCM_SPECTRAL_TENSOR_TUCKER_ROWS on: the values T_k (s_i)
+   * once, then one row of U_i per k, so that the multiply-adds run across the ranks; below it
+   * (rows too short to vectorize) one Clenshaw recurrence per rank, as master */
   for (i = 0; i < nf; i++)
   {
-    const gdouble s2 = 2.0 * s[i];
-
-    for (a = 0; a < r[i]; a++)
+    if (r[i] >= NCM_SPECTRAL_TENSOR_TUCKER_ROWS)
     {
-      gdouble b1 = 0.0;
-      gdouble b2 = 0.0;
+      _ncm_spectral_tensor_cheb_T (T, K[i], s[i]);
 
-      for (k = K[i] - 1; k > 0; k--)
+      for (a = 0; a < r[i]; a++)
+        ui[a] = U[a];
+
+      for (k = 1; k < K[i]; k++)
       {
-        const gdouble b0 = s2 * b1 - b2 + U[(gsize) k * r[i] + a];
+        const gdouble *Uk = U + (gsize) k * r[i];
+        const gdouble Tk  = T[k];
 
-        b2 = b1;
-        b1 = b0;
+        for (a = 0; a < r[i]; a++)
+          ui[a] += Uk[a] * Tk;
       }
+    }
+    else
+    {
+      const gdouble s2 = 2.0 * s[i];
 
-      ui[a] = s[i] * b1 - b2 + U[a];
+      for (a = 0; a < r[i]; a++)
+      {
+        gdouble b1 = 0.0;
+        gdouble b2 = 0.0;
+
+        for (k = K[i] - 1; k > 0; k--)
+        {
+          const gdouble b0 = s2 * b1 - b2 + U[(gsize) k * r[i] + a];
+
+          b2 = b1;
+          b1 = b0;
+        }
+
+        ui[a] = s[i] * b1 - b2 + U[a];
+      }
     }
 
     u[i] = ui;
