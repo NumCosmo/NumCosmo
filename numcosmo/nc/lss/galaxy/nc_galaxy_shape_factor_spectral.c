@@ -135,6 +135,8 @@
 
 #ifndef NUMCOSMO_GIR_SCAN
 #include <gsl/gsl_math.h>
+#include <gsl/gsl_integration.h>
+#include <string.h>
 #include <complex.h>
 #endif /* NUMCOSMO_GIR_SCAN */
 
@@ -186,6 +188,7 @@ typedef struct _NcGalaxyShapeFactorSpectralPrivate
   guint interp_pop_level_cap;
   gboolean interp_pop_one_integral;
   gdouble interp_compress_frac;
+  gdouble interp_fixed_tol;
 
   /*
    * restrict-range: whether each interpolant covers |g| only up to the bound of its galaxy
@@ -286,6 +289,7 @@ typedef struct _NcGalaxyShapeFactorSpectralData
   gdouble g_max;
   gdouble abstol;
   gdouble reltol;
+  gdouble fixed_tol;
   guint min_radial_panels;
   gdouble trim_frac;
   gdouble g_target; /* the |g| range data_prepare() asks of the interpolant; 0: interp-g-max */
@@ -342,6 +346,7 @@ enum
   PROP_INTERP_POP_LEVEL_CAP,
   PROP_INTERP_POP_ONE_INTEGRAL,
   PROP_INTERP_COMPRESS_FRAC,
+  PROP_INTERP_FIXED_TOL,
   PROP_RESTRICT_RANGE,
   PROP_LINE_ABSTOL,
   PROP_LEN,
@@ -378,6 +383,7 @@ nc_galaxy_shape_factor_spectral_init (NcGalaxyShapeFactorSpectral *gsfs)
   self->interp_pop_level_cap     = 0;
   self->interp_pop_one_integral  = FALSE;
   self->interp_compress_frac     = 0.0;
+  self->interp_fixed_tol         = 0.0;
   self->restrict_range           = TRUE;
 
   self->line_abstol = 0.0;
@@ -416,6 +422,9 @@ _nc_galaxy_shape_factor_spectral_set_property (GObject *object, guint prop_id, c
       break;
     case PROP_INTERP_COMPRESS_FRAC:
       nc_galaxy_shape_factor_spectral_set_interp_compress_frac (gsfs, g_value_get_double (value));
+      break;
+    case PROP_INTERP_FIXED_TOL:
+      nc_galaxy_shape_factor_spectral_set_interp_fixed_tol (gsfs, g_value_get_double (value));
       break;
     case PROP_RESTRICT_RANGE:
       nc_galaxy_shape_factor_spectral_set_restrict_range (gsfs, g_value_get_boolean (value));
@@ -462,6 +471,9 @@ _nc_galaxy_shape_factor_spectral_get_property (GObject *object, guint prop_id, G
       break;
     case PROP_INTERP_COMPRESS_FRAC:
       g_value_set_double (value, nc_galaxy_shape_factor_spectral_get_interp_compress_frac (gsfs));
+      break;
+    case PROP_INTERP_FIXED_TOL:
+      g_value_set_double (value, nc_galaxy_shape_factor_spectral_get_interp_fixed_tol (gsfs));
       break;
     case PROP_RESTRICT_RANGE:
       g_value_set_boolean (value, nc_galaxy_shape_factor_spectral_get_restrict_range (gsfs));
@@ -704,6 +716,35 @@ nc_galaxy_shape_factor_spectral_class_init (NcGalaxyShapeFactorSpectralClass *kl
                                                         NULL,
                                                         "Fraction of interp-abstol given to the compression of the interpolant",
                                                         0.0, 1.0, 0.01,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcGalaxyShapeFactorSpectral:interp-fixed-tol:
+   *
+   * With a positive value, the integrals of the interpolant of a galaxy are computed on one
+   * fixed grid of the variable of integration, shared by every shear of the interpolant:
+   * equal radial panels times equally spaced angles. Without population variables the
+   * radial panels are Gauss-Jacobi rules with the end exponents of the population. With
+   * them they hold Chebyshev points with the weights of the interpolating polynomial against
+   * the end power laws of each population, so that the sums of a shear serve every
+   * population of a call of the builder (this replaces
+   * #NcGalaxyShapeFactorSpectral:interp-pop-one-integral). The size of the grid is chosen
+   * per galaxy on test shears of the region of the interpolant (and, with population
+   * variables, at the corners and the center of their box), so that the estimated error of
+   * ln P is at most this value; the quadrature error is then an analytic function of the
+   * shear and adds no structure to the interpolant. Since that error oscillates in the
+   * shear, it can exceed the test between the test shears by a factor of about 30; the
+   * default keeps the largest errors of the interpolants at those of the adaptive integrals.
+   * A galaxy whose region reaches
+   * $|g| > 0.9$, or whose grid would exceed $2^{17}$ points, uses the adaptive integral, as
+   * does every galaxy with 0.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_INTERP_FIXED_TOL,
+                                   g_param_spec_double ("interp-fixed-tol",
+                                                        NULL,
+                                                        "Tolerance of the fixed grid of the integrals of the interpolant, 0 for the adaptive integral",
+                                                        0.0, 1.0e-3, 1.0e-10,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
   /**
@@ -1336,7 +1377,7 @@ _nc_galaxy_shape_factor_spectral_interp_valid (NcGalaxyShapeFactorSpectral *gsfs
 
   if (!(ldata->valid && (ldata->epsilon_obs_1 == epsilon_obs_1) && (ldata->epsilon_obs_2 == epsilon_obs_2) &&
         (ldata->std_noise == data->std_noise) && (ldata->abstol == self->interp_abstol) &&
-        (ldata->reltol == self->reltol) &&
+        (ldata->reltol == self->reltol) && (ldata->fixed_tol == self->interp_fixed_tol) &&
         (ldata->min_radial_panels == self->interp_min_radial_panels) && (ldata->trim_frac == self->interp_trim_frac) &&
         ((n_pop == 0) || ((ldata->pop_level_min == self->interp_pop_level_min) && (ldata->pop_level_cap == self->interp_pop_level_cap) &&
                           (ldata->pop_one_integral == self->interp_pop_one_integral) &&
@@ -1497,7 +1538,645 @@ typedef struct _NcGalaxyShapeFactorSpectralInterp
   guint Kb;
   gint var_o; /* the population variable that is the parameter of the origin, or -1 */
   gint var_1; /* the one of the parameter at 1, or -1 */
+
+  /* interp-fixed-tol: the fixed grid, or NULL for the adaptive integral, and its size */
+  struct _NcGalaxyShapeFactorSpectralFixed *fixed;
+  guint fixed_K;
+  guint fixed_nt;
+  gboolean fixed_trace;
+  gdouble fixed_c2;
+  GArray *fixed_W; /* gdouble, with population variables: the weights of the populations of a call */
 } NcGalaxyShapeFactorSpectralInterp;
+
+/*
+ * The fixed grid of the integrals of an interpolant (interp-fixed-tol > 0). The integral
+ * of ln P at a shear g is sum_i W_i S_i (g), S_i (g) the sum over the nt equally spaced
+ * angles theta_j = j 2 pi / nt of exp (-c2 |eps_obs - F_g (r_i e^{i theta_j})|^2), F_g the map
+ * of the convention at the complex shear g, and W_i the weight of the radius r_i: its
+ * quadrature weight with the end power laws of the population, times the density of the
+ * population divided by them, the constant of the kernel and 2 pi / nt. The points are the
+ * same for every shear of the interpolant, so the quadrature error is an analytic function
+ * of g and adds no structure to the interpolant. The radii fill K equal panels of [0, 1]:
+ *
+ * - Gauss-Jacobi (FIXED_M points per panel, the exponents of the population on the first and
+ *   the last panel, Gauss-Legendre on the others), for one population;
+ * - product rule (FIXED_MC Chebyshev points per panel, the weights of the interpolating
+ *   polynomial against the end power laws), whose points do not depend on the population:
+ *   with population variables the sums S_i of a shear serve every population, each with its
+ *   own weights W_i.
+ */
+
+/* Points of each radial panel: Gauss-Jacobi and product rule */
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_M (12)
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_MC (24)
+
+/* The first number of angles of the selection, and the largest number of points of a grid */
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_NT0 (16)
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_N_MAX (1u << 17)
+
+/* The selection tests the grid on FIXED_TEST x FIXED_TEST shears of the region */
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_TEST (3)
+
+/* No fixed grid for a region that reaches |g| above this value */
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_G_MAX (0.9)
+
+/* The weights on [0, 1] of a rule for the exponents (a, b) and one kind of panel */
+typedef struct _NcGalaxyShapeFactorSpectralFixedRule
+{
+  gdouble a;
+  gdouble b;
+  guint q; /* 0: first panel, u^a; 1: last, (1 - u)^b; 2: the only one, u^a (1 - u)^b; 3: the others, 1 */
+  gdouble u[NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_MC];
+  gdouble w[NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_MC];
+} NcGalaxyShapeFactorSpectralFixedRule;
+
+typedef struct _NcGalaxyShapeFactorSpectralFixed
+{
+  gboolean product; /* the product rule, or Gauss-Jacobi */
+  guint m;          /* points per radial panel */
+  guint K;          /* radial panels */
+  guint nt;         /* angles, even */
+  guint nr;         /* radii: K m */
+  guint n;          /* points: nr nt */
+  gboolean pts_set; /* x and y hold the points of r, K and nt */
+  guint alloc;
+  guint alloc_r;
+  gdouble *x;      /* real part of the points */
+  gdouble *y;      /* imaginary part */
+  gdouble *t;      /* scratch: squared distances, then terms */
+  gdouble *r;      /* radii */
+  gdouble *wr;     /* their quadrature weights with the end power laws */
+  gdouble *W;      /* the weights W_i of the current population */
+  gdouble *S;      /* the sums of a shear */
+  gdouble *S_even; /* over the even angles */
+  gdouble *ct;     /* cos of the nt angles */
+  gdouble *st;     /* sin of the nt angles */
+  guint nt_cs;     /* nt of ct and st, 0 for none */
+  GArray *rules;   /* NcGalaxyShapeFactorSpectralFixedRule, the rules computed */
+} NcGalaxyShapeFactorSpectralFixed;
+
+static void _nc_galaxy_shape_factor_spectral_radial (gpointer user_data, guint n, const gdouble *r, gdouble *rho);
+
+static NcGalaxyShapeFactorSpectralFixed *
+_nc_galaxy_shape_factor_spectral_fixed_new (const gboolean product)
+{
+  NcGalaxyShapeFactorSpectralFixed *fx = g_new0 (NcGalaxyShapeFactorSpectralFixed, 1);
+
+  fx->product = product;
+  fx->m       = product ? NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_MC : NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_M;
+  fx->rules   = g_array_new (FALSE, FALSE, sizeof (NcGalaxyShapeFactorSpectralFixedRule));
+
+  return fx;
+}
+
+static void
+_nc_galaxy_shape_factor_spectral_fixed_free (NcGalaxyShapeFactorSpectralFixed *fx)
+{
+  g_free (fx->x);
+  g_free (fx->y);
+  g_free (fx->t);
+  g_free (fx->r);
+  g_free (fx->wr);
+  g_free (fx->W);
+  g_free (fx->S);
+  g_free (fx->S_even);
+  g_free (fx->ct);
+  g_free (fx->st);
+  g_array_unref (fx->rules);
+  g_free (fx);
+}
+
+/*
+ * The kernel constants of the population pop with data pop_data and of the noise std_noise,
+ * as _nc_galaxy_shape_factor_spectral_eval_ln() sets them, and the exponents a (origin)
+ * and b (one) of the weight of the variable of integration.
+ */
+static void
+_nc_galaxy_shape_factor_spectral_fixed_kernel (NcGalaxyShapeFactorSpectralPrivate * const self, NcGalaxyShapePop *pop, NcGalaxyShapePopData *pop_data,
+                                               const gdouble std_noise, NcGalaxyShapeFactorSpectralKernel *k, gdouble *a, gdouble *b)
+{
+  const gdouble noise_var = gsl_pow_2 (std_noise);
+  const gdouble a_pop     = nc_galaxy_shape_pop_exponent_at_origin (pop);
+  const gdouble b_pop     = nc_galaxy_shape_pop_exponent_at_one (pop);
+
+  memset (k, 0, sizeof (NcGalaxyShapeFactorSpectralKernel));
+  k->pop       = pop;
+  k->pop_data  = pop_data;
+  k->c2        = 0.5 / noise_var;
+  k->norm      = 1.0 / (2.0 * M_PI * noise_var) / (2.0 * M_PI);
+  k->dens_norm = exp2 (a_pop + 1.0);
+  k->dens_pow  = a_pop + b_pop + 2.0;
+  k->trace     = self->axis_ratio_var;
+
+  *a = a_pop;
+  *b = self->axis_ratio_var ? 2.0 * b_pop + 1.0 : b_pop;
+}
+
+/*
+ * The rule on [0, 1] of the kind q of panel for the exponents (a, b), computed once. GSL's
+ * Jacobi rule has the weight (1 - u)^alpha u^beta. For the product rule, the points are the
+ * FIXED_MC Chebyshev points of the first kind and the weights are those of the
+ * interpolating polynomial against the weight, by a Gauss-Jacobi rule of FIXED_MC points,
+ * exact for it, and the barycentric form of the Lagrange basis.
+ */
+static const NcGalaxyShapeFactorSpectralFixedRule *
+_nc_galaxy_shape_factor_spectral_fixed_rule (NcGalaxyShapeFactorSpectralFixed *fx, const guint q, gdouble a, gdouble b)
+{
+  const guint m          = fx->m;
+  const gdouble alpha[4] = {0.0, b, b, 0.0};
+  const gdouble beta[4]  = {a, 0.0, a, 0.0};
+  NcGalaxyShapeFactorSpectralFixedRule rule;
+  gsl_integration_fixed_workspace *ws;
+  const gdouble *nodes, *weights;
+  guint i, l;
+
+  /* the exponents a rule does not depend on */
+  if ((q == 1) || (q == 3))
+    a = 0.0;
+
+  if ((q == 0) || (q == 3))
+    b = 0.0;
+
+  for (l = 0; l < fx->rules->len; l++)
+  {
+    const NcGalaxyShapeFactorSpectralFixedRule *r = &g_array_index (fx->rules, NcGalaxyShapeFactorSpectralFixedRule, l);
+
+    if ((r->q == q) && (r->a == a) && (r->b == b))
+      return r;
+  }
+
+  rule.a = a;
+  rule.b = b;
+  rule.q = q;
+
+  ws = gsl_integration_fixed_alloc ((q == 3) ? gsl_integration_fixed_legendre : gsl_integration_fixed_jacobi,
+                                    m, 0.0, 1.0, alpha[q], beta[q]);
+  nodes   = gsl_integration_fixed_nodes (ws);
+  weights = gsl_integration_fixed_weights (ws);
+
+  if (!fx->product)
+  {
+    for (i = 0; i < m; i++)
+    {
+      rule.u[i] = nodes[i];
+      rule.w[i] = weights[i];
+    }
+  }
+  else
+  {
+    gdouble lambda[NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_MC];
+    guint p;
+
+    for (i = 0; i < m; i++)
+    {
+      const gdouble phi = M_PI * (2.0 * (m - 1 - i) + 1.0) / (2.0 * m);
+
+      rule.u[i] = 0.5 * (1.0 + cos (phi));
+      rule.w[i] = 0.0;
+      lambda[i] = ((i % 2) ? -1.0 : 1.0) * sin (phi);
+    }
+
+    for (p = 0; p < m; p++)
+    {
+      gdouble den = 0.0;
+      gint exact  = -1;
+
+      for (i = 0; i < m; i++)
+      {
+        if (nodes[p] == rule.u[i])
+          exact = i;
+        else
+          den += lambda[i] / (nodes[p] - rule.u[i]);
+      }
+
+      if (exact >= 0)
+        rule.w[exact] += weights[p];
+      else
+        for (i = 0; i < m; i++)
+          rule.w[i] += weights[p] * (lambda[i] / (nodes[p] - rule.u[i])) / den;
+    }
+  }
+
+  gsl_integration_fixed_free (ws);
+  g_array_append_val (fx->rules, rule);
+
+  return &g_array_index (fx->rules, NcGalaxyShapeFactorSpectralFixedRule, fx->rules->len - 1);
+}
+
+/*
+ * Sets the radii of fx, K panels, and their quadrature weights with the end power laws u^a
+ * at the origin and (1 - u)^b at one. The radii of the product rule do not depend on (a, b).
+ */
+static void
+_nc_galaxy_shape_factor_spectral_fixed_radii (NcGalaxyShapeFactorSpectralFixed *fx, const gdouble a, const gdouble b, const guint K)
+{
+  const guint m   = fx->m;
+  const guint nr  = K * m;
+  const gdouble h = 1.0 / K;
+  guint p, i;
+
+  if (nr > fx->alloc_r)
+  {
+    fx->r       = g_renew (gdouble, fx->r, nr);
+    fx->wr      = g_renew (gdouble, fx->wr, nr);
+    fx->W       = g_renew (gdouble, fx->W, nr);
+    fx->S       = g_renew (gdouble, fx->S, nr);
+    fx->S_even  = g_renew (gdouble, fx->S_even, nr);
+    fx->alloc_r = nr;
+  }
+
+  if ((fx->K != K) || !fx->product)
+    fx->pts_set = FALSE;
+
+  fx->K  = K;
+  fx->nr = nr;
+
+  for (p = 0; p < K; p++)
+  {
+    const gdouble lo                                 = p * h;
+    const gboolean first                             = (p == 0);
+    const gboolean last                              = (p + 1 == K);
+    const guint q                                    = (first && last) ? 2 : (first ? 0 : (last ? 1 : 3));
+    const NcGalaxyShapeFactorSpectralFixedRule *rule = _nc_galaxy_shape_factor_spectral_fixed_rule (fx, q, a, b);
+    /* the weight of the rule on [lo, lo + h]: h^(1 + a) first, h^(1 + b) last */
+    const gdouble scale = (q == 2) ? 1.0 : ((q == 0) ? pow (h, 1.0 + a) : ((q == 1) ? pow (h, 1.0 + b) : h));
+
+    for (i = 0; i < m; i++)
+    {
+      /* the last panel in 1 - r, so that its points next to one keep their digits */
+      const gdouble r = (q == 1) ? 1.0 - h + h * rule->u[i] : lo + h * rule->u[i];
+      gdouble w       = rule->w[i] * scale;
+
+      if ((q == 1) || (q == 3))
+        w *= pow (r, a);
+
+      if ((q == 0) || (q == 3))
+        w *= pow (1.0 - r, b);
+
+      fx->r[p * m + i]  = r;
+      fx->wr[p * m + i] = w;
+    }
+  }
+}
+
+/* Sets the points of fx from its radii and nt angles j 2 pi / nt, unless they are set */
+static void
+_nc_galaxy_shape_factor_spectral_fixed_points (NcGalaxyShapeFactorSpectralFixed *fx, const guint nt)
+{
+  const gdouble dtheta = 2.0 * M_PI / nt;
+  const guint n        = fx->nr * nt;
+  guint i, j;
+
+  if (fx->pts_set && (fx->nt == nt))
+    return;
+
+  if (n > fx->alloc)
+  {
+    fx->x     = g_renew (gdouble, fx->x, n);
+    fx->y     = g_renew (gdouble, fx->y, n);
+    fx->t     = g_renew (gdouble, fx->t, n);
+    fx->alloc = n;
+  }
+
+  if (fx->nt_cs != nt)
+  {
+    fx->ct = g_renew (gdouble, fx->ct, nt);
+    fx->st = g_renew (gdouble, fx->st, nt);
+
+    /* the even angles are the grid of nt / 2 angles itself */
+    for (j = 0; j < nt; j++)
+    {
+      fx->ct[j] = cos (j * dtheta);
+      fx->st[j] = sin (j * dtheta);
+    }
+
+    fx->nt_cs = nt;
+  }
+
+  for (i = 0; i < fx->nr; i++)
+  {
+    for (j = 0; j < nt; j++)
+    {
+      fx->x[i * nt + j] = fx->r[i] * fx->ct[j];
+      fx->y[i * nt + j] = fx->r[i] * fx->st[j];
+    }
+  }
+
+  fx->nt      = nt;
+  fx->n       = n;
+  fx->pts_set = TRUE;
+}
+
+/* The weights W_i = wr_i rho (r_i) 2 pi / nt in W, rho the radial factor of the kernel k */
+static void
+_nc_galaxy_shape_factor_spectral_fixed_weights (NcGalaxyShapeFactorSpectralFixed *fx, const NcGalaxyShapeFactorSpectralKernel *k, gdouble *W)
+{
+  const gdouble dtheta = 2.0 * M_PI / fx->nt;
+  guint i;
+
+  _nc_galaxy_shape_factor_spectral_radial ((gpointer) k, fx->nr, fx->r, W);
+
+  for (i = 0; i < fx->nr; i++)
+    W[i] *= fx->wr[i] * dtheta;
+}
+
+/* The grid of K panels and nt angles for the population of the kernel k, of exponents (a, b) */
+static void
+_nc_galaxy_shape_factor_spectral_fixed_setup (NcGalaxyShapeFactorSpectralFixed *fx, const NcGalaxyShapeFactorSpectralKernel *k,
+                                              const gdouble a, const gdouble b, const guint K, const guint nt)
+{
+  _nc_galaxy_shape_factor_spectral_fixed_radii (fx, a, b, K);
+  _nc_galaxy_shape_factor_spectral_fixed_points (fx, nt);
+  _nc_galaxy_shape_factor_spectral_fixed_weights (fx, k, fx->W);
+}
+
+/* The squared distances |e - F_g (z_k)|^2 of the convention, in fx->t, and their minimum */
+NC_GALAXY_SHAPE_FACTOR_SPECTRAL_INLINE gdouble
+_nc_galaxy_shape_factor_spectral_fixed_dist2 (NcGalaxyShapeFactorSpectralFixed *fx, const gboolean trace, const gdouble e, const gdouble g_1, const gdouble g_2)
+{
+  const gdouble * restrict x = fx->x;
+  const gdouble * restrict y = fx->y;
+  gdouble * restrict d2      = fx->t;
+  const guint n              = fx->n;
+  gdouble dmin               = GSL_POSINF;
+  guint k;
+
+  #pragma omp simd reduction(min:dmin)
+
+  for (k = 0; k < n; k++)
+  {
+    const gdouble nx  = x[k] + g_1;
+    const gdouble ny  = y[k] + g_2;
+    const gdouble dx  = 1.0 + g_1 * x[k] + g_2 * y[k];
+    const gdouble dy  = g_1 * y[k] - g_2 * x[k];
+    const gdouble fac = trace ? 2.0 / ((nx * nx + ny * ny) + (dx * dx + dy * dy)) : 1.0 / (dx * dx + dy * dy);
+    const gdouble f_x = (nx * dx + ny * dy) * fac;
+    const gdouble f_y = (ny * dx - nx * dy) * fac;
+    const gdouble d   = gsl_pow_2 (e - f_x) + f_y * f_y;
+
+    d2[k] = d;
+    dmin  = (d < dmin) ? d : dmin;
+  }
+
+  return dmin;
+}
+
+/*
+ * The sums S_i of the shear (g_1, g_2) for the observed ellipticity (e, 0), with the
+ * smallest squared distance taken out of the exponent, and with even TRUE also S_even_i over
+ * the even angles. Returns that smallest squared distance.
+ */
+static gdouble
+_nc_galaxy_shape_factor_spectral_fixed_sums (NcGalaxyShapeFactorSpectralFixed *fx, const gboolean trace, const gdouble c2,
+                                             const gdouble e, const gdouble g_1, const gdouble g_2, const gboolean even)
+{
+  const gdouble dmin = trace ? _nc_galaxy_shape_factor_spectral_fixed_dist2 (fx, TRUE, e, g_1, g_2)
+                                : _nc_galaxy_shape_factor_spectral_fixed_dist2 (fx, FALSE, e, g_1, g_2);
+  gdouble * restrict tk = fx->t;
+  const guint n         = fx->n;
+  const guint nt        = fx->nt;
+  guint k, i;
+
+  /* exp(-700) is negligible beside the largest term, and keeps exp on its fast path */
+  #pragma omp simd
+
+  for (k = 0; k < n; k++)
+    tk[k] = exp (GSL_MAX ((dmin - tk[k]) * c2, -700.0));
+
+  for (i = 0; i < fx->nr; i++)
+  {
+    const gdouble * restrict ti = &tk[i * nt];
+    gdouble s_e                 = 0.0;
+    gdouble s_o                 = 0.0;
+
+    #pragma omp simd reduction(+:s_e, s_o)
+
+    for (k = 0; k < nt / 2; k++)
+    {
+      s_e += ti[2 * k];
+      s_o += ti[2 * k + 1];
+    }
+
+    fx->S[i] = s_e + s_o;
+
+    if (even)
+      fx->S_even[i] = 2.0 * s_e;
+  }
+
+  return dmin;
+}
+
+/* ln of sum_i W_i S_i minus dmin c2 */
+NC_GALAXY_SHAPE_FACTOR_SPECTRAL_INLINE gdouble
+_nc_galaxy_shape_factor_spectral_fixed_ln (const guint nr, const gdouble *W, const gdouble *S, const gdouble dmin, const gdouble c2)
+{
+  gdouble s = 0.0;
+  guint i;
+
+  for (i = 0; i < nr; i++)
+    s += W[i] * S[i];
+
+  return log (s) - dmin * c2;
+}
+
+/*
+ * ln P at the complex shear (g_1, g_2) for the observed ellipticity (e, 0) on the grid fx
+ * with its weights fx->W; with ln_half not NULL, also ln P on the grid of the even angles.
+ */
+static gdouble
+_nc_galaxy_shape_factor_spectral_fixed_eval (NcGalaxyShapeFactorSpectralFixed *fx, const gboolean trace, const gdouble c2,
+                                             const gdouble e, const gdouble g_1, const gdouble g_2, gdouble *ln_half)
+{
+  const gdouble dmin = _nc_galaxy_shape_factor_spectral_fixed_sums (fx, trace, c2, e, g_1, g_2, ln_half != NULL);
+
+  if (ln_half != NULL)
+    *ln_half = _nc_galaxy_shape_factor_spectral_fixed_ln (fx->nr, fx->W, fx->S_even, dmin, c2);
+
+  return _nc_galaxy_shape_factor_spectral_fixed_ln (fx->nr, fx->W, fx->S, dmin, c2);
+}
+
+/*
+ * The test shears of the selection: FIXED_TEST radii times FIXED_TEST angles of the region
+ * [rho_lo, rho_hi] x [psi_lo, pi] of the interpolant, as g_c + rho exp (i psi).
+ */
+static void
+_nc_galaxy_shape_factor_spectral_fixed_test_shear (const gdouble g_c, const gdouble rho_lo, const gdouble rho_hi, const gdouble psi_lo,
+                                                   const guint t, gdouble *g_1, gdouble *g_2)
+{
+  const guint nt    = NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_TEST;
+  const gdouble u   = (gdouble) (t / nt) / (nt - 1);
+  const gdouble v   = (gdouble) (t % nt) / (nt - 1);
+  const gdouble rho = rho_lo + u * (rho_hi - rho_lo);
+  const gdouble psi = psi_lo + v * (M_PI - psi_lo);
+
+  *g_1 = g_c + rho * cos (psi);
+  *g_2 = rho * sin (psi);
+}
+
+/*
+ * Chooses the grid for the population pop (data pop_data) on the region of the
+ * interpolant: K and nt grow until, on every test shear, ln P with K panels and nt / 2
+ * angles differs by at most tol from ln P with nt angles and from ln P with 2 K panels (both
+ * with nt / 2 angles). The grid kept has K panels and nt / 2 angles, whose errors these
+ * differences estimate; the angles j 2 pi / nt make the even ones the kept grid itself. K
+ * starts from the smallest value found at this noise on HSC data, nt from FIXED_NT0. *K and
+ * *nt enter as the smallest values allowed and return the grid. FALSE when a grid would
+ * exceed FIXED_N_MAX points.
+ */
+static gboolean
+_nc_galaxy_shape_factor_spectral_fixed_select (NcGalaxyShapeFactorSpectralPrivate * const self, NcGalaxyShapePop *pop, NcGalaxyShapePopData *pop_data,
+                                               const gdouble std_noise, const gdouble e, const gdouble g_c,
+                                               const gdouble rho_lo, const gdouble rho_hi, const gdouble psi_lo, const gdouble tol,
+                                               NcGalaxyShapeFactorSpectralFixed *A, NcGalaxyShapeFactorSpectralFixed *B, guint *K_io, guint *nt_io)
+{
+  const guint n_test = NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_TEST * NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_TEST;
+  /* the smallest K of the galaxies of HSC HWL16a-002 at this noise: 2^floor (log2 (0.4 / std_noise)) */
+  const guint K_0 = 1u << (guint) GSL_MIN (6.0, GSL_MAX (0.0, floor (log2 (0.4 / std_noise))));
+  guint K         = MAX (*K_io, K_0);
+  guint nt        = MAX (2 * *nt_io, NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_NT0);
+  gdouble l_A[NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_TEST * NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_TEST];
+  NcGalaxyShapeFactorSpectralKernel k;
+  gdouble a, b;
+
+  _nc_galaxy_shape_factor_spectral_fixed_kernel (self, pop, pop_data, std_noise, &k, &a, &b);
+
+  while (TRUE)
+  {
+    gdouble E_t = 0.0;
+    gdouble E_r = 0.0;
+    guint t;
+
+    if ((gsize) K * A->m * nt > NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_N_MAX)
+      return FALSE;
+
+    _nc_galaxy_shape_factor_spectral_fixed_setup (A, &k, a, b, K, nt);
+
+    for (t = 0; t < n_test; t++)
+    {
+      gdouble g_1, g_2, l_half;
+
+      _nc_galaxy_shape_factor_spectral_fixed_test_shear (g_c, rho_lo, rho_hi, psi_lo, t, &g_1, &g_2);
+      l_A[t] = _nc_galaxy_shape_factor_spectral_fixed_eval (A, k.trace, k.c2, e, g_1, g_2, &l_half);
+      E_t    = GSL_MAX (E_t, fabs (l_A[t] - l_half));
+      l_A[t] = l_half;
+    }
+
+    if (!(E_t <= tol))
+    {
+      nt *= 2;
+      continue;
+    }
+
+    _nc_galaxy_shape_factor_spectral_fixed_setup (B, &k, a, b, 2 * K, nt / 2);
+
+    for (t = 0; t < n_test; t++)
+    {
+      gdouble g_1, g_2;
+
+      _nc_galaxy_shape_factor_spectral_fixed_test_shear (g_c, rho_lo, rho_hi, psi_lo, t, &g_1, &g_2);
+      E_r = GSL_MAX (E_r, fabs (l_A[t] - _nc_galaxy_shape_factor_spectral_fixed_eval (B, k.trace, k.c2, e, g_1, g_2, NULL)));
+    }
+
+    if (!(E_r <= tol))
+      K *= 2;
+    else
+      break;
+  }
+
+  *K_io  = K;
+  *nt_io = nt / 2;
+
+  return TRUE;
+}
+
+/*
+ * Sets interp->fixed for the region [rho_lo, rho_hi] x [psi_lo, pi] of the interpolant when
+ * interp-fixed-tol is positive and the region stays inside |g| <= FIXED_G_MAX, leaving it
+ * NULL (the adaptive integral) otherwise or when no grid of at most FIXED_N_MAX points is
+ * found. Without population variables (n_pop = 0) the grid is set for interp->pop. With
+ * them the size is the largest of the sizes chosen at the corners of the box of the
+ * variables (at most three variables; the center only with more) and at its center, on the
+ * copy interp->pop, and the pop kernel sets the grid of each population with that size.
+ */
+static void
+_nc_galaxy_shape_factor_spectral_interp_fixed_prepare (NcGalaxyShapeFactorSpectralPrivate * const self, NcGalaxyShapeFactorSpectralInterp *interp,
+                                                       const gdouble rho_lo, const gdouble rho_hi, const gdouble psi_lo, const guint n_pop)
+{
+  const gdouble g_c   = interp->g_c;
+  const gdouble c_psi = cos (psi_lo);
+  const gdouble g_far = sqrt (GSL_MAX (g_c * g_c + rho_hi * rho_hi + 2.0 * g_c * rho_hi * c_psi,
+                                       g_c * g_c + rho_lo * rho_lo + 2.0 * g_c * rho_lo * c_psi));
+  NcGalaxyShapeFactorSpectralFixed *A, *B;
+  gboolean ok = TRUE;
+  guint K     = 1;
+  guint nt    = 0;
+
+  interp->fixed = NULL;
+
+  if (!(self->interp_fixed_tol > 0.0) || !(g_far <= NC_GALAXY_SHAPE_FACTOR_SPECTRAL_FIXED_G_MAX))
+    return;
+
+  /* the product rule with population variables: its points serve every population */
+  A = _nc_galaxy_shape_factor_spectral_fixed_new (n_pop > 0);
+  B = _nc_galaxy_shape_factor_spectral_fixed_new (n_pop > 0);
+
+  if (n_pop == 0)
+  {
+    ok = _nc_galaxy_shape_factor_spectral_fixed_select (self, interp->pop, interp->pop_data, interp->std_noise, interp->e, g_c,
+                                                        rho_lo, rho_hi, psi_lo, self->interp_fixed_tol, A, B, &K, &nt);
+  }
+  else
+  {
+    const guint n_corner = (n_pop <= 3) ? (1u << n_pop) : 0;
+    guint c, v;
+
+    for (c = 0; ok && (c <= n_corner); c++)
+    {
+      /* c < n_corner: the corner of the bits of c; c = n_corner: the center */
+      for (v = 0; v < n_pop; v++)
+      {
+        const guint idx  = g_array_index (interp->pop_idx, guint, v);
+        const gdouble lb = ncm_model_param_get_lower_bound (NCM_MODEL (interp->pop), idx);
+        const gdouble ub = ncm_model_param_get_upper_bound (NCM_MODEL (interp->pop), idx);
+        const gdouble x  = (c == n_corner) ? 0.5 * (lb + ub) : (((c >> v) & 1) ? ub : lb);
+
+        ncm_model_param_set (NCM_MODEL (interp->pop), idx, x);
+      }
+
+      nc_galaxy_shape_pop_prepare (interp->pop, interp->pop_data);
+      ok = _nc_galaxy_shape_factor_spectral_fixed_select (self, interp->pop, interp->pop_data, interp->std_noise, interp->e, g_c,
+                                                          rho_lo, rho_hi, psi_lo, self->interp_fixed_tol, A, B, &K, &nt);
+    }
+  }
+
+  _nc_galaxy_shape_factor_spectral_fixed_free (B);
+
+  if (!ok)
+  {
+    _nc_galaxy_shape_factor_spectral_fixed_free (A);
+
+    return;
+  }
+
+  interp->fixed       = A;
+  interp->fixed_K     = K;
+  interp->fixed_nt    = nt;
+  interp->fixed_trace = self->axis_ratio_var;
+  interp->fixed_c2    = 0.5 / gsl_pow_2 (interp->std_noise);
+
+  if (n_pop == 0)
+  {
+    NcGalaxyShapeFactorSpectralKernel k;
+    gdouble a, b;
+
+    _nc_galaxy_shape_factor_spectral_fixed_kernel (self, interp->pop, interp->pop_data, interp->std_noise, &k, &a, &b);
+    _nc_galaxy_shape_factor_spectral_fixed_setup (A, &k, a, b, K, nt);
+  }
+  else
+  {
+    interp->fixed_W = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  }
+}
 
 /*
  * Builds the interpolant of ln P in g of the galaxy of data, for the observed ellipticity
@@ -1537,7 +2216,7 @@ _nc_galaxy_shape_factor_spectral_interp_build (NcGalaxyShapeFactorSpectral *gsfs
   const gdouble psi_max                           = M_PI;
   NcGalaxyShapeFactorSpectralInterp interp        = {
     gsfs, pop, data->pop_data, data->std_noise, e, g_c, ldata->pop_idx,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, -1, -1
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, -1, -1, NULL, 0, 0, FALSE, 0.0, NULL
   };
   GError *error = NULL;
   guint i, n_pop, n_vars;
@@ -1615,6 +2294,8 @@ _nc_galaxy_shape_factor_spectral_interp_build (NcGalaxyShapeFactorSpectral *gsfs
 
   if (n_pop == 0)
   {
+    _nc_galaxy_shape_factor_spectral_interp_fixed_prepare (self, &interp, rho_min, g_array_index (work->upper, gdouble, 0), psi_min, 0);
+
     ncm_spectral_tensor_builder_build (self->builder_interp, &_nc_galaxy_shape_factor_spectral_interp_kernel, ldata->st,
                                        &g_array_index (work->level_min, guint, 0), &g_array_index (work->level_cap, guint, 0),
                                        0.0, self->interp_abstol, &interp, NULL, &error);
@@ -1633,6 +2314,8 @@ _nc_galaxy_shape_factor_spectral_interp_build (NcGalaxyShapeFactorSpectral *gsfs
     interp.grid_ln_N  = g_array_new (FALSE, FALSE, sizeof (gdouble));
     interp.grid_res   = g_array_new (FALSE, FALSE, sizeof (gdouble));
     ncm_serialize_free (ser);
+
+    _nc_galaxy_shape_factor_spectral_interp_fixed_prepare (self, &interp, rho_min, g_array_index (work->upper, gdouble, 0), psi_min, n_pop);
 
     ncm_spectral_tensor_builder_build (self->builder_interp, &_nc_galaxy_shape_factor_spectral_interp_pop_kernel, ldata->st,
                                        &g_array_index (work->level_min, guint, 0), &g_array_index (work->level_cap, guint, 0),
@@ -1653,6 +2336,8 @@ _nc_galaxy_shape_factor_spectral_interp_build (NcGalaxyShapeFactorSpectral *gsfs
     nc_galaxy_shape_pop_free (interp.pop);
   }
 
+  g_clear_pointer (&interp.fixed, _nc_galaxy_shape_factor_spectral_fixed_free);
+  g_clear_pointer (&interp.fixed_W, g_array_unref);
   ncm_memory_pool_return (ptr);
 
   if (error != NULL)
@@ -1743,6 +2428,7 @@ _nc_galaxy_shape_factor_spectral_interp_record (NcGalaxyShapeFactorSpectral *gsf
   ldata->compress_frac     = self->interp_compress_frac;
   ldata->abstol            = self->interp_abstol;
   ldata->reltol            = self->reltol;
+  ldata->fixed_tol         = self->interp_fixed_tol;
   ldata->min_radial_panels = self->interp_min_radial_panels;
   ldata->trim_frac         = self->interp_trim_frac;
   ldata->cos_e             = (e > 0.0) ? epsilon_obs_1 / e : 1.0;
@@ -1914,14 +2600,79 @@ _nc_galaxy_shape_factor_spectral_interp_kernel (guint n_vars, const guint *n, co
     const gdouble sin_psi = sin (x[1][j]);
 
     for (i = 0; i < n[0]; i++)
-      fval[i * n[1] + j] = _nc_galaxy_shape_factor_spectral_eval_ln (interp->gsfs, interp->pop, interp->pop_data, interp->std_noise,
-                                                                     interp->g_c + x[0][i] * cos_psi, x[0][i] * sin_psi,
-                                                                     interp->e, 0.0, NULL, NULL);
+    {
+      const gdouble g_1 = interp->g_c + x[0][i] * cos_psi;
+      const gdouble g_2 = x[0][i] * sin_psi;
+
+      if (interp->fixed != NULL)
+        fval[i * n[1] + j] = _nc_galaxy_shape_factor_spectral_fixed_eval (interp->fixed, interp->fixed_trace, interp->fixed_c2, interp->e, g_1, g_2, NULL);
+      else
+        fval[i * n[1] + j] = _nc_galaxy_shape_factor_spectral_eval_ln (interp->gsfs, interp->pop, interp->pop_data, interp->std_noise,
+                                                                       g_1, g_2, interp->e, 0.0, NULL, NULL);
+    }
   }
 }
 
 static gboolean _nc_galaxy_shape_factor_spectral_interp_pop_grid_setup (NcGalaxyShapeFactorSpectralInterp *interp, guint n_vars, const guint *n, const gdouble * const *x);
 static void _nc_galaxy_shape_factor_spectral_interp_pop_grid_shear (NcGalaxyShapeFactorSpectralInterp *interp, const gdouble g_1, const gdouble g_2);
+
+/*
+ * The pop kernel on the fixed grid of the product rule: the weights of every population of
+ * the call first, each population set on the copy interp->pop, then for each shear the sums
+ * once and ln P of each population from its weights.
+ */
+static void
+_nc_galaxy_shape_factor_spectral_interp_pop_fixed (NcGalaxyShapeFactorSpectralInterp *interp, const guint n_pop, const guint n_p,
+                                                   const guint *n, const gdouble * const *x, gdouble *fval)
+{
+  NcGalaxyShapeFactorSpectralPrivate * const self = nc_galaxy_shape_factor_spectral_get_instance_private (interp->gsfs);
+  NcGalaxyShapeFactorSpectralFixed *fx            = interp->fixed;
+  gdouble *W;
+  guint nr;
+  guint i, j, p, v;
+
+  for (p = 0; p < n_p; p++)
+  {
+    NcGalaxyShapeFactorSpectralKernel k;
+    gdouble a, b;
+    guint r = p;
+
+    for (v = n_pop; v-- > 0;)
+    {
+      ncm_model_param_set (NCM_MODEL (interp->pop), g_array_index (interp->pop_idx, guint, v), x[2 + v][r % n[2 + v]]);
+      r /= n[2 + v];
+    }
+
+    nc_galaxy_shape_pop_prepare (interp->pop, interp->pop_data);
+    _nc_galaxy_shape_factor_spectral_fixed_kernel (self, interp->pop, interp->pop_data, interp->std_noise, &k, &a, &b);
+    _nc_galaxy_shape_factor_spectral_fixed_radii (fx, a, b, interp->fixed_K);
+    _nc_galaxy_shape_factor_spectral_fixed_points (fx, interp->fixed_nt);
+
+    nr = fx->nr;
+    g_array_set_size (interp->fixed_W, (gsize) n_p * nr);
+    _nc_galaxy_shape_factor_spectral_fixed_weights (fx, &k, &g_array_index (interp->fixed_W, gdouble, (gsize) p * nr));
+  }
+
+  nr = fx->nr;
+  W  = &g_array_index (interp->fixed_W, gdouble, 0);
+
+  for (j = 0; j < n[1]; j++)
+  {
+    const gdouble cos_psi = cos (x[1][j]);
+    const gdouble sin_psi = sin (x[1][j]);
+
+    for (i = 0; i < n[0]; i++)
+    {
+      const gdouble g_1  = interp->g_c + x[0][i] * cos_psi;
+      const gdouble g_2  = x[0][i] * sin_psi;
+      const gdouble dmin = _nc_galaxy_shape_factor_spectral_fixed_sums (fx, interp->fixed_trace, interp->fixed_c2, interp->e, g_1, g_2, FALSE);
+      gdouble *out       = &fval[(gsize) (i * n[1] + j) * n_p];
+
+      for (p = 0; p < n_p; p++)
+        out[p] = _nc_galaxy_shape_factor_spectral_fixed_ln (nr, &W[(gsize) p * nr], fx->S, dmin, interp->fixed_c2);
+    }
+  }
+}
 
 /*
  * The function approximated with population variables: ln P at the shear
@@ -1944,6 +2695,13 @@ _nc_galaxy_shape_factor_spectral_interp_pop_kernel (guint n_vars, const guint *n
 
   for (v = 0; v < n_pop; v++)
     n_p *= n[2 + v];
+
+  if (interp->fixed != NULL)
+  {
+    _nc_galaxy_shape_factor_spectral_interp_pop_fixed (interp, n_pop, n_p, n, x, fval);
+
+    return;
+  }
 
   if (_nc_galaxy_shape_factor_spectral_interp_pop_grid_setup (interp, n_vars, n, x))
   {
@@ -1992,9 +2750,13 @@ _nc_galaxy_shape_factor_spectral_interp_pop_kernel (guint n_vars, const guint *n
       const gdouble sin_psi = sin (x[1][j]);
 
       for (i = 0; i < n[0]; i++)
+      {
+        const gdouble g_1 = interp->g_c + x[0][i] * cos_psi;
+        const gdouble g_2 = x[0][i] * sin_psi;
+
         fval[(i * n[1] + j) * n_p + p] = _nc_galaxy_shape_factor_spectral_eval_ln (interp->gsfs, interp->pop, interp->pop_data, interp->std_noise,
-                                                                                   interp->g_c + x[0][i] * cos_psi, x[0][i] * sin_psi,
-                                                                                   interp->e, 0.0, NULL, NULL);
+                                                                                   g_1, g_2, interp->e, 0.0, NULL, NULL);
+      }
     }
   }
 }
@@ -3418,6 +4180,38 @@ nc_galaxy_shape_factor_spectral_get_interp_pop_one_integral (NcGalaxyShapeFactor
   NcGalaxyShapeFactorSpectralPrivate * const self = nc_galaxy_shape_factor_spectral_get_instance_private (gsfs);
 
   return self->interp_pop_one_integral;
+}
+
+/**
+ * nc_galaxy_shape_factor_spectral_set_interp_fixed_tol:
+ * @gsfs: a #NcGalaxyShapeFactorSpectral
+ * @tol: tolerance of the fixed grid, 0 for the adaptive integral
+ *
+ * Sets #NcGalaxyShapeFactorSpectral:interp-fixed-tol. A negative value aborts.
+ */
+void
+nc_galaxy_shape_factor_spectral_set_interp_fixed_tol (NcGalaxyShapeFactorSpectral *gsfs, const gdouble tol)
+{
+  NcGalaxyShapeFactorSpectralPrivate * const self = nc_galaxy_shape_factor_spectral_get_instance_private (gsfs);
+
+  if (!(tol >= 0.0))
+    g_error ("nc_galaxy_shape_factor_spectral_set_interp_fixed_tol: %g is negative.", tol);
+
+  self->interp_fixed_tol = tol;
+}
+
+/**
+ * nc_galaxy_shape_factor_spectral_get_interp_fixed_tol:
+ * @gsfs: a #NcGalaxyShapeFactorSpectral
+ *
+ * Returns: #NcGalaxyShapeFactorSpectral:interp-fixed-tol.
+ */
+gdouble
+nc_galaxy_shape_factor_spectral_get_interp_fixed_tol (NcGalaxyShapeFactorSpectral *gsfs)
+{
+  NcGalaxyShapeFactorSpectralPrivate * const self = nc_galaxy_shape_factor_spectral_get_instance_private (gsfs);
+
+  return self->interp_fixed_tol;
 }
 
 /**

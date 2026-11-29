@@ -434,6 +434,38 @@ of the catalog, as a resample, drops its tables.
   those of the population at the center. They do not resolve the integrand of a population
   whose density differs from it by many orders of magnitude, so the bounds must not contain
   such populations.
+- Fixed grid: with [[numcosmo|NcGalaxyShapeFactorSpectral:interp-fixed-tol]] positive
+  (default $10^{-10}$), the integrals of a table are not adaptive. Eq. (5) is computed on one
+  grid of $\zeta$ for every shear of the table: $K$ equal radial panels of $[0, 1]$ times
+  $n_\theta$ angles $2\pi j / n_\theta$, the trapezoidal rule of the periodic $\theta$. In the
+  intrinsic frame the two ends of the density of $r$ stay at $r = 0$ and $r = 1$ for every
+  shear, and only the noise factor moves with $g$; it is analytic in $g$ for $|g| < 1$, so the
+  quadrature error of a fixed grid is an analytic function of $g$ that adds no structure to
+  the table (in the frame of the sheared ellipticity the noise factor is fixed instead, but
+  the singular point $\chi_I = 0$ of a population with $\alpha < 2$ moves with $g$). Without
+  population variables each panel holds a Gauss--Jacobi rule of 12 points with the exponents
+  $a$ and $b$ of the population on the first and the last panel (Gauss--Legendre on the
+  others). With population variables each panel holds 24 Chebyshev points, whose weights
+  against $r^a (1 - r)^b$ are those of the interpolating polynomial, so that the points do
+  not depend on the population: for each shear the sums over $\theta$ at each radius are
+  computed once, and each population point of the call is one sum over the radii with its
+  own weights. The grid of a galaxy is chosen once, on the $3 \times 3$ shears of the
+  corners, edge midpoints and center of the region of the table (with population
+  variables, for the populations at the corners and the center of their box, keeping the
+  largest grid): $K$ starts at $2^{\lfloor \log_2 (0.4 / \sigma_\mathrm{noise}) \rfloor}$ and
+  $n_\theta$ at 16, and they double until $\ln P$ on the grid kept, $K$ panels and
+  $n_\theta / 2$ angles, differs by at most the tolerance from $\ln P$ with $n_\theta$ angles
+  and from $\ln P$ with $2 K$ panels. The angles $2\pi j / n_\theta$ make the even ones the
+  grid kept itself. The error of the angular rule oscillates in $g$, since the peak of the
+  noise factor moves in $\theta$ with the shear, so between the test shears it can exceed
+  the test by a factor of about 30. With the default tolerance the largest errors of the
+  tables of HSC HWL16a-002 (Beta population; masses, concentration, center and $\alpha$,
+  $\beta$ free; also without the range restriction, sampled where $|g|$ is largest) equal
+  those of the tables of the adaptive integrals, $5 \times 10^{-9}$ to
+  $3 \times 10^{-8}$, which are those of the interpolation, while $10^{-9}$ gave up to
+  $3.5 \times 10^{-8}$ in the tables of shear alone. A galaxy whose region reaches
+  $|g| > 0.9$, where the noise factor narrows in $\zeta$, or whose grid would exceed $2^{17}$
+  points, takes the adaptive integrals; so does every galaxy with the tolerance 0.
 - Compression: a table with population variables is compressed after its build. Each of
   its panels is replaced by a Tucker panel when one holds fewer numbers and changes
   $\ln P$ by at most $f_\mathrm{c}$ times `interp-abstol`
