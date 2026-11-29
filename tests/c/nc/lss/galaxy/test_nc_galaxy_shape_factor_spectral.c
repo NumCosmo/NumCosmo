@@ -913,6 +913,22 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
   g_assert_cmpfloat (ln_P, !=, ln_P_prev);
   g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 2.0 * TEST_SPECTRAL_INTERP_TOL);
 
+  /* A tighter fixed grid: the grid may be the same, since its error drops by orders per doubling */
+  ln_P_prev = ln_P;
+  nc_galaxy_shape_factor_spectral_set_interp_fixed_tol (gsfs, 1.0e-11);
+  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  ln_P = nc_galaxy_shape_factor_eval_ln_marginal (gsf, test->pop, data, g1, g2, e1, e2);
+  g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 2.0 * TEST_SPECTRAL_INTERP_TOL);
+  g_assert_cmpfloat_with_epsilon (ln_P, nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, data->pop_data, g1, g2, e1, e2, s), TEST_SPECTRAL_INTERP_TOL);
+
+  /* Without the fixed grid the interpolant takes the adaptive integrals, which reltol controls */
+  ln_P_prev = ln_P;
+  nc_galaxy_shape_factor_spectral_set_interp_fixed_tol (gsfs, 0.0);
+  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  ln_P = nc_galaxy_shape_factor_eval_ln_marginal (gsf, test->pop, data, g1, g2, e1, e2);
+  g_assert_cmpfloat (ln_P, !=, ln_P_prev);
+  g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 2.0 * TEST_SPECTRAL_INTERP_TOL);
+
   ln_P_prev = ln_P;
   nc_galaxy_shape_factor_spectral_set_reltol (gsfs, 1.0e-7);
   nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
