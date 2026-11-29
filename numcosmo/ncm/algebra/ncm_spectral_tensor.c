@@ -160,6 +160,7 @@ typedef struct _NcmSpectralTensorPanel
 } NcmSpectralTensorPanel;
 
 static inline gboolean _ncm_spectral_tensor_tucker_points_from_factors (const guint *K, const guint *r, const guint nf);
+static gdouble _ncm_spectral_tensor_dense_point (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, const gdouble *x);
 
 struct _NcmSpectralTensor
 {
@@ -2168,6 +2169,185 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
 }
 
 /*
+ * The series of a panel of two variables, K0 x K1 coefficients c (k0 running fastest), at W
+ * points at once (s0[w], s1[w]) by nested Clenshaw recurrences: the outer one over k1 of the
+ * rows R_{k1} (s0), each the inner one over k0. The rows are taken two at a time, two
+ * independent inner recurrences per point that the processor overlaps. Nothing is stored but
+ * the recurrences, unlike _ncm_spectral_tensor_lanes(). W is a constant at the call site.
+ */
+static inline __attribute__ ((always_inline)) void
+
+_ncm_spectral_tensor_clenshaw2 (const gdouble *c, const guint K0, const guint K1, const guint W,
+                                const gdouble *s0, const gdouble *s1, gdouble *out)
+{
+  gdouble s02[8], s12[8], B1[8], B2[8];
+  gint l = (gint) K1 - 1;
+  guint w;
+
+  #pragma omp simd
+
+  for (w = 0; w < W; w++)
+  {
+    s02[w] = 2.0 * s0[w];
+    s12[w] = 2.0 * s1[w];
+    B1[w]  = 0.0;
+    B2[w]  = 0.0;
+  }
+
+  for ( ; l >= 1; l -= 2)
+  {
+    const gdouble *ra = c + (gsize) l * K0;
+    const gdouble *rb = c + (gsize) (l - 1) * K0;
+    gdouble a1[8], a2[8], b1[8], b2[8];
+    gint k;
+
+    #pragma omp simd
+
+    for (w = 0; w < W; w++)
+      a1[w] = a2[w] = b1[w] = b2[w] = 0.0;
+
+    for (k = (gint) K0 - 1; k >= 1; k--)
+    {
+      const gdouble ca = ra[k];
+      const gdouble cb = rb[k];
+
+      #pragma omp simd
+
+      for (w = 0; w < W; w++)
+      {
+        const gdouble a0 = s02[w] * a1[w] - a2[w] + ca;
+        const gdouble b0 = s02[w] * b1[w] - b2[w] + cb;
+
+        a2[w] = a1[w];
+        a1[w] = a0;
+        b2[w] = b1[w];
+        b1[w] = b0;
+      }
+    }
+
+    #pragma omp simd
+
+    for (w = 0; w < W; w++)
+    {
+      const gdouble Ra = s0[w] * a1[w] - a2[w] + ra[0];
+      const gdouble Rb = s0[w] * b1[w] - b2[w] + rb[0];
+      const gdouble Bl = s12[w] * B1[w] - B2[w] + Ra;
+
+      if (l - 1 > 0)
+      {
+        const gdouble Bm = s12[w] * Bl - B1[w] + Rb;
+
+        B2[w] = Bl;
+        B1[w] = Bm;
+      }
+      else
+      {
+        out[w] = s1[w] * Bl - B1[w] + Rb;
+      }
+    }
+  }
+
+  if (l == 0)
+  {
+    gdouble a1[8], a2[8];
+    gint k;
+
+    #pragma omp simd
+
+    for (w = 0; w < W; w++)
+      a1[w] = a2[w] = 0.0;
+
+    for (k = (gint) K0 - 1; k >= 1; k--)
+    {
+      const gdouble ca = c[k];
+
+      #pragma omp simd
+
+      for (w = 0; w < W; w++)
+      {
+        const gdouble a0 = s02[w] * a1[w] - a2[w] + ca;
+
+        a2[w] = a1[w];
+        a1[w] = a0;
+      }
+    }
+
+    #pragma omp simd
+
+    for (w = 0; w < W; w++)
+      out[w] = s1[w] * B1[w] - B2[w] + (s0[w] * a1[w] - a2[w] + c[0]);
+  }
+}
+
+
+/*
+ * The series of a DENSE panel of two variables with K0 x K1 coefficients c on [lower, upper]
+ * at the n points of x (two values each), for blocks small enough
+ * (_ncm_spectral_tensor_use_clenshaw2()): passes of 8 points by the nested Clenshaw
+ * recurrences, then of 4, 2 or 3 points left padded to 4 by repeating the last one. Returns the
+ * number of points left, 0 or 1: one point padded to 4 costs more than the single-point kernels,
+ * which the caller uses for it. Not inlined, so that it leaves the code of the other kernels as
+ * it was.
+ */
+static __attribute__ ((noinline)) guint
+_ncm_spectral_tensor_clenshaw2_points (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper,
+                                       guint n, const gdouble *x, gdouble *fval)
+{
+  const gdouble a0 = lower[0] + upper[0], i0 = 1.0 / (upper[0] - lower[0]);
+  const gdouble a1 = lower[1] + upper[1], i1 = 1.0 / (upper[1] - lower[1]);
+  gdouble s0[8], s1[8], o[8];
+  guint j;
+
+  while (n >= 8)
+  {
+    for (j = 0; j < 8; j++)
+    {
+      s0[j] = (2.0 * x[2 * j] - a0) * i0;
+      s1[j] = (2.0 * x[2 * j + 1] - a1) * i1;
+    }
+
+    _ncm_spectral_tensor_clenshaw2 (c, K[0], K[1], 8, s0, s1, fval);
+
+    x    += 16;
+    fval += 8;
+    n    -= 8;
+  }
+
+  while (n >= 2)
+  {
+    const guint m = MIN (n, 4);
+
+    for (j = 0; j < 4; j++)
+    {
+      const guint jj = MIN (j, m - 1);
+
+      s0[j] = (2.0 * x[2 * jj] - a0) * i0;
+      s1[j] = (2.0 * x[2 * jj + 1] - a1) * i1;
+    }
+
+    _ncm_spectral_tensor_clenshaw2 (c, K[0], K[1], 4, s0, s1, o);
+
+    for (j = 0; j < m; j++)
+      fval[j] = o[j];
+
+    x    += 2 * m;
+    fval += m;
+    n    -= m;
+  }
+
+  return n;
+}
+
+/* Where the nested Clenshaw recurrences beat the values T_k of _ncm_spectral_tensor_lanes() */
+#define NCM_SPECTRAL_TENSOR_CLENSHAW2_MAX (400)
+
+static inline gboolean
+_ncm_spectral_tensor_use_clenshaw2 (const guint *K, const guint nf, const guint n)
+{
+  return (nf == 2) && (n >= 2) && ((gsize) K[0] * K[1] <= NCM_SPECTRAL_TENSOR_CLENSHAW2_MAX);
+}
+
+/*
  * The series of panel p at the n consecutive points of x, for n_vars from one to four and at
  * most NCM_SPECTRAL_TENSOR_LANES_K_MAX coefficients in each variable: passes of 8 points,
  * then one of 4, then the points left one at a time. Always inlined, n_vars a constant.
@@ -2235,6 +2415,19 @@ _ncm_spectral_tensor_eval_on_array (NcmSpectralTensor *st, guint p, guint n, con
                        (g_array_index (st->panels, NcmSpectralTensorPanel, p).format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE);
   guint i, j;
 
+  if (_ncm_spectral_tensor_use_clenshaw2 (K, n_vars, n) &&
+      (g_array_index (st->panels, NcmSpectralTensorPanel, p).format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE))
+  {
+    const NcmSpectralTensorPanel *pn = &g_array_index (st->panels, NcmSpectralTensorPanel, p);
+    const gdouble *lower             = &g_array_index (st->node_bounds, gdouble, (gsize) 4 * pn->node);
+    const gdouble *c                 = &g_array_index (st->coeffs, gdouble, pn->offset);
+
+    if (_ncm_spectral_tensor_clenshaw2_points (c, K, lower, lower + 2, n, x, fval) == 1)
+      fval[n - 1] = ncm_spectral_tensor_eval_on (st, p, 2, &x[2 * (n - 1)]);
+
+    return;
+  }
+
   for (i = 0; lanes && (i < n_vars); i++)
     lanes = (K[i] <= NCM_SPECTRAL_TENSOR_LANES_K_MAX);
 
@@ -2288,6 +2481,7 @@ typedef struct _NcmSpectralTensorKept
   gdouble factor_point;
   gdouble lane_point;
   gdouble one_point;
+  gdouble pass4;
   gdouble expand_cost;
   gdouble size;
 } NcmSpectralTensorKept;
@@ -2455,6 +2649,13 @@ static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_ru
 #define NCM_SPECTRAL_TENSOR_COST_DENSE_T (1.2)
 #define NCM_SPECTRAL_TENSOR_COST_EXPAND_FIXED (500.0)
 #define NCM_SPECTRAL_TENSOR_COST_EXPAND_OP (1.5)
+/* Two free variables with K0 K1 <= NCM_SPECTRAL_TENSOR_CLENSHAW2_MAX: the nested Clenshaw
+ * recurrences, a + b K0 K1 per point in passes of 8, c + d K0 K1 per (padded) pass of 4,
+ * fitted on the 2-variable array cells of K 5, 9 and 17 */
+#define NCM_SPECTRAL_TENSOR_COST_C2_POINT (8.1)
+#define NCM_SPECTRAL_TENSOR_COST_C2_LANE (0.224)
+#define NCM_SPECTRAL_TENSOR_COST_C2_PASS4 (125.0)
+#define NCM_SPECTRAL_TENSOR_COST_C2_PASS4_OP (1.78)
 
 /* The costs of the entry ke of a TUCKER panel of K coefficients and ranks r in nf free variables (see above) */
 static void
@@ -2488,8 +2689,18 @@ _ncm_spectral_tensor_tucker_costs (const guint *K, const guint *r, const guint n
   }
 
   ke->factor_point = NCM_SPECTRAL_TENSOR_COST_FACTOR_POINT + NCM_SPECTRAL_TENSOR_COST_FACTOR_OP * F;
-  ke->lane_point   = NCM_SPECTRAL_TENSOR_COST_DENSE_POINT + NCM_SPECTRAL_TENSOR_COST_DENSE_LANE * Kprod + NCM_SPECTRAL_TENSOR_COST_DENSE_T * Ksum;
   ke->one_point    = NCM_SPECTRAL_TENSOR_COST_DENSE_ONE_POINT + NCM_SPECTRAL_TENSOR_COST_DENSE_ONE * Kprod + NCM_SPECTRAL_TENSOR_COST_DENSE_T * Ksum;
+
+  if (_ncm_spectral_tensor_use_clenshaw2 (K, nf, 2))
+  {
+    ke->lane_point = NCM_SPECTRAL_TENSOR_COST_C2_POINT + NCM_SPECTRAL_TENSOR_COST_C2_LANE * Kprod;
+    ke->pass4      = NCM_SPECTRAL_TENSOR_COST_C2_PASS4 + NCM_SPECTRAL_TENSOR_COST_C2_PASS4_OP * Kprod;
+  }
+  else
+  {
+    ke->lane_point = NCM_SPECTRAL_TENSOR_COST_DENSE_POINT + NCM_SPECTRAL_TENSOR_COST_DENSE_LANE * Kprod + NCM_SPECTRAL_TENSOR_COST_DENSE_T * Ksum;
+    ke->pass4      = 4.0 * ke->lane_point;
+  }
   ke->expand_cost  = NCM_SPECTRAL_TENSOR_COST_EXPAND_FIXED + NCM_SPECTRAL_TENSOR_COST_EXPAND_OP * E;
   ke->size         = Kprod;
   ke->costed       = TRUE;
@@ -2529,6 +2740,14 @@ static void __attribute__ ((noinline))
 
 _ncm_spectral_tensor_block_run (const gdouble *block, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, const guint n, const gdouble *x, gdouble *fval)
 {
+  if (_ncm_spectral_tensor_use_clenshaw2 (K, nf, n))
+  {
+    if (_ncm_spectral_tensor_clenshaw2_points (block, K, lower, upper, n, x, fval) == 1)
+      fval[n - 1] = _ncm_spectral_tensor_dense_point (block, K, lower, upper, 2, &x[2 * (n - 1)]);
+
+    return;
+  }
+
   _ncm_spectral_tensor_dense_run (block, K, lower, upper, nf, n, x, fval);
 }
 
@@ -2579,21 +2798,34 @@ _ncm_spectral_tensor_eval_points (NcmSpectralTensor *st, const guint m, const gd
 
   while (j < n_points)
   {
-    guint p_next = p;
-    guint run    = 1;
+    const gdouble *p_lower = &g_array_index (st->node_bounds, gdouble,
+                                             (gsize) 2 * n_vars * g_array_index (st->panels, NcmSpectralTensorPanel, p).node);
+    const gdouble *p_upper = p_lower + n_vars;
+    guint p_next           = p;
+    guint run              = 1;
 
-    /* The run of points after j on the panel of j, and the panel of the point that ends it */
+    /* The run of points after j on the panel of j, and the panel of the point that ends it. A
+     * point inside the bounds of the panel, [lower, upper) as ncm_spectral_tensor_find_panel()
+     * assigns the edges, is on it without a search; the fixed values are on it already */
     while (j + run < n_points)
     {
       const gdouble *xj = &x[(gsize) nf * (j + run)];
+      gboolean inside   = TRUE;
+      guint i;
 
-      if (m > 0)
-        memcpy (full, xj, sizeof (gdouble) * nf);
+      for (i = 0; i < nf; i++)
+        inside = inside && (xj[i] >= p_lower[i]) && (xj[i] < p_upper[i]);
 
-      p_next = ncm_spectral_tensor_find_panel (st, n_vars, (m > 0) ? full : xj);
+      if (!inside)
+      {
+        if (m > 0)
+          memcpy (full, xj, sizeof (gdouble) * nf);
 
-      if (p_next != p)
-        break;
+        p_next = ncm_spectral_tensor_find_panel (st, n_vars, (m > 0) ? full : xj);
+
+        if (p_next != p)
+          break;
+      }
 
       run++;
     }
@@ -3023,6 +3255,35 @@ _ncm_spectral_tensor_tucker_factors (const gdouble *U, const guint *K, const gui
  * run is expanded when its own extra cost reaches that of the expansion. The work of the thread
  * is *swp, got here when NULL. Not inlined: inside the run loop it made the DENSE runs slower.
  */
+/*
+ * The cost of a run of n points on the expanded block (_ncm_spectral_tensor_block_run()): the
+ * nested Clenshaw passes of 8 and of 4 (2 or 3 points padded), or the lanes' passes of 8 and one
+ * of 4; a point left alone takes the single-point kernels.
+ */
+static gdouble
+_ncm_spectral_tensor_dense_run_cost (const NcmSpectralTensorKept *ke, const guint *K, const guint nf, const guint n)
+{
+  const guint n8 = n / 8;
+  guint rem      = n % 8;
+  gdouble cost   = 8.0 * n8 * ke->lane_point;
+
+  if (_ncm_spectral_tensor_use_clenshaw2 (K, nf, n))
+  {
+    while (rem >= 2)
+    {
+      cost += ke->pass4;
+      rem  -= MIN (rem, 4);
+    }
+  }
+  else if (rem >= 4)
+  {
+    cost += ke->pass4;
+    rem  -= 4;
+  }
+
+  return cost + rem * ke->one_point;
+}
+
 static void __attribute__ ((noinline))
 
 _ncm_spectral_tensor_tucker_run (NcmSpectralTensor *st, guint p, const guint m, const gdouble *x_fixed, NcmSpectralTensorWork **swp, const guint n,
@@ -3053,8 +3314,7 @@ _ncm_spectral_tensor_tucker_run (NcmSpectralTensor *st, guint p, const guint m, 
 
   {
     /* The extra cost of the run from the factors (negative when they are cheaper) */
-    const guint n_lanes = 8 * (n / 8) + ((n % 8 >= 4) ? 4 : 0);
-    const gdouble extra = n * ke->factor_point - n_lanes * ke->lane_point - (n - n_lanes) * ke->one_point;
+    const gdouble extra = n * ke->factor_point - _ncm_spectral_tensor_dense_run_cost (ke, K, nf, n);
     const gdouble spent = (ke->size <= NCM_SPECTRAL_TENSOR_KEPT_MAX_LEN) ? ke->spent : 0.0;
 
     if (kept ? (extra < 0.0) : (spent + extra < ke->expand_cost))
