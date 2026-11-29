@@ -50,12 +50,12 @@ from numcosmo_py.app.testing import plain_output
 from numcosmo_py.experiments.cluster_wl import (
     GalaxyZGen,
     ShapeFactorGen,
-    GalaxyPopGen,
+    GalaxyShapeDistGen,
     HaloProfileType,
     ClusterModel,
     HaloPositionData,
-    GalaxyPopGenBeta,
-    GalaxyPopGenGaussLocal,
+    GalaxyShapeDistGenBeta,
+    GalaxyShapeDistGenGaussLocal,
     GalaxyShapeFactorGenSpectral,
     DEFAULT_INTEG_OPTIONS,
     load_cluster_wl,
@@ -65,7 +65,7 @@ from numcosmo_py.experiments.cluster_wl import (
 from numcosmo_py.app.generate import (
     ClusterWL,
     load_wl_obs,
-    parse_pop_dist,
+    parse_shape_dist,
     parse_shape_factor,
 )
 from numcosmo_py.app.wl_catalog import shape_interp_tables_path
@@ -231,16 +231,16 @@ def fixture_shape_factor(request) -> tuple[str, dict]:
     return request.param, config
 
 
-@pytest.fixture(name="pop_dist")
-def fixture_pop_dist() -> tuple[str, dict]:
+@pytest.fixture(name="shape_dist")
+def fixture_shape_dist() -> tuple[str, dict]:
     """Fixture for the galaxy intrinsic-ellipticity population distribution.
 
     Every ShapeFactorGen scheme in ``shape_factor`` above is compatible with
-    a Gaussian population (see check_shape_pop_compat()), so this fixture
+    a Gaussian population (see check_shape_dist_compat()), so this fixture
     doesn't need to vary with the scheme the way shape_factor does.
     """
     config = {"sigma": uniform(0.2, 0.4)}
-    return GalaxyPopGen.GAUSS.value, config
+    return GalaxyShapeDistGen.GAUSS.value, config
 
 
 @pytest.fixture(name="shape_factor_bad", params=[s.value for s in ShapeFactorGen])
@@ -506,13 +506,13 @@ def test_cluster_wl_app_generate_redshift_bad(experiment_file, redshift_dist_bad
         ), f"Dataset file {dataset_file} should not exist."
 
 
-def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, pop_dist):
+def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, shape_dist):
     """Test the generation of the cluster WL app with specific shape factors."""
     s_factor = shape_factor[0]
     for key, value in shape_factor[1].items():
         s_factor += f" {key}={str(value)}"
-    p_dist = pop_dist[0]
-    for key, value in pop_dist[1].items():
+    p_dist = shape_dist[0]
+    for key, value in shape_dist[1].items():
         p_dist += f" {key}={str(value)}"
     result = runner.invoke(
         app,
@@ -521,7 +521,7 @@ def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, pop_dist):
             "cluster-wl",
             experiment_file.as_posix(),
             f"--shape-factor={s_factor}",
-            f"--pop-dist={p_dist}",
+            f"--shape-dist={p_dist}",
             "--summary",
             "--seed=42",
         ],
@@ -546,7 +546,7 @@ def test_cluster_wl_app_generate_shape(experiment_file, shape_factor, pop_dist):
     obs = cluster_data.peek_obs()
     s_dist_model = cast(Nc.GalaxyShapePopGauss, mset.peek_by_name("NcGalaxyShapePop"))
 
-    assert s_dist_model["sigma"] == pop_dist[1]["sigma"]
+    assert s_dist_model["sigma"] == shape_dist[1]["sigma"]
 
     m_sigma = shape_factor[1]["m_sigma"]
     for i in range(obs.len()):
@@ -612,21 +612,21 @@ def test_cluster_wl_app_generate_shape_factor_bogus_type(experiment_file):
     assert result.exit_code != 0, result.output
 
 
-@pytest.fixture(name="pop_dist_bad")
-def fixture_pop_dist_bad() -> tuple[str, list[dict]]:
+@pytest.fixture(name="shape_dist_bad")
+def fixture_shape_dist_bad() -> tuple[str, list[dict]]:
     """Fixture for the galaxy population distribution bad configuration."""
     config: list[dict] = [
         {"sigma": "c"},
         {"sigma": -0.1},
         {"a": None},
     ]
-    return GalaxyPopGen.GAUSS.value, config
+    return GalaxyShapeDistGen.GAUSS.value, config
 
 
-def test_cluster_wl_app_generate_pop_bad(experiment_file, pop_dist_bad):
+def test_cluster_wl_app_generate_pop_bad(experiment_file, shape_dist_bad):
     """Test the generation of the cluster WL app with bad population configuration."""
-    for bad_config in pop_dist_bad[1]:
-        p_dist = pop_dist_bad[0]
+    for bad_config in shape_dist_bad[1]:
+        p_dist = shape_dist_bad[0]
         for key, value in bad_config.items():
             p_dist += f" {key}={str(value)}"
         result = runner.invoke(
@@ -635,7 +635,7 @@ def test_cluster_wl_app_generate_pop_bad(experiment_file, pop_dist_bad):
                 "generate",
                 "cluster-wl",
                 experiment_file.as_posix(),
-                f"--pop-dist={p_dist}",
+                f"--shape-dist={p_dist}",
             ],
         )
         assert result.exit_code != 0, result.output
@@ -650,34 +650,40 @@ def test_cluster_wl_app_generate_pop_bad(experiment_file, pop_dist_bad):
         ), f"Dataset file {dataset_file} should not exist."
 
 
-def test_cluster_wl_app_generate_pop_dist_bogus_type(experiment_file):
-    """Test the generation of the cluster WL app with an unknown --pop-dist type."""
+def test_cluster_wl_app_generate_shape_dist_bogus_type(experiment_file):
+    """Test the generation of the cluster WL app with an unknown --shape-dist type."""
     result = runner.invoke(
         app,
         [
             "generate",
             "cluster-wl",
             experiment_file.as_posix(),
-            "--pop-dist=bogus",
+            "--shape-dist=bogus",
         ],
     )
     assert result.exit_code != 0, result.output
 
 
-def test_cluster_wl_app_generate_shape_pop_incompatible(experiment_file):
-    """Test that an incompatible scheme/pop_dist combination fails cleanly."""
+@pytest.mark.parametrize(
+    "factor, dist",
+    [
+        ("var_add", "beta"),
+    ],
+)
+def test_cluster_wl_app_generate_shape_dist_incompatible(experiment_file, factor, dist):
+    """An incompatible shape factor and shape distribution fail as a usage error."""
     result = runner.invoke(
         app,
         [
             "generate",
             "cluster-wl",
             experiment_file.as_posix(),
-            "--shape-factor=var_add",
-            "--pop-dist=beta",
+            f"--shape-factor={factor}",
+            f"--shape-dist={dist}",
         ],
     )
     assert result.exit_code != 0, result.output
-    assert "nc_galaxy_shape_pop_get_sigma" in plain_output(result.output)
+    assert "cannot evaluate with the shape distribution" in plain_output(result.output)
 
     dataset_file = experiment_file.with_suffix(".dataset.gvar")
 
@@ -703,13 +709,13 @@ def test_cluster_model_position_data():
     assert reported.z == pytest.approx(position.z)
 
 
-def test_galaxy_pop_gen_beta_get_shape_pop():
-    """GalaxyPopGenBeta.get_shape_pop() returns the live NcGalaxyShapePopBeta
+def test_galaxy_shape_dist_gen_beta_get_shape_pop():
+    """GalaxyShapeDistGenBeta.get_shape_pop() returns the live NcGalaxyShapePopBeta
     it built, with alpha/beta already set -- e.g. for get_mean()/
     get_concentration() reporting, not otherwise exercised by any CLI-level
     test (those only inspect the model after a yaml round-trip)."""
-    pop_gen = GalaxyPopGenBeta(alpha=2.0, beta=5.0)
-    pop = pop_gen.get_shape_pop()
+    shape_dist_gen = GalaxyShapeDistGenBeta(alpha=2.0, beta=5.0)
+    pop = shape_dist_gen.get_shape_pop()
 
     assert isinstance(pop, Nc.GalaxyShapePopBeta)
     assert pop["alpha"] == 2.0
@@ -756,12 +762,12 @@ def test_cluster_wl_load_app_missing_ra_dec_columns(experiment_file, tmp_path: P
 
 
 def test_cluster_wl_app_generate_pop_gauss_local(experiment_file):
-    """Test the generation of the cluster WL app with --pop-dist=gauss_local.
+    """Test the generation of the cluster WL app with --shape-dist=gauss_local.
 
     GaussLocal reads a per-galaxy e_rms catalog column instead of a global
-    model parameter -- the only ``GalaxyPopGen`` branch not otherwise
+    model parameter -- the only ``GalaxyShapeDistGen`` branch not otherwise
     exercised by ``test_cluster_wl_app_generate_shape`` (which only sweeps
-    Gauss). Covers ``GalaxyPopGenGaussLocal``'s constructor/model_post_init/
+    Gauss). Covers ``GalaxyShapeDistGenGaussLocal``'s constructor/model_post_init/
     register_models/get_mfuncs/write_calib.
     """
     result = runner.invoke(
@@ -770,7 +776,7 @@ def test_cluster_wl_app_generate_pop_gauss_local(experiment_file):
             "generate",
             "cluster-wl",
             experiment_file.as_posix(),
-            "--pop-dist=gauss_local sigma=0.3 std_sigma=0.05",
+            "--shape-dist=gauss_local sigma=0.3 std_sigma=0.05",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -789,14 +795,14 @@ def test_cluster_wl_app_generate_pop_gauss_local(experiment_file):
 
 
 def test_cluster_wl_app_generate_pop_beta(experiment_file):
-    """Test the generation of the cluster WL app with --pop-dist=beta,
+    """Test the generation of the cluster WL app with --shape-dist=beta,
     alpha/beta free.
 
     Beta requires a scheme that doesn't linearize around a Gaussian (see
-    ``check_shape_pop_compat()``) -- spectral qualifies. Covers
-    ``GalaxyPopGenBeta``'s get_shape_pop/register_models/get_mfuncs, and
+    ``check_shape_dist_compat()``) -- spectral qualifies. Covers
+    ``GalaxyShapeDistGenBeta``'s get_shape_pop/register_models/get_mfuncs, and
     ``mfunc_oa.add(func)`` in generate.py's own ``_build_experiment`` (the
-    only ``GalaxyPopGen`` variant with non-empty ``get_mfuncs()``), plus
+    only ``GalaxyShapeDistGen`` variant with non-empty ``get_mfuncs()``), plus
     the ``NcGalaxyShapePopBeta:mode``/``:e_rms`` ``NcmMSetFuncList`` entries
     read back from the written ``.functions.yaml`` -- present because alpha
     and beta are explicitly freed here (see the fixed-alpha/beta counterpart
@@ -809,7 +815,7 @@ def test_cluster_wl_app_generate_pop_beta(experiment_file):
             "cluster-wl",
             experiment_file.as_posix(),
             "--shape-factor=spectral",
-            "--pop-dist=beta alpha=2.0 beta=3.0",
+            "--shape-dist=beta alpha=2.0 beta=3.0",
             "--parameter-list=NcGalaxyShapePop:alpha",
             "--parameter-list=NcGalaxyShapePop:beta",
         ],
@@ -846,7 +852,7 @@ def test_cluster_wl_app_generate_pop_beta(experiment_file):
 
 
 def test_cluster_wl_app_generate_pop_beta_fixed_no_mfuncs(experiment_file):
-    """--pop-dist=beta with alpha/beta both fixed (the default
+    """--shape-dist=beta with alpha/beta both fixed (the default
     --parameter-list doesn't mention them) must skip mode/e_rms entirely:
     with alpha/beta fixed those would just be the same constant repeated on
     every catalog row of a later MC/MCMC run."""
@@ -857,7 +863,7 @@ def test_cluster_wl_app_generate_pop_beta_fixed_no_mfuncs(experiment_file):
             "cluster-wl",
             experiment_file.as_posix(),
             "--shape-factor=spectral",
-            "--pop-dist=beta alpha=2.0 beta=5.0",
+            "--shape-dist=beta alpha=2.0 beta=5.0",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -1769,7 +1775,7 @@ def test_wl_catalog_shape_interp(tmp_path: Path, real_wl_obs_file_with_meta):
     the integrals, within the tolerance of the interpolants."""
     prepared = tmp_path / "prepared.gvar"
     result = _shape_interp(
-        prepared, real_wl_obs_file_with_meta, "--pop-dist=beta alpha=1.8 beta=2.1"
+        prepared, real_wl_obs_file_with_meta, "--shape-dist=beta alpha=1.8 beta=2.1"
     )
     assert result.exit_code == 0, result.output
     assert "interpolants of 20 galaxies" in plain_output(result.output)
@@ -1807,7 +1813,7 @@ def test_wl_catalog_shape_interp(tmp_path: Path, real_wl_obs_file_with_meta):
             exp_original.as_posix(),
             f"--data-file={real_wl_obs_file_with_meta.as_posix()}",
             "--shape-factor=spectral ellip_conv=trace ellip_coord=celestial",
-            "--pop-dist=beta alpha=1.8 beta=2.1",
+            "--shape-dist=beta alpha=1.8 beta=2.1",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -1884,7 +1890,7 @@ def test_wl_catalog_cheb_grid_and_shape_interp(
 ):
     """The grid and the interpolants are independent: one call builds both, either may be
     built first, and the catalog keeps both."""
-    pop = "--pop-dist=gauss sigma=0.3"
+    pop = "--shape-dist=gauss sigma=0.3"
 
     both = tmp_path / "both.gvar"
     result = _tables(
@@ -1917,9 +1923,9 @@ def test_wl_catalog_cheb_grid_and_shape_interp(
     "args, message",
     [
         ([], "choose at least one table"),
-        (["--cheb-grid", "--pop-dist=gauss sigma=0.3"], "--free-pop apply only to"),
+        (["--cheb-grid", "--shape-dist=gauss sigma=0.3"], "--free-pop apply only to"),
         (["--cheb-grid", "--free-pop"], "--free-pop apply only to"),
-        (["--shape-interp"], "--shape-interp needs --pop-dist"),
+        (["--shape-interp"], "--shape-interp needs --shape-dist"),
     ],
 )
 def test_wl_catalog_tables_options(
@@ -1939,7 +1945,7 @@ def test_wl_catalog_cheb_grid_other_directory(
     prepared = tmp_path / "prepared.gvar"
     assert (
         _shape_interp(
-            prepared, real_wl_obs_file_with_meta, "--pop-dist=gauss sigma=0.3"
+            prepared, real_wl_obs_file_with_meta, "--shape-dist=gauss sigma=0.3"
         ).exit_code
         == 0
     )
@@ -1965,7 +1971,7 @@ def test_wl_catalog_shape_interp_free_pop(tmp_path: Path):
     )
     prepared = tmp_path / "prepared.gvar"
     result = _shape_interp(
-        prepared, small_obs_file, "--pop-dist=gauss sigma=0.3", "--free-pop"
+        prepared, small_obs_file, "--shape-dist=gauss sigma=0.3", "--free-pop"
     )
     assert result.exit_code == 0, result.output
     assert "sigma free" in plain_output(result.output)
@@ -1995,7 +2001,7 @@ def test_wl_catalog_shape_interp_free_pop(tmp_path: Path):
             small_obs_file,
             [
                 "--shape-factor=spectral ellip_conv=trace ellip_coord=celestial",
-                "--pop-dist=gauss sigma=0.3",
+                "--shape-dist=gauss sigma=0.3",
                 "--parameter-list=NcGalaxyShapePop:sigma",
             ],
         ),
@@ -2054,7 +2060,7 @@ def test_cluster_wl_load_record_settings(tmp_path: Path):
         "spectral ellip_conv=trace ellip_coord=celestial interp_abstol=1e-3 "
         "interp_pop_level_cap=3"
     )
-    _p, pop_gen = parse_pop_dist("gauss sigma=0.3")
+    _p, shape_dist_gen = parse_shape_dist("gauss sigma=0.3")
     exp = load_cluster_wl(
         obs=obs,
         cluster_ra=None,
@@ -2067,7 +2073,7 @@ def test_cluster_wl_load_record_settings(tmp_path: Path):
         r_min=ClusterWL.r_min,
         r_max=ClusterWL.r_max,
         shape_gen=shape_gen,
-        pop_gen=pop_gen,
+        shape_dist_gen=shape_dist_gen,
         integ_options=DEFAULT_INTEG_OPTIONS,
         summary=False,
     )
@@ -2124,11 +2130,11 @@ def test_wl_catalog_shape_interp_replaces_record(
     second = tmp_path / "second.gvar"
     assert (
         _shape_interp(
-            first, real_wl_obs_file_with_meta, "--pop-dist=gauss sigma=0.3"
+            first, real_wl_obs_file_with_meta, "--shape-dist=gauss sigma=0.3"
         ).exit_code
         == 0
     )
-    result = _shape_interp(second, first, "--pop-dist=gauss sigma=0.2")
+    result = _shape_interp(second, first, "--shape-dist=gauss sigma=0.2")
     assert result.exit_code == 0, result.output
 
     ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
@@ -2143,7 +2149,7 @@ def test_wl_catalog_shape_interp_replaces_record(
     [
         (
             [
-                "--pop-dist=gauss sigma=0.3",
+                "--shape-dist=gauss sigma=0.3",
                 "--shape-factor=var_add ellip_conv=trace ellip_coord=celestial",
             ],
             "spectral",
@@ -2160,12 +2166,12 @@ def test_wl_catalog_shape_interp_bad_shape_factor(
 
 
 @pytest.mark.parametrize(
-    "args", [["--pop-dist="], ["--pop-dist=gauss sigma=0.3", "--shape-factor="]]
+    "args", [["--shape-dist="], ["--shape-dist=gauss sigma=0.3", "--shape-factor="]]
 )
 def test_wl_catalog_shape_interp_empty_option(
     tmp_path: Path, real_wl_obs_file_with_meta, args
 ):
-    """An empty --pop-dist or --shape-factor is a usage error."""
+    """An empty --shape-dist or --shape-factor is a usage error."""
     result = _shape_interp(tmp_path / "out.gvar", real_wl_obs_file_with_meta, *args)
     assert result.exit_code != 0
     assert not isinstance(result.exception, IndexError)
@@ -2174,7 +2180,9 @@ def test_wl_catalog_shape_interp_empty_option(
 def test_wl_catalog_shape_interp_bad_suffix(tmp_path: Path, real_wl_obs_file_with_meta):
     """The output must be a .gvar file."""
     result = _shape_interp(
-        tmp_path / "out.yaml", real_wl_obs_file_with_meta, "--pop-dist=gauss sigma=0.3"
+        tmp_path / "out.yaml",
+        real_wl_obs_file_with_meta,
+        "--shape-dist=gauss sigma=0.3",
     )
     assert result.exit_code != 0
 
@@ -2182,7 +2190,7 @@ def test_wl_catalog_shape_interp_bad_suffix(tmp_path: Path, real_wl_obs_file_wit
 @pytest.mark.parametrize(
     "args",
     [
-        ["--pop-dist=gauss sigma=0.3"],
+        ["--shape-dist=gauss sigma=0.3"],
         ["--shape-factor=spectral ellip_conv=trace ellip_coord=celestial"],
         ["--parameter-list=NcGalaxyShapePop:sigma"],
     ],
@@ -2195,7 +2203,7 @@ def test_cluster_wl_load_app_prepared_catalog_rejects(
     prepared = tmp_path / "prepared.gvar"
     assert (
         _shape_interp(
-            prepared, real_wl_obs_file_with_meta, "--pop-dist=gauss sigma=0.3"
+            prepared, real_wl_obs_file_with_meta, "--shape-dist=gauss sigma=0.3"
         ).exit_code
         == 0
     )
@@ -2221,7 +2229,9 @@ def test_cluster_wl_load_app_prepared_catalog_other_dir(tmp_path: Path):
     )
     prepared = tmp_path / "prepared.gvar"
     assert (
-        _shape_interp(prepared, small_obs_file, "--pop-dist=gauss sigma=0.3").exit_code
+        _shape_interp(
+            prepared, small_obs_file, "--shape-dist=gauss sigma=0.3"
+        ).exit_code
         == 0
     )
     other = tmp_path / "other"
@@ -2272,7 +2282,7 @@ def test_shape_interp_gens():
     beta["beta"] = 2.4
     gens = shape_interp_gens(_obs_with_source(beta))
     assert gens is not None
-    shape_gen, pop_gen = gens
+    shape_gen, shape_dist_gen = gens
     assert isinstance(shape_gen, GalaxyShapeFactorGenSpectral)
     assert shape_gen.ellip_conv.genum == Nc.GalaxyWLObsEllipConv.TRACE_DET
     assert shape_gen.interp_abstol == 2.0e-5
@@ -2281,12 +2291,12 @@ def test_shape_interp_gens():
     assert shape_gen.interp_pop_level_min == 1
     assert shape_gen.interp_pop_level_cap == 4
     assert not shape_gen.interp_pop_one_integral
-    assert isinstance(pop_gen, GalaxyPopGenBeta)
-    assert (pop_gen.alpha, pop_gen.beta) == (1.6, 2.4)
+    assert isinstance(shape_dist_gen, GalaxyShapeDistGenBeta)
+    assert (shape_dist_gen.alpha, shape_dist_gen.beta) == (1.6, 2.4)
 
     gens = shape_interp_gens(_obs_with_source(Nc.GalaxyShapePopGaussLocal.new()))
     assert gens is not None
-    assert isinstance(gens[1], GalaxyPopGenGaussLocal)
+    assert isinstance(gens[1], GalaxyShapeDistGenGaussLocal)
 
     obs = Nc.GalaxyWLObs.new(
         Nc.GalaxyWLObsEllipConv.TRACE,

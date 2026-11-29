@@ -317,10 +317,9 @@ class GalaxyShapeFactorGenBase(BaseModel):
     Per-galaxy measurement noise and additive/multiplicative calibration
     biases are drawn once (Gamma-distributed noise around a target mean,
     Gaussian calibration biases), then written as fixed per-galaxy inputs
-    ahead of ``NcDataClusterWLFactor.resample()``. The intrinsic-ellipticity
-    population is a separate, orthogonal choice -- see ``--pop-dist``/
-    ``GalaxyPopGen``, and ``check_shape_pop_compat()`` for the one
-    scheme/population constraint that crosses the two.
+    ahead of ``NcDataClusterWLFactor.resample()``. The shape distribution is a
+    separate choice (``--shape-dist``/``GalaxyShapeDistGen``);
+    ``check_shape_dist_compat()`` checks that the factor can evaluate with it.
 
     Each concrete scheme is its own subclass (own ``--shape-factor`` tag, own
     ``help_text()``) so a scheme-specific option (e.g. Spectral's
@@ -351,15 +350,6 @@ class GalaxyShapeFactorGenBase(BaseModel):
     def _build_shape_factor(self) -> Nc.GalaxyShapeFactor:
         """Build the concrete NcGalaxyShapeFactor*. Overridden by each scheme."""
         raise NotImplementedError  # pragma: no cover
-
-    def requires_sigma(self) -> bool:
-        """Whether this scheme requires nc_galaxy_shape_pop_get_sigma().
-
-        True (the default) for schemes that linearize around a Gaussian --
-        overridden to False by schemes that don't (see
-        ``check_shape_pop_compat()``).
-        """
-        return True
 
     def model_post_init(self, _: Any, /) -> None:
         """Build the shape-marginalization factor."""
@@ -484,11 +474,6 @@ class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
             ),
         ]
 
-    def requires_sigma(self) -> bool:
-        """Spectral works with any population that gives its end exponents and
-        reduced density."""
-        return False
-
     def _build_shape_factor(self) -> Nc.GalaxyShapeFactor:
         return Nc.GalaxyShapeFactorSpectral(
             ellip_conv=self.ellip_conv.genum,
@@ -522,11 +507,6 @@ class GalaxyShapeFactorGenMomentsGauss(GalaxyShapeFactorGenBase):
             ),
         ]
 
-    def requires_sigma(self) -> bool:
-        """MomentsGauss works with any population: the exact moments need only
-        its radial marginal."""
-        return False
-
     def _build_shape_factor(self) -> Nc.GalaxyShapeFactor:
         return Nc.GalaxyShapeFactorMomentsGauss(
             ellip_conv=self.ellip_conv.genum, moment_tol=self.moment_tol
@@ -550,11 +530,6 @@ class GalaxyShapeFactorGenMomentsTilt(GalaxyShapeFactorGenBase):
                 f"accuracy_gate={DEFAULT_SHAPE_MOMENTS_TILT_ACCURACY_GATE}"
             ),
         ]
-
-    def requires_sigma(self) -> bool:
-        """MomentsTilt works with any population: the exact moments need only
-        its radial marginal."""
-        return False
 
     def _build_shape_factor(self) -> Nc.GalaxyShapeFactor:
         return Nc.GalaxyShapeFactorMomentsTilt(
@@ -609,29 +584,29 @@ class ShapeFactorGen(StrEnum):
         return metavar
 
 
-DEFAULT_POP_SIGMA = 0.3
-DEFAULT_POP_STD_SIGMA = 0.01
-DEFAULT_POP_BETA_ALPHA = Nc.GALAXY_SHAPE_POP_BETA_DEFAULT_ALPHA
-DEFAULT_POP_BETA_BETA = Nc.GALAXY_SHAPE_POP_BETA_DEFAULT_BETA
+DEFAULT_SHAPE_DIST_SIGMA = 0.3
+DEFAULT_SHAPE_DIST_STD_SIGMA = 0.01
+DEFAULT_SHAPE_DIST_BETA_ALPHA = Nc.GALAXY_SHAPE_POP_BETA_DEFAULT_ALPHA
+DEFAULT_SHAPE_DIST_BETA_BETA = Nc.GALAXY_SHAPE_POP_BETA_DEFAULT_BETA
 
 
-class GalaxyPopGenGauss(BaseModel):
+class GalaxyShapeDistGenGauss(BaseModel):
     """Global Gaussian intrinsic-ellipticity population (``NcGalaxyShapePopGauss``)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    sigma: Annotated[float, Field(gt=0.0)] = DEFAULT_POP_SIGMA
+    sigma: Annotated[float, Field(gt=0.0)] = DEFAULT_SHAPE_DIST_SIGMA
 
     _pop: Nc.GalaxyShapePopGauss = PrivateAttr()
 
     @staticmethod
     def help_text() -> list[str]:
         """Return the help text for the Gaussian population."""
-        return ["GalaxyPopGenGauss", f"sigma={DEFAULT_POP_SIGMA}"]
+        return ["GalaxyShapeDistGenGauss", f"sigma={DEFAULT_SHAPE_DIST_SIGMA}"]
 
     @classmethod
-    def from_args(cls, args: list[str]) -> "GalaxyPopGenGauss":
-        """Create a GalaxyPopGenGauss from command line arguments."""
+    def from_args(cls, args: list[str]) -> "GalaxyShapeDistGenGauss":
+        """Create a GalaxyShapeDistGenGauss from command line arguments."""
         opts = parse_options_strict(args)
         return cls.model_validate(opts)
 
@@ -644,9 +619,9 @@ class GalaxyPopGenGauss(BaseModel):
         """Register this population model into mset."""
         mset.set(self._pop)
 
-    def supports_sigma(self) -> bool:
-        """Whether this population supports nc_galaxy_shape_pop_get_sigma()."""
-        return True
+    def get_model(self) -> Ncm.Model:
+        """Return the model of the distribution."""
+        return self._pop
 
     def get_mfuncs(self) -> list[Ncm.MSetFuncList]:
         """Derived NcmMSetFuncList entries worth recording in an MC/MCMC catalog.
@@ -665,7 +640,7 @@ class GalaxyPopGenGauss(BaseModel):
         return f"{self.__class__.__name__}({args})"
 
 
-class GalaxyPopGenGaussLocal(BaseModel):
+class GalaxyShapeDistGenGaussLocal(BaseModel):
     """Per-galaxy Gaussian population (``NcGalaxyShapePopGaussLocal``).
 
     Reads a per-galaxy ``e_rms`` catalog column instead of a global model
@@ -678,8 +653,8 @@ class GalaxyPopGenGaussLocal(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    sigma: Annotated[float, Field(gt=0.0)] = DEFAULT_POP_SIGMA
-    std_sigma: Annotated[float, Field(gt=0.0)] = DEFAULT_POP_STD_SIGMA
+    sigma: Annotated[float, Field(gt=0.0)] = DEFAULT_SHAPE_DIST_SIGMA
+    std_sigma: Annotated[float, Field(gt=0.0)] = DEFAULT_SHAPE_DIST_STD_SIGMA
 
     _pop: Nc.GalaxyShapePopGaussLocal = PrivateAttr()
     _k_e_rms: float = PrivateAttr()
@@ -689,13 +664,13 @@ class GalaxyPopGenGaussLocal(BaseModel):
     def help_text() -> list[str]:
         """Return the help text for the per-galaxy Gaussian population."""
         return [
-            "GalaxyPopGenGaussLocal",
-            f"sigma={DEFAULT_POP_SIGMA}, std_sigma={DEFAULT_POP_STD_SIGMA}",
+            "GalaxyShapeDistGenGaussLocal",
+            f"sigma={DEFAULT_SHAPE_DIST_SIGMA}, std_sigma={DEFAULT_SHAPE_DIST_STD_SIGMA}",
         ]
 
     @classmethod
-    def from_args(cls, args: list[str]) -> "GalaxyPopGenGaussLocal":
-        """Create a GalaxyPopGenGaussLocal from command line arguments."""
+    def from_args(cls, args: list[str]) -> "GalaxyShapeDistGenGaussLocal":
+        """Create a GalaxyShapeDistGenGaussLocal from command line arguments."""
         opts = parse_options_strict(args)
         return cls.model_validate(opts)
 
@@ -711,9 +686,9 @@ class GalaxyPopGenGaussLocal(BaseModel):
         """Register this population model into mset."""
         mset.set(self._pop)
 
-    def supports_sigma(self) -> bool:
-        """Whether this population supports nc_galaxy_shape_pop_get_sigma()."""
-        return True
+    def get_model(self) -> Ncm.Model:
+        """Return the model of the distribution."""
+        return self._pop
 
     def get_mfuncs(self) -> list[Ncm.MSetFuncList]:
         """Derived NcmMSetFuncList entries worth recording in an MC/MCMC catalog.
@@ -737,7 +712,7 @@ class GalaxyPopGenGaussLocal(BaseModel):
         return f"{self.__class__.__name__}({args})"
 
 
-class GalaxyPopGenBeta(BaseModel):
+class GalaxyShapeDistGenBeta(BaseModel):
     """Beta intrinsic-ellipticity population (``NcGalaxyShapePopBeta``).
 
     Global model over the ellipticity MODULUS $r=|\\chi_I|$ (not its
@@ -745,7 +720,7 @@ class GalaxyPopGenBeta(BaseModel):
     parameters ``alpha``/``beta``. ``alpha>=1``, ``beta>=1`` -- see
     ``NcGalaxyShapePopBeta``'s class documentation. Incompatible with shape
     schemes that linearize around a Gaussian (see
-    ``check_shape_pop_compat()``).
+    ``check_shape_dist_compat()``).
 
     ``e_rms``/``mode`` (of $x=|\\chi_I|^2$) are reporting quantities, not
     fields here -- read them off a built instance via
@@ -759,8 +734,8 @@ class GalaxyPopGenBeta(BaseModel):
     # Lower-bound sanity checks only, intentionally looser than the C
     # model's advisory fit-bounds; must track nc_galaxy_shape_pop_beta.c's
     # alpha/beta floors.
-    alpha: Annotated[float, Field(ge=1.0)] = DEFAULT_POP_BETA_ALPHA
-    beta: Annotated[float, Field(ge=1.0)] = DEFAULT_POP_BETA_BETA
+    alpha: Annotated[float, Field(ge=1.0)] = DEFAULT_SHAPE_DIST_BETA_ALPHA
+    beta: Annotated[float, Field(ge=1.0)] = DEFAULT_SHAPE_DIST_BETA_BETA
 
     _pop: Nc.GalaxyShapePopBeta = PrivateAttr()
 
@@ -768,13 +743,13 @@ class GalaxyPopGenBeta(BaseModel):
     def help_text() -> list[str]:
         """Return the help text for the Beta population."""
         return [
-            "GalaxyPopGenBeta",
-            f"alpha={DEFAULT_POP_BETA_ALPHA}, beta={DEFAULT_POP_BETA_BETA}",
+            "GalaxyShapeDistGenBeta",
+            f"alpha={DEFAULT_SHAPE_DIST_BETA_ALPHA}, beta={DEFAULT_SHAPE_DIST_BETA_BETA}",
         ]
 
     @classmethod
-    def from_args(cls, args: list[str]) -> "GalaxyPopGenBeta":
-        """Create a GalaxyPopGenBeta from command line arguments."""
+    def from_args(cls, args: list[str]) -> "GalaxyShapeDistGenBeta":
+        """Create a GalaxyShapeDistGenBeta from command line arguments."""
         opts = parse_options_strict(args)
         return cls.model_validate(opts)
 
@@ -795,9 +770,9 @@ class GalaxyPopGenBeta(BaseModel):
         """Register this population model into mset."""
         mset.set(self._pop)
 
-    def supports_sigma(self) -> bool:
-        """Whether this population supports nc_galaxy_shape_pop_get_sigma()."""
-        return False
+    def get_model(self) -> Ncm.Model:
+        """Return the model of the distribution."""
+        return self._pop
 
     def get_mfuncs(self) -> list[Ncm.MSetFuncList]:
         """Derived NcmMSetFuncList entries worth recording in an MC/MCMC catalog.
@@ -841,31 +816,34 @@ class GalaxyPopGenBeta(BaseModel):
         return f"{self.__class__.__name__}({args})"
 
 
-GalaxyPopGenTypes = GalaxyPopGenGauss | GalaxyPopGenGaussLocal | GalaxyPopGenBeta
+GalaxyShapeDistGenTypes = (
+    GalaxyShapeDistGenGauss | GalaxyShapeDistGenGaussLocal | GalaxyShapeDistGenBeta
+)
 
 
-def check_shape_pop_compat(
-    shape_gen: GalaxyShapeFactorGenTypes, pop_gen: GalaxyPopGenTypes
+def check_shape_dist_compat(
+    shape_gen: GalaxyShapeFactorGenTypes, shape_dist_gen: GalaxyShapeDistGenTypes
 ) -> None:
-    """Check that a shape-marginalization factor and a population are compatible.
+    """Check that a shape factor can evaluate with a shape distribution.
+
+    The check is nc_galaxy_shape_factor_is_compatible(); an incompatible pair
+    reaching nc_galaxy_shape_factor_prepare() aborts the process.
 
     Raises:
-        ValueError: shape_gen requires nc_galaxy_shape_pop_get_sigma() and
-            pop_gen doesn't support it (e.g. --shape-factor var_add with
-            --pop-dist beta) -- letting this reach the C layer instead
-            aborts the whole process, not just this check.
+        ValueError: The shape factor cannot evaluate with the distribution
+            (e.g. --shape-factor var_add with --shape-dist beta).
     """
-    if shape_gen.requires_sigma() and not pop_gen.supports_sigma():
+    factor = shape_gen.get_shape_factor()
+    if not factor.is_compatible(shape_dist_gen.get_model()):
         raise ValueError(
-            f"{type(shape_gen).__name__} requires a population supporting "
-            f"nc_galaxy_shape_pop_get_sigma(); got {type(pop_gen).__name__}, "
-            "which doesn't (pop_dist=gauss or gauss_local do)."
+            f"{type(shape_gen).__name__} cannot evaluate with the shape "
+            f"distribution {type(shape_dist_gen).__name__}."
         )
 
 
 def shape_interp_gens(
     obs: Nc.GalaxyWLObs,
-) -> tuple[GalaxyShapeFactorGenSpectral, GalaxyPopGenTypes] | None:
+) -> tuple[GalaxyShapeFactorGenSpectral, GalaxyShapeDistGenTypes] | None:
     """Return the generators of the shape factor and population that prepared obs.
 
     A catalog prepared by ``numcosmo wl-catalog tables --shape-interp`` carries the
@@ -905,13 +883,13 @@ def shape_interp_gens(
         restrict_range=gsfs.get_restrict_range(),
     )
 
-    pop_gen: GalaxyPopGenTypes
+    shape_dist_gen: GalaxyShapeDistGenTypes
     if isinstance(pop, Nc.GalaxyShapePopGauss):
-        pop_gen = GalaxyPopGenGauss(sigma=pop["sigma"])
+        shape_dist_gen = GalaxyShapeDistGenGauss(sigma=pop["sigma"])
     elif isinstance(pop, Nc.GalaxyShapePopBeta):
-        pop_gen = GalaxyPopGenBeta(alpha=pop["alpha"], beta=pop["beta"])
+        shape_dist_gen = GalaxyShapeDistGenBeta(alpha=pop["alpha"], beta=pop["beta"])
     elif isinstance(pop, Nc.GalaxyShapePopGaussLocal):
-        pop_gen = GalaxyPopGenGaussLocal()
+        shape_dist_gen = GalaxyShapeDistGenGaussLocal()
     else:
         # A wrong object in the record is a data error, not a TypeError.
         raise ValueError(  # noqa: TRY004
@@ -919,7 +897,7 @@ def shape_interp_gens(
             "which has no generator."
         )
 
-    return shape_gen, pop_gen
+    return shape_gen, shape_dist_gen
 
 
 def shape_interp_free_params(obs: Nc.GalaxyWLObs) -> list[str]:
@@ -973,14 +951,14 @@ def apply_shape_interp_bounds(obs: Nc.GalaxyWLObs, mset: Ncm.MSet) -> None:
             pop.param_set_upper_bound(k, src_pop.param_get_upper_bound(k))
 
 
-class GalaxyPopGen(StrEnum):
-    """Galaxy intrinsic-ellipticity population distribution types."""
+class GalaxyShapeDistGen(StrEnum):
+    """Galaxy shape distributions: the intrinsic-ellipticity populations."""
 
-    GAUSS = (auto(), GalaxyPopGenGauss)
-    GAUSS_LOCAL = (auto(), GalaxyPopGenGaussLocal)
-    BETA = (auto(), GalaxyPopGenBeta)
+    GAUSS = (auto(), GalaxyShapeDistGenGauss)
+    GAUSS_LOCAL = (auto(), GalaxyShapeDistGenGaussLocal)
+    BETA = (auto(), GalaxyShapeDistGenBeta)
 
-    def __new__(cls, value: str, _model_cls: type[GalaxyPopGenTypes]) -> Self:
+    def __new__(cls, value: str, _model_cls: type[GalaxyShapeDistGenTypes]) -> Self:
         """Create a new instance of the enum.
 
         Initialize the enum including help text and model class.
@@ -989,13 +967,13 @@ class GalaxyPopGen(StrEnum):
         obj._value_ = value
         return obj
 
-    def __init__(self, _value: str, model_cls: type[GalaxyPopGenTypes]) -> None:
+    def __init__(self, _value: str, model_cls: type[GalaxyShapeDistGenTypes]) -> None:
         """Initialize the enum."""
         self.model_cls = model_cls
 
     @classmethod
     def get_help_text(cls) -> str:
-        """Return the help text for the galaxy population distribution."""
+        """Return the help text for the galaxy shape distribution."""
         headers = ["Enum", "Model", "Params"]
         rows = []
 
@@ -1006,7 +984,7 @@ class GalaxyPopGen(StrEnum):
 
     @classmethod
     def get_help_metavar(cls) -> str:
-        """Return the help metavar for the galaxy population distribution."""
+        """Return the help metavar for the galaxy shape distribution."""
         metavar = "[" + "|".join([value.value for value in cls]) + "]"
         return metavar
 
@@ -1178,7 +1156,7 @@ class ClusterModel(BaseModel):
 # Defaults shared by every call that omits the argument; all four are frozen.
 DEFAULT_Z_GEN = GalaxyZGenComposed()
 DEFAULT_SHAPE_GEN = GalaxyShapeFactorGenVarAdd()
-DEFAULT_POP_GEN = GalaxyPopGenGauss()
+DEFAULT_SHAPE_DIST_GEN = GalaxyShapeDistGenGauss()
 DEFAULT_INTEG_OPTIONS = IntegMethodOptions()
 
 
@@ -1190,10 +1168,10 @@ class GalaxyDistributionModel:
         galaxies: GalaxyDistributionData,
         z_gen: GalaxyZGenTypes = DEFAULT_Z_GEN,
         shape_gen: GalaxyShapeFactorGenTypes = DEFAULT_SHAPE_GEN,
-        pop_gen: GalaxyPopGenTypes = DEFAULT_POP_GEN,
+        shape_dist_gen: GalaxyShapeDistGenTypes = DEFAULT_SHAPE_DIST_GEN,
     ) -> None:
         """Initialize the galaxy distribution model."""
-        check_shape_pop_compat(shape_gen, pop_gen)
+        check_shape_dist_compat(shape_gen, shape_dist_gen)
 
         self.position_factor = Nc.GalaxyPositionFactorFlat.new(
             galaxies.ra_min, galaxies.ra_max, galaxies.dec_min, galaxies.dec_max
@@ -1209,7 +1187,7 @@ class GalaxyDistributionModel:
         self.n_galaxies = int(galaxies.density * self.sky_area)
         self.z_gen = z_gen
         self.shape_gen = shape_gen
-        self.pop_gen = pop_gen
+        self.shape_dist_gen = shape_dist_gen
 
     def generate_data(
         self,
@@ -1237,7 +1215,7 @@ class GalaxyDistributionModel:
             ]
         )
         self.z_gen.register_models(mset)
-        self.pop_gen.register_models(mset)
+        self.shape_dist_gen.register_models(mset)
         mset.prepare_fparam_map()
 
         cluster.halo_position.prepare_if_needed(cosmo)
@@ -1258,7 +1236,7 @@ class GalaxyDistributionModel:
                 obs.set(c, i, 0.0)
             self.z_gen.write_calib(obs, i)
             self.shape_gen.write_calib(obs, i, rng)
-            self.pop_gen.write_calib(obs, i, rng)
+            self.shape_dist_gen.write_calib(obs, i, rng)
 
         cluster_data = Nc.DataClusterWLFactor.new(
             self.position_factor, redshift_factor, shape_factor
@@ -1319,7 +1297,7 @@ def generate_lsst_cluster_wl(
     profile_type: HaloProfileType = HaloProfileType.NFW,
     z_gen: GalaxyZGenTypes,
     shape_gen: GalaxyShapeFactorGenTypes,
-    pop_gen: GalaxyPopGenTypes,
+    shape_dist_gen: GalaxyShapeDistGenTypes,
     density: float,
     seed: None | int,
     integ_options: IntegMethodOptions,
@@ -1358,7 +1336,7 @@ def generate_lsst_cluster_wl(
         galaxies=galaxy_distribution,
         z_gen=z_gen,
         shape_gen=shape_gen,
-        pop_gen=pop_gen,
+        shape_dist_gen=shape_dist_gen,
     )
     if seed is not None:
         rng = Ncm.RNG.seeded_new("mt19937", seed)
@@ -1512,7 +1490,7 @@ def load_cluster_wl(
     r_max: float,
     profile_type: HaloProfileType = HaloProfileType.NFW,
     shape_gen: GalaxyShapeFactorGenTypes,
-    pop_gen: GalaxyPopGenTypes,
+    shape_dist_gen: GalaxyShapeDistGenTypes,
     integ_options: IntegMethodOptions,
     summary: bool,
     resample_flag: Nc.DataClusterWLResampleFlag = Nc.DataClusterWLResampleFlag.ALL,
@@ -1554,7 +1532,7 @@ def load_cluster_wl(
             f"ellip_coord={obs_coord.value_nick}."
         )
 
-    check_shape_pop_compat(shape_gen, pop_gen)
+    check_shape_dist_compat(shape_gen, shape_dist_gen)
 
     cluster_ra = _resolve_cluster_value(
         obs, CATALOG_META_CLUSTER_RA, cluster_ra, "cluster_ra"
@@ -1638,7 +1616,7 @@ def load_cluster_wl(
             cluster.halo_position,
         ]
     )
-    pop_gen.register_models(mset)
+    shape_dist_gen.register_models(mset)
     mset.prepare_fparam_map()
 
     cluster.halo_position.prepare_if_needed(cosmo)

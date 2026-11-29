@@ -232,7 +232,7 @@ def test_mc_empty_funcs_array(
 ) -> None:
     """A non-NULL but zero-length funcs_array (e.g. a population whose
     derived quantities are skipped because its parameters are all fixed --
-    see GalaxyPopGenBeta.get_mfuncs()) must not crash, threaded or not.
+    see GalaxyShapeDistGenBeta.get_mfuncs()) must not crash, threaded or not.
 
     Regression test for ncm_fit_mc.c's threaded path: it used to guard each
     funcs_array access with `!= NULL` only, so an empty-but-non-NULL array
