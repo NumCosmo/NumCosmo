@@ -1864,10 +1864,73 @@ _ncm_spectral_tensor_tucker_contract (const gdouble *core, const guint *r, const
 #define NCM_SPECTRAL_TENSOR_TUCKER_STACK (4096)
 
 /*
- * The series of the Tucker panel p at x: for each variable i, u_i^a = sum_k U_i^{k a} T_k (s_i)
- * by one Clenshaw recurrence per column a of U_i, then the contraction of the core with
- * u_0, ..., u_{n - 1}.
+ * The series of a TUCKER panel in its first nf variables at their Chebyshev variables s, from
+ * the factors of those variables, U (U_0, ..., U_{nf - 1} one after the other, U_i of K_i rows
+ * and r_i columns, stored by rows), and a core g in their ranks (r_0 ... r_{nf - 1}, the first
+ * fastest): for each variable u_i = U_i^T T (s_i), the values T_k (s_i) once and every column
+ * of the row k at a time, then g contracted with u_0, ..., u_{nf - 1}. A panel evaluated at a
+ * point has its own core; the points of a slice, the core summed over the fixed variables.
  */
+static gdouble
+_ncm_spectral_tensor_tucker_point (const gdouble *U, const guint *K, const guint *r, const guint nf, const gdouble *g, const gdouble *s)
+{
+  gdouble stack[NCM_SPECTRAL_TENSOR_TUCKER_STACK];
+  const gdouble *u[NCM_SPECTRAL_TENSOR_MAX_VARS] = {NULL};
+  gsize stride[NCM_SPECTRAL_TENSOR_MAX_VARS];
+  gsize len   = 0;
+  guint K_max = 0;
+  gdouble *buf, *T, *ui;
+  gdouble val;
+  guint i, k, a;
+
+  for (i = 0; i < nf; i++)
+  {
+    len  += r[i];
+    K_max = MAX (K_max, K[i]);
+  }
+
+  len += K_max + 3;
+  buf  = (len <= NCM_SPECTRAL_TENSOR_TUCKER_STACK) ? stack : g_new (gdouble, len);
+  T    = buf;
+  ui   = T + K_max + 3;
+
+  for (i = 0; i < nf; i++)
+  {
+    const guint ri = r[i];
+
+    _ncm_spectral_tensor_cheb_T (T, K[i], s[i]);
+
+    for (a = 0; a < ri; a++)
+      ui[a] = 0.0;
+
+    for (k = 0; k < K[i]; k++)
+    {
+      const gdouble *Uk = U + (gsize) k * ri;
+      const gdouble Tk  = T[k];
+
+      for (a = 0; a < ri; a++)
+        ui[a] += Uk[a] * Tk;
+    }
+
+    u[i] = ui;
+    ui  += ri;
+    U   += (gsize) K[i] * ri;
+  }
+
+  stride[0] = 1;
+
+  for (i = 1; i < nf; i++)
+    stride[i] = stride[i - 1] * r[i - 1];
+
+  val = _ncm_spectral_tensor_tucker_contract (g, r, stride, u, nf - 1);
+
+  if (buf != stack)
+    g_free (buf);
+
+  return val;
+}
+
+/* The series of the TUCKER panel p at x, from its factors and its core */
 static gdouble
 _ncm_spectral_tensor_eval_on_tucker (NcmSpectralTensor *st, guint p, guint n_vars, const gdouble *x)
 {
@@ -1877,57 +1940,17 @@ _ncm_spectral_tensor_eval_on_tucker (NcmSpectralTensor *st, guint p, guint n_var
   const guint *K                   = &g_array_index (st->n_coeffs, guint, (gsize) n_vars * p);
   const guint *r                   = &g_array_index (st->ranks, guint, (gsize) n_vars * p);
   const gdouble *U                 = &g_array_index (st->coeffs, gdouble, pn->offset);
-  gdouble ustack[NCM_SPECTRAL_TENSOR_TUCKER_STACK];
-  const gdouble *u[NCM_SPECTRAL_TENSOR_MAX_VARS] = {NULL};
-  gsize stride[NCM_SPECTRAL_TENSOR_MAX_VARS];
-  gdouble *ubuf, *ui;
-  gsize r_sum = 0;
-  gdouble val;
-  guint i, a, k;
-
-  for (i = 0; i < n_vars; i++)
-    r_sum += r[i];
-
-  ubuf = (r_sum <= NCM_SPECTRAL_TENSOR_TUCKER_STACK) ? ustack : g_new (gdouble, r_sum);
-  ui   = ubuf;
+  gdouble s[NCM_SPECTRAL_TENSOR_MAX_VARS];
+  gsize factors = 0;
+  guint i;
 
   for (i = 0; i < n_vars; i++)
   {
-    const gdouble s  = (2.0 * x[i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
-    const gdouble s2 = 2.0 * s;
-
-    for (a = 0; a < r[i]; a++)
-    {
-      gdouble b1 = 0.0;
-      gdouble b2 = 0.0;
-
-      for (k = K[i] - 1; k > 0; k--)
-      {
-        const gdouble b0 = s2 * b1 - b2 + U[(gsize) k * r[i] + a];
-
-        b2 = b1;
-        b1 = b0;
-      }
-
-      ui[a] = s * b1 - b2 + U[a];
-    }
-
-    u[i] = ui;
-    ui  += r[i];
-    U   += (gsize) K[i] * r[i];
+    s[i]     = (2.0 * x[i] - lower[i] - upper[i]) / (upper[i] - lower[i]);
+    factors += (gsize) K[i] * r[i];
   }
 
-  stride[0] = 1;
-
-  for (i = 1; i < n_vars; i++)
-    stride[i] = stride[i - 1] * r[i - 1];
-
-  val = _ncm_spectral_tensor_tucker_contract (U, r, stride, u, n_vars - 1);
-
-  if (ubuf != ustack)
-    g_free (ubuf);
-
-  return val;
+  return _ncm_spectral_tensor_tucker_point (U, K, r, n_vars, U + factors, s);
 }
 
 /*
@@ -2075,8 +2098,67 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
 /* Per-thread scratch of the slices of _ncm_spectral_tensor_eval_points(), kept between calls */
 static GPrivate _ncm_spectral_tensor_slice_scratch = G_PRIVATE_INIT ((GDestroyNotify) g_array_unref);
 
-static void _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, gdouble **block);
+static GArray *
+_ncm_spectral_tensor_slice_scratch_get (void)
+{
+  GArray *scratch = g_private_get (&_ncm_spectral_tensor_slice_scratch);
+
+  if (scratch == NULL)
+  {
+    scratch = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    g_private_set (&_ncm_spectral_tensor_slice_scratch, scratch);
+  }
+
+  return scratch;
+}
+
+static void _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, const gboolean expand, gdouble **block);
+
 static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval);
+
+/*
+ * The weights of the choice, for a run of n points on a TUCKER panel, between summing every
+ * point from the factors (_ncm_spectral_tensor_tucker_point(): F = sum_i K_i r_i + prod_i r_i
+ * operations a point) and expanding the panel once (mode products: E operations) to sum the
+ * run as a DENSE block (prod_i K_i operations a point, weighted by
+ * NCM_SPECTRAL_TENSOR_EXPAND_POINT_WEIGHT for the passes of the lanes). The factors are used
+ * when n (F - w prod_i K_i) < NCM_SPECTRAL_TENSOR_EXPAND_WEIGHT E.
+ */
+#define NCM_SPECTRAL_TENSOR_EXPAND_POINT_WEIGHT (0.25)
+#define NCM_SPECTRAL_TENSOR_EXPAND_WEIGHT (1.0)
+
+/* Whether the run of n points on the TUCKER panel of K and ranks r, in its first nf variables, is summed from the factors */
+static gboolean
+_ncm_spectral_tensor_tucker_factored (const guint *K, const guint *r, const guint nf, const guint n)
+{
+  gdouble F = 1.0, Kprod = 1.0, E = 0.0;
+  guint i, j;
+
+  for (i = 0; i < nf; i++)
+  {
+    F     *= r[i];
+    Kprod *= K[i];
+  }
+
+  for (i = 0; i < nf; i++)
+    F += (gdouble) K[i] * r[i];
+
+  /* The mode product of variable i takes the dimensions K_j (j < i), K_i r_i and r_j (j > i) */
+  for (i = 0; i < nf; i++)
+  {
+    gdouble cost = (gdouble) K[i] * r[i];
+
+    for (j = 0; j < i; j++)
+      cost *= K[j];
+
+    for (j = i + 1; j < nf; j++)
+      cost *= r[j];
+
+    E += cost;
+  }
+
+  return (gdouble) n * (F - NCM_SPECTRAL_TENSOR_EXPAND_POINT_WEIGHT * Kprod) < NCM_SPECTRAL_TENSOR_EXPAND_WEIGHT * E;
+}
 
 /*
  * The values of the table at n_points points that share their last m variables, x_fixed
@@ -2112,14 +2194,7 @@ _ncm_spectral_tensor_eval_points (NcmSpectralTensor *st, const guint m, const gd
 
   if (m > 0)
   {
-    scratch = g_private_get (&_ncm_spectral_tensor_slice_scratch);
-
-    if (scratch == NULL)
-    {
-      scratch = g_array_new (FALSE, FALSE, sizeof (gdouble));
-      g_private_set (&_ncm_spectral_tensor_slice_scratch, scratch);
-    }
-
+    scratch = _ncm_spectral_tensor_slice_scratch_get ();
     memcpy (full + nf, x_fixed, sizeof (gdouble) * m);
   }
 
@@ -2159,18 +2234,51 @@ _ncm_spectral_tensor_eval_points (NcmSpectralTensor *st, const guint m, const gd
       {
         _ncm_spectral_tensor_dense_run (&g_array_index (st->coeffs, gdouble, pn->offset), K, lower, lower + n_vars, nf, run, xr, &fd[j]);
       }
-      else if (m == 0)
+      else if ((pn->format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_TUCKER) &&
+               _ncm_spectral_tensor_tucker_factored (K, &g_array_index (st->ranks, guint, (gsize) n_vars * p), nf, run))
       {
-        guint q;
+        /* Each point from the factors of the free variables and the core in their ranks: the
+         * stored core for an array, the core summed over the fixed variables for a slice */
+        const guint *r   = &g_array_index (st->ranks, guint, (gsize) n_vars * p);
+        const gdouble *U = &g_array_index (st->coeffs, gdouble, pn->offset);
+        const gdouble *g;
+        gdouble s[NCM_SPECTRAL_TENSOR_MAX_VARS];
+        guint q, i;
+
+        if (m == 0)
+        {
+          gsize factors = 0;
+
+          for (i = 0; i < n_vars; i++)
+            factors += (gsize) K[i] * r[i];
+
+          g = U + factors;
+        }
+        else
+        {
+          gdouble *core;
+
+          _ncm_spectral_tensor_slice_reduce (st, p, nf, x_fixed, scratch, FALSE, &core);
+          g = core;
+        }
 
         for (q = 0; q < run; q++)
-          fd[j + q] = ncm_spectral_tensor_eval_on (st, p, n_vars, &xr[(gsize) n_vars * q]);
+        {
+          for (i = 0; i < nf; i++)
+            s[i] = (2.0 * xr[(gsize) nf * q + i] - lower[i] - lower[n_vars + i]) / (lower[n_vars + i] - lower[i]);
+
+          fd[j + q] = _ncm_spectral_tensor_tucker_point (U, K, r, nf, g, s);
+        }
       }
       else
       {
+        /* A slice of a DENSE panel, or a TUCKER panel expanded: summed as a DENSE block */
         gdouble *block;
 
-        _ncm_spectral_tensor_slice_reduce (st, p, nf, x_fixed, scratch, &block);
+        if (scratch == NULL)
+          scratch = _ncm_spectral_tensor_slice_scratch_get ();
+
+        _ncm_spectral_tensor_slice_reduce (st, p, nf, x_fixed, scratch, TRUE, &block);
         _ncm_spectral_tensor_dense_run (block, K, lower, lower + n_vars, nf, run, xr, &fd[j]);
       }
     }
@@ -2259,10 +2367,11 @@ ncm_spectral_tensor_eval_slice_array (NcmSpectralTensor *st, GArray *x_fixed, GA
  * K_0 ... K_{nf - 1} of them. DENSE: block[q] = sum_{q'} c[q + F q'] w[q'], with F the size
  * of the block and w[q'] the product of T_k (s_i) over the fixed variables. TUCKER: the core
  * summed the same way with the vectors u_i^a = sum_k U_i^{k a} T_k (s_i) of the fixed
- * variables, then the mode products with U_0, ..., U_{nf - 1}.
+ * variables, then the mode products with U_0, ..., U_{nf - 1}, unless expand is FALSE: then
+ * *block is the core in the ranks of the free variables (r_0 ... r_{nf - 1}).
  */
 static void
-_ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, gdouble **block)
+_ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, const gboolean expand, gdouble **block)
 {
   const guint n_vars               = st->n_vars;
   const NcmSpectralTensorPanel *pn = &g_array_index (st->panels, NcmSpectralTensorPanel, p);
@@ -2377,6 +2486,14 @@ _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint n
       for (q = 0; q < Fd; q++)
         dst[q] += wq * src[q];
     }
+  }
+
+  /* Without the expansion of a TUCKER panel: its core in the ranks of the free variables */
+  if (tucker && !expand)
+  {
+    *block = tmp1;
+
+    return;
   }
 
   if (tucker)
