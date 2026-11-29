@@ -61,6 +61,7 @@
 
 #ifndef NUMCOSMO_GIR_SCAN
 #include <math.h>
+#include <string.h>
 #include <gsl/gsl_math.h>
 #endif /* NUMCOSMO_GIR_SCAN */
 
@@ -74,6 +75,11 @@ struct _NcGalaxyHaloWLData
   gdouble rot_im;
   gdouble sigma;
   gdouble mean_sigma;
+  guint64 bound_stamp; /* the bound of nc_galaxy_halo_wl_set_shape_bound(), kept: 0 when none */
+  gdouble bound_R_min;
+  gdouble bound_z_s;
+  gdouble bound_kappa;
+  gdouble bound_g_t;
   gatomicrefcount ref_count;
 };
 
@@ -99,6 +105,10 @@ struct _NcGalaxyHaloWL
   gdouble c_hi;
   gboolean bound_ready;
   gboolean bound_holds;
+  guint64 bound_stamp; /* changes when the inputs of the corner bound change */
+  GArray *bound_sig;   /* the values of those inputs at the last stamp */
+  NcmModelCtrl *ctrl_bound_cosmo;
+  NcmModelCtrl *ctrl_bound_smd;
   GMutex bound_lock;
 };
 
@@ -122,8 +132,12 @@ nc_galaxy_halo_wl_init (NcGalaxyHaloWL *hwl)
   hwl->ctrl_dp      = ncm_model_ctrl_new (NULL);
   hwl->dp_box       = NULL;
   ncm_quaternion_set_I (&hwl->q);
-  hwl->bound_ready = FALSE;
-  hwl->bound_holds = FALSE;
+  hwl->bound_ready      = FALSE;
+  hwl->bound_holds      = FALSE;
+  hwl->bound_stamp      = 0;
+  hwl->bound_sig        = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  hwl->ctrl_bound_cosmo = ncm_model_ctrl_new (NULL);
+  hwl->ctrl_bound_smd   = ncm_model_ctrl_new (NULL);
   g_mutex_init (&hwl->bound_lock);
 }
 
@@ -169,6 +183,8 @@ _nc_galaxy_halo_wl_dispose (GObject *object)
   ncm_model_ctrl_clear (&hwl->ctrl_cosmo);
   ncm_model_ctrl_clear (&hwl->ctrl_hp);
   ncm_model_ctrl_clear (&hwl->ctrl_dp);
+  ncm_model_ctrl_clear (&hwl->ctrl_bound_cosmo);
+  ncm_model_ctrl_clear (&hwl->ctrl_bound_smd);
   nc_halo_density_profile_clear (&hwl->dp_box);
 
   /* Chain up : end */
@@ -181,6 +197,7 @@ _nc_galaxy_halo_wl_finalize (GObject *object)
   NcGalaxyHaloWL *hwl = NC_GALAXY_HALO_WL (object);
 
   g_mutex_clear (&hwl->bound_lock);
+  g_array_unref (hwl->bound_sig);
 
   /* Chain up : end */
   G_OBJECT_CLASS (nc_galaxy_halo_wl_parent_class)->finalize (object);
@@ -223,13 +240,14 @@ nc_galaxy_halo_wl_data_new (void)
 {
   NcGalaxyHaloWLData *data = g_new0 (NcGalaxyHaloWLData, 1);
 
-  data->ra_v       = GSL_NAN;
-  data->dec_v      = GSL_NAN;
-  data->radius     = GSL_NAN;
-  data->rot_re     = GSL_NAN;
-  data->rot_im     = GSL_NAN;
-  data->sigma      = GSL_NAN;
-  data->mean_sigma = GSL_NAN;
+  data->ra_v        = GSL_NAN;
+  data->dec_v       = GSL_NAN;
+  data->radius      = GSL_NAN;
+  data->rot_re      = GSL_NAN;
+  data->rot_im      = GSL_NAN;
+  data->sigma       = GSL_NAN;
+  data->mean_sigma  = GSL_NAN;
+  data->bound_stamp = 0;
   g_atomic_ref_count_init (&data->ref_count);
 
   return data;
@@ -514,6 +532,61 @@ nc_galaxy_halo_wl_update_data_profile (NcGalaxyHaloWL *hwl, NcHaloDensityProfile
   nc_wl_cluster_lens_sigma (hwl->lens, dp, data->radius, &data->sigma, &data->mean_sigma);
 }
 
+/*
+ * Renews hwl->bound_stamp when an input of the corner bound changed since the last call: the
+ * profile at the corner (its concentration only when it is not scanned over the box), the
+ * centre and concentration boxes, the cluster redshift, whether the bound is ready and
+ * holds, and the cosmology and surface mass density (their objects or parameters). The bound
+ * of a galaxy depends on these, on its smallest radius and on its source redshift only, so
+ * nc_galaxy_halo_wl_set_shape_bound() keeps it per galaxy under the stamp: a prepare that
+ * changes the shape population only, as every step of a fit with the population free,
+ * evaluates no profile.
+ */
+static void
+_nc_galaxy_halo_wl_bound_stamp_update (NcGalaxyHaloWL *hwl, NcHICosmo *cosmo, NcWLSurfaceMassDensity *smd)
+{
+  GArray *sig              = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), 32);
+  NcmModel *m_dp           = NCM_MODEL (hwl->dp_box);
+  NcmModel *m_hms          = NCM_MODEL (nc_halo_density_profile_peek_mass_summary (hwl->dp_box));
+  const gboolean cosmo_new = ncm_model_ctrl_update (hwl->ctrl_bound_cosmo, NCM_MODEL (cosmo));
+  const gboolean smd_new   = ncm_model_ctrl_update (hwl->ctrl_bound_smd, NCM_MODEL (smd));
+  gdouble v;
+  guint i;
+
+#define _SIG_APPEND(x) G_STMT_START { v = (x); g_array_append_val (sig, v); } G_STMT_END
+
+  _SIG_APPEND (hwl->bound_ready);
+  _SIG_APPEND (hwl->bound_holds);
+  _SIG_APPEND (hwl->c_box);
+  _SIG_APPEND (hwl->c_box ? hwl->c_lo : 0.0);
+  _SIG_APPEND (hwl->c_box ? hwl->c_hi : 0.0);
+  _SIG_APPEND (hwl->box_ra_c);
+  _SIG_APPEND (hwl->box_ra_hw);
+  _SIG_APPEND (hwl->box_dec_lo);
+  _SIG_APPEND (hwl->box_dec_hi);
+  _SIG_APPEND (nc_wl_cluster_lens_get_z_cl (hwl->lens));
+
+  for (i = 0; i < ncm_model_len (m_dp); i++)
+    _SIG_APPEND (ncm_model_param_get (m_dp, i));
+
+  for (i = 0; i < ncm_model_len (m_hms); i++)
+    _SIG_APPEND ((hwl->c_box && (i == hwl->c_idx)) ? 0.0 : ncm_model_param_get (m_hms, i));
+
+#undef _SIG_APPEND
+
+  if (cosmo_new || smd_new || (sig->len != hwl->bound_sig->len) ||
+      (memcmp (sig->data, hwl->bound_sig->data, sizeof (gdouble) * sig->len) != 0))
+  {
+    hwl->bound_stamp++;
+    g_array_unref (hwl->bound_sig);
+    hwl->bound_sig = sig;
+  }
+  else
+  {
+    g_array_unref (sig);
+  }
+}
+
 /**
  * nc_galaxy_halo_wl_prepare_bound:
  * @hwl: a #NcGalaxyHaloWL, prepared
@@ -571,6 +644,8 @@ nc_galaxy_halo_wl_prepare_bound (NcGalaxyHaloWL *hwl, NcmMSet *mset)
   hwl->bound_holds = _nc_galaxy_shape_factor_moments_range_holds (mset, TRUE);
   hwl->c_box       = _nc_galaxy_shape_factor_moments_cdelta_box (dp, &hwl->c_idx, &hwl->c_lo, &hwl->c_hi) &&
                      (hwl->c_hi > hwl->c_lo);
+
+  _nc_galaxy_halo_wl_bound_stamp_update (hwl, cosmo, smd);
 }
 
 /**
@@ -597,6 +672,24 @@ gboolean
 nc_galaxy_halo_wl_bound_holds (NcGalaxyHaloWL *hwl)
 {
   return hwl->bound_holds;
+}
+
+/**
+ * nc_galaxy_halo_wl_get_bound_stamp:
+ * @hwl: a #NcGalaxyHaloWL
+ *
+ * The stamp changes in nc_galaxy_halo_wl_prepare_bound() when an input of the corner bound
+ * changed: the profile at the corner of the prior box, the centre and concentration boxes,
+ * the cluster redshift, or the cosmology and the surface mass density. The bound that
+ * nc_galaxy_halo_wl_set_shape_bound() sets for a galaxy is kept with the stamp, and
+ * evaluated again only when the stamp, the smallest radius or the source redshift changes.
+ *
+ * Returns: the stamp of the inputs of the bound, 0 before the first prepare of the bound.
+ */
+guint64
+nc_galaxy_halo_wl_get_bound_stamp (NcGalaxyHaloWL *hwl)
+{
+  return hwl->bound_stamp;
 }
 
 #define NC_GALAXY_HALO_WL_C_GRID 17
@@ -813,6 +906,18 @@ nc_galaxy_halo_wl_set_shape_bound (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *
   s_data->bound_g_t   = GSL_NAN;
 
   if (s_data->bound_ready && (s_data->bound_R_min > 0.0) && gsl_finite (z_max) && (z_max > z_cl))
-    nc_galaxy_halo_wl_eval_bound (hwl, smd, cosmo, s_data->bound_R_min, z_max, &s_data->bound_kappa, &s_data->bound_g_t);
+  {
+    /* The bound kept for this galaxy holds while the stamp, R_min and z_max are the same */
+    if ((data->bound_stamp != hwl->bound_stamp) || (data->bound_R_min != s_data->bound_R_min) || (data->bound_z_s != z_max))
+    {
+      nc_galaxy_halo_wl_eval_bound (hwl, smd, cosmo, s_data->bound_R_min, z_max, &data->bound_kappa, &data->bound_g_t);
+      data->bound_stamp = hwl->bound_stamp;
+      data->bound_R_min = s_data->bound_R_min;
+      data->bound_z_s   = z_max;
+    }
+
+    s_data->bound_kappa = data->bound_kappa;
+    s_data->bound_g_t   = data->bound_g_t;
+  }
 }
 

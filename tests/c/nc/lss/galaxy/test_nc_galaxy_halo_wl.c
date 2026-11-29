@@ -35,6 +35,7 @@
 #include <numcosmo/numcosmo.h>
 
 #include <math.h>
+#include <gsl/gsl_math.h>
 #include <glib.h>
 #include <glib-object.h>
 
@@ -69,6 +70,7 @@ void test_nc_galaxy_halo_wl_shear_rotation (TestNcGalaxyHaloWL *test, gconstpoin
 void test_nc_galaxy_halo_wl_profile (TestNcGalaxyHaloWL *test, gconstpointer pdata);
 void test_nc_galaxy_halo_wl_hash (TestNcGalaxyHaloWL *test, gconstpointer pdata);
 void test_nc_galaxy_halo_wl_bound (TestNcGalaxyHaloWL *test, gconstpointer pdata);
+void test_nc_galaxy_halo_wl_bound_kept (TestNcGalaxyHaloWL *test, gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -105,6 +107,11 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/galaxy_halo_wl/bound", TestNcGalaxyHaloWL, NULL,
               &test_nc_galaxy_halo_wl_new,
               &test_nc_galaxy_halo_wl_bound,
+              &test_nc_galaxy_halo_wl_free);
+
+  g_test_add ("/nc/galaxy_halo_wl/bound/kept", TestNcGalaxyHaloWL, NULL,
+              &test_nc_galaxy_halo_wl_new,
+              &test_nc_galaxy_halo_wl_bound_kept,
               &test_nc_galaxy_halo_wl_free);
 
   g_test_run ();
@@ -482,5 +489,178 @@ test_nc_galaxy_halo_wl_bound (TestNcGalaxyHaloWL *test, gconstpointer pdata)
 
   nc_halo_density_profile_free (dp_box);
   nc_halo_mass_summary_free (hms_box);
+}
+
+/*
+ * The bound of a galaxy set by nc_galaxy_halo_wl_set_shape_bound() equals the corner
+ * evaluation of nc_galaxy_halo_wl_eval_bound() at the current prior box, whether it was kept
+ * or evaluated again. The stamp stays when nothing the bound depends on changed (a prepare
+ * again, a new value of a free parameter, the shape population) and changes with the mass
+ * bound, the concentration box, the centre box, the cosmology and the surface mass density.
+ */
+#define TEST_SAME_OR_NAN(a, b) g_assert_true (((a) == (b)) || (isnan (a) && isnan (b)))
+
+static void
+_test_bound_kept_check (TestNcGalaxyHaloWL *test, const gdouble z_max)
+{
+  guint n_finite = 0;
+  guint i;
+
+  for (i = 0; i < TEST_N_GAL; i++)
+  {
+    NcGalaxyHaloWLData *h_data      = g_ptr_array_index (test->h_data, i);
+    NcGalaxyShapeFactorData *s_data = g_ptr_array_index (test->s_data, i);
+    const gdouble R_min             = nc_galaxy_halo_wl_get_radius_min (test->hwl, h_data);
+    gdouble kappa, g_t;
+
+    nc_galaxy_halo_wl_set_shape_bound (test->hwl, test->smd, test->cosmo, h_data, z_max, s_data);
+    nc_galaxy_halo_wl_eval_bound (test->hwl, test->smd, test->cosmo, R_min, z_max, &kappa, &g_t);
+
+    /* kappa >= 1 at the corner, galaxies near the centre: NaN in both */
+    g_assert_cmpfloat (s_data->bound_R_min, ==, R_min);
+    TEST_SAME_OR_NAN (s_data->bound_kappa, kappa);
+    TEST_SAME_OR_NAN (s_data->bound_g_t, g_t);
+    n_finite += gsl_finite (g_t) ? 1 : 0;
+  }
+
+  g_assert_cmpuint (n_finite, >=, TEST_N_GAL / 2);
+}
+
+void
+test_nc_galaxy_halo_wl_bound_kept (TestNcGalaxyHaloWL *test, gconstpointer pdata)
+{
+  NcmModel *m_hms = NCM_MODEL (test->hms);
+  NcmModel *m_hp  = NCM_MODEL (test->hp);
+  guint64 stamp;
+
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), ==, 0);
+
+  ncm_model_param_set_ftype (m_hms, NC_HALO_CM_PARAM_LOG10M_DELTA, NCM_PARAM_TYPE_FREE);
+  ncm_model_param_set_ftype (m_hms, NC_HALO_CM_PARAM_C_DELTA, NCM_PARAM_TYPE_FREE);
+  ncm_model_param_set_ftype (m_hp, NC_HALO_POSITION_RA, NCM_PARAM_TYPE_FREE);
+  ncm_model_param_set_ftype (m_hp, NC_HALO_POSITION_DEC, NCM_PARAM_TYPE_FREE);
+  ncm_model_param_set_lower_bound (m_hp, NC_HALO_POSITION_RA, TEST_RA - 0.05);
+  ncm_model_param_set_upper_bound (m_hp, NC_HALO_POSITION_RA, TEST_RA + 0.05);
+  ncm_model_param_set_lower_bound (m_hp, NC_HALO_POSITION_DEC, TEST_DEC - 0.05);
+  ncm_model_param_set_upper_bound (m_hp, NC_HALO_POSITION_DEC, TEST_DEC + 0.05);
+  ncm_model_param_set_lower_bound (m_hms, NC_HALO_CM_PARAM_C_DELTA, 2.0);
+  ncm_model_param_set_upper_bound (m_hms, NC_HALO_CM_PARAM_C_DELTA, 8.0);
+
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+  g_assert_cmpuint (stamp, >, 0);
+  _test_bound_kept_check (test, 1.5);
+  _test_bound_kept_check (test, 1.5);
+  _test_bound_kept_check (test, 2.5);
+
+  /* Prepared again, and new values of the free parameters inside their boxes: kept */
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), ==, stamp);
+
+  ncm_model_param_set (m_hms, NC_HALO_CM_PARAM_LOG10M_DELTA, 14.1);
+  ncm_model_param_set (m_hms, NC_HALO_CM_PARAM_C_DELTA, 3.0);
+  ncm_model_param_set (m_hp, NC_HALO_POSITION_RA, TEST_RA + 0.01);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), ==, stamp);
+
+  ncm_model_param_set_by_name (ncm_mset_peek (test->mset, nc_galaxy_shape_pop_id ()), "sigma", 0.25, NULL);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), ==, stamp);
+  _test_bound_kept_check (test, 2.5);
+
+  /* The outermost galaxy moved: its smallest radius changes, the bound is evaluated again */
+  ncm_model_param_set (m_hp, NC_HALO_POSITION_RA, TEST_RA);
+  _test_update (test);
+  {
+    const guint last                   = TEST_N_GAL - 1;
+    NcGalaxyPositionFactorData *p_data = g_ptr_array_index (test->pos_data, last);
+    NcGalaxyShapeFactorData *s_data    = g_ptr_array_index (test->s_data, last);
+    const gdouble g_t_before           = s_data->bound_g_t;
+
+    g_assert_true (gsl_finite (g_t_before));
+    p_data->ra += 0.1;
+    nc_galaxy_halo_wl_update_data_radius (test->hwl, g_ptr_array_index (test->h_data, last), p_data);
+    nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+    g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), ==, stamp);
+    _test_bound_kept_check (test, 2.5);
+    g_assert_true (gsl_finite (s_data->bound_g_t));
+    g_assert_cmpfloat (s_data->bound_g_t, !=, g_t_before);
+  }
+
+  /* Each input of the bound renews the stamp */
+  ncm_model_param_set_upper_bound (m_hms, NC_HALO_CM_PARAM_LOG10M_DELTA, 15.5);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+  stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+  _test_bound_kept_check (test, 2.5);
+
+  ncm_model_param_set_upper_bound (m_hms, NC_HALO_CM_PARAM_C_DELTA, 9.0);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+  stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+  _test_bound_kept_check (test, 2.5);
+
+  ncm_model_param_set_upper_bound (m_hp, NC_HALO_POSITION_DEC, TEST_DEC + 0.08);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+  stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+  _test_bound_kept_check (test, 2.5);
+
+  ncm_model_param_set_by_name (NCM_MODEL (test->cosmo), "Omegac", 0.27, NULL);
+  _test_update (test);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+  stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+  _test_bound_kept_check (test, 2.5);
+
+  {
+    NcDistance *dist                = nc_distance_new (3.0);
+    NcWLSurfaceMassDensity *smd_new = nc_wl_surface_mass_density_new (dist);
+
+    ncm_mset_set (test->mset, NCM_MODEL (smd_new), NULL);
+    nc_wl_surface_mass_density_clear (&test->smd);
+    test->smd = smd_new;
+    nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+    g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+    stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+    _test_bound_kept_check (test, 2.5);
+    nc_distance_free (dist);
+  }
+
+  /* The concentration fixed: it is part of the corner, and its value renews the stamp */
+  ncm_model_param_set_ftype (m_hms, NC_HALO_CM_PARAM_C_DELTA, NCM_PARAM_TYPE_FIXED);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+  stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+  _test_bound_kept_check (test, 2.5);
+
+  ncm_model_param_set (m_hms, NC_HALO_CM_PARAM_C_DELTA, 5.0);
+  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+  g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+  stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+  _test_bound_kept_check (test, 2.5);
+
+  /* A profile with parameters of its own: they are part of the corner */
+  {
+    NcHaloMassSummary *hms_e   = NC_HALO_MASS_SUMMARY (nc_halo_cm_param_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0));
+    NcHaloDensityProfile *dp_e = NC_HALO_DENSITY_PROFILE (nc_halo_density_profile_einasto_new (hms_e));
+
+    ncm_model_params_copyto (m_hms, NCM_MODEL (hms_e));
+
+    ncm_mset_set (test->mset, NCM_MODEL (dp_e), NULL);
+    nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+    g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+    stamp = nc_galaxy_halo_wl_get_bound_stamp (test->hwl);
+
+    nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+    g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), ==, stamp);
+
+    ncm_model_param_set (NCM_MODEL (dp_e), NC_HALO_DENSITY_PROFILE_EINASTO_ALPHA, 0.2);
+    nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
+    g_assert_cmpuint (nc_galaxy_halo_wl_get_bound_stamp (test->hwl), >, stamp);
+
+    nc_halo_density_profile_free (dp_e);
+    nc_halo_mass_summary_free (hms_e);
+  }
 }
 
