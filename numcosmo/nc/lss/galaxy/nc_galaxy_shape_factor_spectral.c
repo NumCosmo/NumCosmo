@@ -229,6 +229,20 @@ typedef struct _NcGalaxyShapeFactorSpectralLineWork
  */
 #define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_SOURCE_RELTOL (1.0e-15)
 
+/*
+ * The panels of the integral of ln P (ncm_spectral_polar_peak_edges()): a ratio of 8 between
+ * consecutive edge distances from the peak and no equal radial intervals. The panel next to
+ * the peak, from L to 8 L, then holds the whole Gaussian tail of the noise, which at 8 L is
+ * e^-32 of the peak, so that it is resolved once instead of over the two panels of a ratio of 4,
+ * the outer of which must resolve the tail relative to its own largest value. With the default
+ * layout of NcmSpectralPolar (ratio 4, two equal intervals) an integral takes about 33 panels
+ * and 15000 values of the integrand on the galaxies of HSC HWL16a-002; with this one 18 panels
+ * and 10000 values. At the default reltol the errors of ln P stay below 2e-9 for |g| <= 0.9
+ * and below 1e-8 next to |g| = 1 (from 2e-10 and 1.1e-8 with the default layout).
+ */
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_POLAR_EDGE_RATIO (8.0)
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_POLAR_MIN_RADIAL_PANELS (1)
+
 /* Ratio between consecutive radial edge distances of the interpolant in g */
 #define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_INTERP_EDGE_RATIO (4.0)
 
@@ -349,8 +363,11 @@ nc_galaxy_shape_factor_spectral_init (NcGalaxyShapeFactorSpectral *gsfs)
   self->axis_ratio_var = FALSE;
   self->polar          = ncm_spectral_polar_new ();
   self->builder_interp = ncm_spectral_tensor_builder_new ();
-  self->work_pool      = ncm_memory_pool_new (_nc_galaxy_shape_factor_spectral_work_new, NULL,
-                                              _nc_galaxy_shape_factor_spectral_work_free);
+
+  ncm_spectral_polar_set_edge_ratio (self->polar, NC_GALAXY_SHAPE_FACTOR_SPECTRAL_POLAR_EDGE_RATIO);
+  ncm_spectral_polar_set_min_radial_panels (self->polar, NC_GALAXY_SHAPE_FACTOR_SPECTRAL_POLAR_MIN_RADIAL_PANELS);
+  self->work_pool = ncm_memory_pool_new (_nc_galaxy_shape_factor_spectral_work_new, NULL,
+                                         _nc_galaxy_shape_factor_spectral_work_free);
   self->reltol        = 0.0;
   self->interp_g_max  = 0.0;
   self->interp_abstol = 0.0;

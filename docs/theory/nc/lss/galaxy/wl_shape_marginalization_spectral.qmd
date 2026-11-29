@@ -213,7 +213,14 @@ $\sigma_\mathrm{noise}$ is small. The peak is searched on one ray.
 The edges are those of [[numcosmo-math|ncm_spectral_polar_peak_edges]] for a peak at
 $(r_*, \theta_0)$ with the radial half width
 $L \equiv \sigma_\mathrm{noise} \min (J_1, J_2)$ and the angular half width $L / r_*$, with
-the default `min-radial-panels`, 2. They cover the whole disk.
+`edge-ratio` 8 and `min-radial-panels` 1 (the defaults of
+[[numcosmo-math|NcmSpectralPolar]] are 4 and 2). They cover the whole disk. With the ratio 8
+the panel from $L$ to $8 L$ holds the whole Gaussian tail of the noise factor, which at
+$8 L$ is $e^{-32}$ of its peak, so that the tail is resolved once; with the ratio 4 the panel
+from $4 L$ to $16 L$ must resolve it again relative to its own largest value. On the galaxies
+of HSC HWL16a-002 an integral then takes 18 panels and about $10^4$ values of $G$ instead of
+33 panels and $1.5 \times 10^4$, with errors of $\ln P$ at the default `reltol` below
+$2 \times 10^{-9}$ for $|g| \le 0.9$ and below $10^{-8}$ next to $|g| = 1$.
 
 The scan places the panels and sets $d_0$. It does not decide what is integrated: every
 panel is accepted by the test of [[numcosmo-math|NcmSpectralPolar]], and a panel where
