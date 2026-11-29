@@ -280,7 +280,7 @@ typedef struct _NcDataClusterWLFactorPrivate
    */
   guint64 pos_hash;
   guint64 z_hash;
-  guint64 shape_pop_hash;
+  guint64 shape_model_hash;
   guint64 halo_radius_hash;
   guint64 halo_profile_hash;
   guint64 lens_geometry_hash;
@@ -387,7 +387,7 @@ _step_halo_profile (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClu
 }
 
 static void
-_step_shape_pop (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal, guint gal_i)
+_step_shape_update (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal, guint gal_i)
 {
   nc_galaxy_shape_factor_update_data (self->shape_factor, mset, gal->s_data);
 }
@@ -549,7 +549,7 @@ _step_cheb_grid (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataCluste
  * Calls nc_galaxy_shape_factor_data_prepare() for one galaxy with the mset and the
  * galaxy's data, after setting the shear bound of the galaxy through #NcGalaxyHaloWL, so
  * a shape factor that caches something depending on both builds it here instead of
- * lazily in the evaluation. Runs after the halo radius and pop steps, whose results it
+ * lazily in the evaluation. Runs after the halo radius and shape update steps, whose results it
  * may read. z_hi bounds the galaxy's redshift support under every integration method.
  */
 static void
@@ -794,7 +794,7 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
   self->z_top              = 0.0;
   self->pos_hash           = 0;
   self->z_hash             = 0;
-  self->shape_pop_hash     = 0;
+  self->shape_model_hash   = 0;
   self->halo_radius_hash   = 0;
   self->halo_profile_hash  = 0;
   self->lens_geometry_hash = 0;
@@ -1182,7 +1182,7 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
   NcDataClusterWLFactor *dcwlf              = NC_DATA_CLUSTER_WL_FACTOR (data);
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
   GError *error                             = NULL;
-  gboolean pos_changed, z_changed, pop_changed, grid_changed;
+  gboolean pos_changed, z_changed, shape_changed, grid_changed;
   gboolean halo_radius_changed, halo_profile_changed, lens_geometry_changed;
   NcDataClusterWLFactorStep steps[9];
   guint n_steps       = 0;
@@ -1324,9 +1324,9 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
    *                        which leave the grid unchanged. The resampling prepare() feeds
    *                        resample() only and takes no grid.
    */
-  pos_changed = obs_was_changed || (nc_galaxy_position_factor_get_hash (self->position_factor) != self->pos_hash);
-  z_changed   = obs_was_changed || (nc_galaxy_redshift_factor_get_hash (self->redshift_factor) != self->z_hash);
-  pop_changed = obs_was_changed || (nc_galaxy_shape_factor_get_pop_hash (self->shape_factor) != self->shape_pop_hash);
+  pos_changed   = obs_was_changed || (nc_galaxy_position_factor_get_hash (self->position_factor) != self->pos_hash);
+  z_changed     = obs_was_changed || (nc_galaxy_redshift_factor_get_hash (self->redshift_factor) != self->z_hash);
+  shape_changed = obs_was_changed || (nc_galaxy_shape_factor_get_model_hash (self->shape_factor) != self->shape_model_hash);
 
   halo_radius_changed   = obs_was_changed || (nc_galaxy_halo_wl_get_radius_hash (self->halo_wl) != self->halo_radius_hash);
   halo_profile_changed  = halo_radius_changed || (nc_galaxy_halo_wl_get_profile_hash (self->halo_wl) != self->halo_profile_hash);
@@ -1340,12 +1340,12 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
 
   self->pos_hash           = nc_galaxy_position_factor_get_hash (self->position_factor);
   self->z_hash             = nc_galaxy_redshift_factor_get_hash (self->redshift_factor);
-  self->shape_pop_hash     = nc_galaxy_shape_factor_get_pop_hash (self->shape_factor);
+  self->shape_model_hash   = nc_galaxy_shape_factor_get_model_hash (self->shape_factor);
   self->halo_radius_hash   = nc_galaxy_halo_wl_get_radius_hash (self->halo_wl);
   self->halo_profile_hash  = nc_galaxy_halo_wl_get_profile_hash (self->halo_wl);
   self->lens_geometry_hash = nc_wl_cluster_lens_get_geometry_hash (nc_galaxy_halo_wl_peek_lens (self->halo_wl));
 
-  if (!pos_changed && !z_changed && !pop_changed && !grid_changed &&
+  if (!pos_changed && !z_changed && !shape_changed && !grid_changed &&
       !halo_radius_changed && !halo_profile_changed && !lens_geometry_changed && !self->force_data_prepare)
     return;  /* nothing to do this cycle */
 
@@ -1367,11 +1367,11 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
   if (halo_profile_changed)
     steps[n_steps++] = &_step_halo_profile;
 
-  if (pop_changed)
-    steps[n_steps++] = &_step_shape_pop;
+  if (shape_changed)
+    steps[n_steps++] = &_step_shape_update;
 
   /*
-   * _step_shape_data_prepare runs after the halo radius and pop steps, whose results it
+   * _step_shape_data_prepare runs after the halo radius and shape update steps, whose results it
    * reads. It is not gated on halo_radius_changed: what a shape factor precomputes here
    * holds over the whole parameter box, so running it on every halo move would repeat
    * per-galaxy work for a result that does not change. A shape factor whose cache
@@ -1382,7 +1382,7 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
    * marginal, and resample() sets obs_changed, so the next prepare() runs this step on
    * the new data.
    */
-  if ((z_changed || pop_changed || grid_changed || self->force_data_prepare) && !self->resampling)
+  if ((z_changed || shape_changed || grid_changed || self->force_data_prepare) && !self->resampling)
   {
     nc_galaxy_halo_wl_prepare_bound (self->halo_wl, mset);
     steps[n_steps++] = &_step_shape_data_prepare;

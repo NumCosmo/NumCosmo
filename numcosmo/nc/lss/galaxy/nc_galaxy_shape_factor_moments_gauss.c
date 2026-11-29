@@ -355,7 +355,7 @@ _nc_galaxy_shape_factor_moments_gauss_prepare (NcGalaxyShapeFactor *gsf, NcmMSet
   /* Every NcGalaxyShapePop provides nc_galaxy_shape_pop_eval_p_array() and
    * nc_galaxy_shape_pop_moment_2k(), the only population methods used, so
    * there is no capability gate. */
-  self->pop_hash = nc_galaxy_shape_factor_get_pop_hash (gsf);
+  self->pop_hash = nc_galaxy_shape_factor_get_model_hash (gsf);
 
   if (self->tab_cache_hash != self->pop_hash)
   {

@@ -187,8 +187,15 @@ struct _NcGalaxyShapeFactorClass
    */
   NcGalaxyShapeFactorIntegrand *(*integ) (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
 
+  /*
+   * Appends to @model_ids the #NcmModelID of each model the factor uses, the models whose
+   * changes nc_galaxy_shape_factor_prepare() counts. The default appends the
+   * #NcGalaxyShapePop.
+   */
+  void (*get_model_ids) (NcGalaxyShapeFactor *gsf, GArray *model_ids);
+
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[6];
+  gpointer padding[5];
 };
 
 /*
@@ -261,7 +268,7 @@ void nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
 NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
 void nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max);
 void nc_galaxy_shape_factor_data_prefetch (NcGalaxyShapeFactor *gsf, NcGalaxyShapeFactorData *data, const guint stage);
-guint64 nc_galaxy_shape_factor_get_pop_hash (NcGalaxyShapeFactor *gsf);
+guint64 nc_galaxy_shape_factor_get_model_hash (NcGalaxyShapeFactor *gsf);
 void nc_galaxy_shape_factor_update_data (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data);
 
 void nc_galaxy_shape_factor_apply_shear (NcGalaxyShapeFactor *gsf, const NcmComplex *g, const NcmComplex *E, NcmComplex *E_obs);

@@ -93,8 +93,9 @@ typedef struct _NcGalaxyShapeFactorPrivate
   NcGalaxyWLObsEllipConv ellip_conv;
   NcmStatsVec *obs_stats;
 
-  NcmModelCtrl *ctrl_pop;
-  guint64 pop_hash; /* the number of prepares that changed the population (#NcmModelCtrl) */
+  GArray *model_ids;      /* the NcmModelID of each model of the factor, from get_model_ids */
+  GPtrArray *model_ctrls; /* one #NcmModelCtrl per model in model_ids */
+  guint64 model_hash;     /* the number of prepares that changed a model of the factor */
 } NcGalaxyShapeFactorPrivate;
 
 enum
@@ -123,10 +124,11 @@ nc_galaxy_shape_factor_init (NcGalaxyShapeFactor *gsf)
 {
   NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
 
-  self->ellip_conv = 0;
-  self->obs_stats  = ncm_stats_vec_new (6, NCM_STATS_VEC_COV, FALSE);
-  self->ctrl_pop   = ncm_model_ctrl_new (NULL);
-  self->pop_hash   = 0;
+  self->ellip_conv  = 0;
+  self->obs_stats   = ncm_stats_vec_new (6, NCM_STATS_VEC_COV, FALSE);
+  self->model_ids   = g_array_new (FALSE, FALSE, sizeof (NcmModelID));
+  self->model_ctrls = g_ptr_array_new_with_free_func ((GDestroyNotify) ncm_model_ctrl_free);
+  self->model_hash  = 0;
 }
 
 static void _nc_galaxy_shape_factor_set_ellip_conv (NcGalaxyShapeFactor *gsf, NcGalaxyWLObsEllipConv ellip_conv);
@@ -174,7 +176,8 @@ _nc_galaxy_shape_factor_dispose (GObject *object)
   NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
 
   ncm_stats_vec_clear (&self->obs_stats);
-  ncm_model_ctrl_clear (&self->ctrl_pop);
+  g_clear_pointer (&self->model_ids, g_array_unref);
+  g_clear_pointer (&self->model_ctrls, g_ptr_array_unref);
 
   /* Chain up: end */
   G_OBJECT_CLASS (nc_galaxy_shape_factor_parent_class)->dispose (object);
@@ -343,6 +346,15 @@ _nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
                                                pi);
 }
 
+/* Default get_model_ids: the #NcGalaxyShapePop */
+static void
+_nc_galaxy_shape_factor_get_model_ids (NcGalaxyShapeFactor *gsf, GArray *model_ids)
+{
+  const NcmModelID pop_id = nc_galaxy_shape_pop_id ();
+
+  g_array_append_val (model_ids, pop_id);
+}
+
 static gchar *
 _nc_galaxy_shape_factor_get_desc (NcGalaxyShapeFactor *gsf)
 {
@@ -389,6 +401,7 @@ nc_galaxy_shape_factor_class_init (NcGalaxyShapeFactorClass *klass)
   klass->workspace_get    = &_nc_galaxy_shape_factor_workspace_get;
   klass->workspace_return = &_nc_galaxy_shape_factor_workspace_return;
   klass->integ            = &_nc_galaxy_shape_factor_integ;
+  klass->get_model_ids    = &_nc_galaxy_shape_factor_get_model_ids;
 }
 
 static void
@@ -472,11 +485,11 @@ nc_galaxy_shape_factor_get_desc (NcGalaxyShapeFactor *gsf)
 /**
  * nc_galaxy_shape_factor_prepare:
  * @gsf: a #NcGalaxyShapeFactor
- * @mset: a #NcmMSet with a #NcGalaxyShapePop
+ * @mset: a #NcmMSet with the models of @gsf
  *
- * Increments the population counter (nc_galaxy_shape_factor_get_pop_hash()) when the
- * #NcGalaxyShapePop of @mset is another object or its state changed (#NcmModelCtrl), then
- * calls the subclass's `prepare` hook. The factor keeps no model: the evaluation closure
+ * Increments the model counter (nc_galaxy_shape_factor_get_model_hash()) when a model of
+ * @gsf (the `get_model_ids` hook) in @mset is another object or its state changed
+ * (#NcmModelCtrl), then calls the subclass's `prepare` hook. The factor keeps no model: the evaluation closure
  * (nc_galaxy_shape_factor_integ()) binds the population of a model set, and the
  * per-galaxy updates and the draw take the model set. It does nothing else when
  * nothing changed, so it can be called every prepare cycle.
@@ -486,12 +499,28 @@ nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
 {
   NcGalaxyShapeFactorClass *klass         = NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf);
   NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
-  NcGalaxyShapePop *pop                   = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
+  gboolean changed                        = FALSE;
+  guint i;
 
-  g_assert_nonnull (pop);
+  g_array_set_size (self->model_ids, 0);
+  klass->get_model_ids (gsf, self->model_ids);
 
-  if (ncm_model_ctrl_update (self->ctrl_pop, NCM_MODEL (pop)))
-    self->pop_hash++;
+  while (self->model_ctrls->len < self->model_ids->len)
+    g_ptr_array_add (self->model_ctrls, ncm_model_ctrl_new (NULL));
+
+  for (i = 0; i < self->model_ids->len; i++)
+  {
+    NcmModel *model = ncm_mset_peek (mset, g_array_index (self->model_ids, NcmModelID, i));
+
+    g_assert_nonnull (model);
+
+    /* Every ctrl is updated, also after a change was found */
+    if (ncm_model_ctrl_update (g_ptr_array_index (self->model_ctrls, i), model))
+      changed = TRUE;
+  }
+
+  if (changed)
+    self->model_hash++;
 
   klass->prepare (gsf, mset);
 }
@@ -739,18 +768,18 @@ nc_galaxy_shape_factor_data_prefetch (NcGalaxyShapeFactor *gsf, NcGalaxyShapeFac
 }
 
 /**
- * nc_galaxy_shape_factor_get_pop_hash:
+ * nc_galaxy_shape_factor_get_model_hash:
  * @gsf: a #NcGalaxyShapeFactor
  *
- * Returns: the number of nc_galaxy_shape_factor_prepare() calls in which the population
+ * Returns: the number of nc_galaxy_shape_factor_prepare() calls in which a model of @gsf
  *   changed; a different value means a change.
  */
 guint64
-nc_galaxy_shape_factor_get_pop_hash (NcGalaxyShapeFactor *gsf)
+nc_galaxy_shape_factor_get_model_hash (NcGalaxyShapeFactor *gsf)
 {
   NcGalaxyShapeFactorPrivate * const self = nc_galaxy_shape_factor_get_instance_private (gsf);
 
-  return self->pop_hash;
+  return self->model_hash;
 }
 
 /**
@@ -760,7 +789,7 @@ nc_galaxy_shape_factor_get_pop_hash (NcGalaxyShapeFactor *gsf)
  * @data: a #NcGalaxyShapeFactorData
  *
  * Resolves the current parameters of the #NcGalaxyShapePop of @mset into @data's
- * population fragment. Unconditional: call it when nc_galaxy_shape_factor_get_pop_hash()
+ * population fragment. Unconditional: call it when nc_galaxy_shape_factor_get_model_hash()
  * changed.
  */
 void

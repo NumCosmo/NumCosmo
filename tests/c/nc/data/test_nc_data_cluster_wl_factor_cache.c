@@ -30,7 +30,7 @@
  * cosmology), its surface densities when the profile value of #NcWLClusterLens changes (the
  * cosmology, the density profile, its mass summary and the halo position), its critical
  * surface densities when the geometry value of the lens changes (the cosmology and the
- * cluster redshift), and its population fragment when the population value of the shape
+ * cluster redshift), and its population fragment when the model value of the shape
  * factor changes. A submodel's pkey does not propagate to its parent; the #NcmModelCtrl of
  * the profile records its mass summary, so a mass change counts as a profile change.
  *
@@ -354,7 +354,7 @@ test_nc_data_cluster_wl_factor_cache_change_values (TestNcDataClusterWLFactorCac
     cur[0] = nc_galaxy_halo_wl_get_radius_hash (hwl);
     cur[1] = nc_galaxy_halo_wl_get_profile_hash (hwl);
     cur[2] = nc_wl_cluster_lens_get_geometry_hash (lens);
-    cur[3] = nc_galaxy_shape_factor_get_pop_hash (gsf);
+    cur[3] = nc_galaxy_shape_factor_get_model_hash (gsf);
 
     if (p != NULL)
     {
@@ -382,7 +382,7 @@ test_nc_data_cluster_wl_factor_cache_change_values (TestNcDataClusterWLFactorCac
 /*
  * A dataset evaluated once, then with its model set holding another population object (a
  * different sigma), gives the -2lnP of a dataset built with that model set, under the
- * integration method of @pdata: the new object changes the population value of the shape
+ * integration method of @pdata: the new object changes the model value of the shape
  * factor and the per-galaxy population fragments take its sigma. The fragments carry the
  * parameters of NcGalaxyShapePopGauss, so this does not test the population the shape
  * closure is bound to; test_nc_data_cluster_wl_factor_shape_interp.c (new_pop) does.

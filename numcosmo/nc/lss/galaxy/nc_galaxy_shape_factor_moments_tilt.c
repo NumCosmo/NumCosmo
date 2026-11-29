@@ -1609,7 +1609,7 @@ _nc_galaxy_shape_factor_moments_tilt_prepare (NcGalaxyShapeFactor *gsf, NcmMSet 
   /* No capability gate: only nc_galaxy_shape_pop_eval_p_array() and
    * nc_galaxy_shape_pop_moment_2k() are used, which every
    * NcGalaxyShapePop provides. */
-  self->pop_hash = nc_galaxy_shape_factor_get_pop_hash (gsf);
+  self->pop_hash = nc_galaxy_shape_factor_get_model_hash (gsf);
 
   {
     NcGalaxyShapePop *pop = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
