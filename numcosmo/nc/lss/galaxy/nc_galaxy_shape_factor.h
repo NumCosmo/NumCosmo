@@ -66,6 +66,47 @@ typedef struct _NcGalaxyShapeFactorData NcGalaxyShapeFactorData;
 #define NC_GALAXY_SHAPE_FACTOR_DATA(obj) ((NcGalaxyShapeFactorData *) (obj))
 
 /*
+ * Evaluation closure of a shape factor: the factor bound to the models of one model set,
+ * created by nc_galaxy_shape_factor_integ() and refreshed by
+ * nc_galaxy_shape_factor_integrand_prepare(). Its three functions evaluate the shape factor
+ * of one galaxy at one shear, at n shears and along a line of shears (eval_line may report
+ * that it does not apply). The layout follows NCM_UTIL_DECLARE_CALLBACK, which declares
+ * closures of one function.
+ */
+#define NC_TYPE_GALAXY_SHAPE_FACTOR_INTEGRAND (nc_galaxy_shape_factor_integrand_get_type ())
+
+typedef struct _NcGalaxyShapeFactorIntegrand NcGalaxyShapeFactorIntegrand;
+
+typedef gdouble (*NcGalaxyShapeFactorIntegrandEval) (gpointer callback_data, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log);
+typedef void (*NcGalaxyShapeFactorIntegrandEvalNodes) (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out);
+typedef gboolean (*NcGalaxyShapeFactorIntegrandEvalLine) (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out);
+typedef gpointer (*NcGalaxyShapeFactorIntegrandCopyData) (gpointer callback_data);
+typedef void (*NcGalaxyShapeFactorIntegrandFreeData) (gpointer callback_data);
+typedef void (*NcGalaxyShapeFactorIntegrandPrepareData) (gpointer callback_data, NcmMSet *mset);
+
+struct _NcGalaxyShapeFactorIntegrand
+{
+  /*< private >*/
+  NcGalaxyShapeFactorIntegrandEval eval;
+  NcGalaxyShapeFactorIntegrandEvalNodes eval_nodes;
+  NcGalaxyShapeFactorIntegrandEvalLine eval_line;
+  NcGalaxyShapeFactorIntegrandFreeData callback_data_free;
+  NcGalaxyShapeFactorIntegrandCopyData callback_data_copy;
+  NcGalaxyShapeFactorIntegrandPrepareData callback_data_prepare;
+  gpointer callback_data;
+};
+
+GType nc_galaxy_shape_factor_integrand_get_type (void) G_GNUC_CONST;
+
+NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integrand_new (NcGalaxyShapeFactorIntegrandEval eval, NcGalaxyShapeFactorIntegrandEvalNodes eval_nodes, NcGalaxyShapeFactorIntegrandEvalLine eval_line, NcGalaxyShapeFactorIntegrandFreeData callback_data_free, NcGalaxyShapeFactorIntegrandCopyData callback_data_copy, NcGalaxyShapeFactorIntegrandPrepareData callback_data_prepare, gpointer callback_data);
+NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integrand_copy (NcGalaxyShapeFactorIntegrand *integ);
+void nc_galaxy_shape_factor_integrand_free (NcGalaxyShapeFactorIntegrand *integ);
+void nc_galaxy_shape_factor_integrand_prepare (NcGalaxyShapeFactorIntegrand *integ, NcmMSet *mset);
+gdouble nc_galaxy_shape_factor_integrand_eval (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log);
+void nc_galaxy_shape_factor_integrand_eval_nodes (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out);
+gboolean nc_galaxy_shape_factor_integrand_eval_line (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out);
+
+/*
  * NcGalaxyShapeFactor is the whole HSM measurement engine: it owns the
  * generative model (intrinsic shape from the NcGalaxyShapePop in the mset ->
  * deterministic shear map -> additive per-galaxy Gaussian pixel noise) and the
@@ -139,8 +180,15 @@ struct _NcGalaxyShapeFactorClass
   gpointer (*workspace_get) (NcGalaxyShapeFactor *gsf);
   void (*workspace_return) (NcGalaxyShapeFactor *gsf, gpointer workspace);
 
+  /*
+   * The evaluation closure of the factor bound to the models of @mset. The default binds
+   * the #NcGalaxyShapePop of @mset and evaluates through eval_marginal, eval_ln_marginal,
+   * eval_nodes and eval_line.
+   */
+  NcGalaxyShapeFactorIntegrand *(*integ) (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
+
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[7];
+  gpointer padding[6];
 };
 
 /*
@@ -210,6 +258,7 @@ gboolean nc_galaxy_shape_factor_check_obs (NcGalaxyShapeFactor *gsf, NcGalaxyWLO
 gchar *nc_galaxy_shape_factor_get_desc (NcGalaxyShapeFactor *gsf);
 
 void nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
+NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
 void nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max);
 void nc_galaxy_shape_factor_data_prefetch (NcGalaxyShapeFactor *gsf, NcGalaxyShapeFactorData *data, const guint stage);
 guint64 nc_galaxy_shape_factor_get_pop_hash (NcGalaxyShapeFactor *gsf);

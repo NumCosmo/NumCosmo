@@ -143,6 +143,7 @@ void test_nc_galaxy_shape_factor_spectral_hooks (TestNcGalaxyShapeFactorSpectral
 void test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_array (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_nodes (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
+void test_nc_galaxy_shape_factor_spectral_integ (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_shear (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_restrict_range (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_line (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
@@ -195,6 +196,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/galaxy_shape_factor_spectral/eval_nodes", TestNcGalaxyShapeFactorSpectral, NULL,
               &test_nc_galaxy_shape_factor_spectral_new,
               &test_nc_galaxy_shape_factor_spectral_eval_nodes,
+              &test_nc_galaxy_shape_factor_spectral_free);
+  g_test_add ("/nc/galaxy_shape_factor_spectral/integ", TestNcGalaxyShapeFactorSpectral, NULL,
+              &test_nc_galaxy_shape_factor_spectral_new,
+              &test_nc_galaxy_shape_factor_spectral_integ,
               &test_nc_galaxy_shape_factor_spectral_free);
   g_test_add ("/nc/galaxy_shape_factor_spectral/eval_shear", TestNcGalaxyShapeFactorSpectral, NULL,
               &test_nc_galaxy_shape_factor_spectral_new,
@@ -2065,6 +2070,89 @@ test_nc_galaxy_shape_factor_spectral_eval_nodes (TestNcGalaxyShapeFactorSpectral
       }
     }
 
+    g_ptr_array_unref (data_array);
+    nc_galaxy_shape_factor_data_unref (data);
+    nc_galaxy_shape_factor_free (gsf);
+  }
+}
+
+/*
+ * The evaluation closure of nc_galaxy_shape_factor_integ() gives at one shear, at n shears
+ * and along a line the values of nc_galaxy_shape_factor_eval_shear(),
+ * nc_galaxy_shape_factor_eval_shear_nodes() and nc_galaxy_shape_factor_eval_shear_line()
+ * with the population of the model set, without and with an interpolant, in both domains;
+ * its copy gives the same values. That the closure follows a new population object is tested
+ * in test_nc_data_cluster_wl_factor_shape_interp.c (new_pop).
+ */
+void
+test_nc_galaxy_shape_factor_spectral_integ (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
+{
+  const gdouble g_1[3] = {0.02, -0.05, 0.1};
+  const gdouble g_2[3] = {0.01, 0.03, -0.04};
+  const gdouble t[3]   = {0.01, 0.05, 0.12};
+  guint j, k, i;
+
+  for (j = 0; j < 2; j++)
+  {
+    NcGalaxyShapeFactorSpectral *gsfs = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
+    NcGalaxyShapeFactor *gsf          = NC_GALAXY_SHAPE_FACTOR (gsfs);
+    NcGalaxyShapeFactorData *data     = nc_galaxy_shape_factor_data_new (gsf, test->mset);
+    GPtrArray *data_array             = g_ptr_array_new ();
+    NcGalaxyShapeFactorIntegrand *integ, *copy;
+
+    nc_galaxy_shape_factor_data_set (gsf, data, 0.3, 0.2, 0.1, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
+    g_ptr_array_add (data_array, data);
+    g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
+
+    if (j == 1)
+      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+
+    integ = nc_galaxy_shape_factor_integ (gsf, test->mset);
+    copy  = nc_galaxy_shape_factor_integrand_copy (integ);
+
+    for (k = 0; k < 2; k++)
+    {
+      const gboolean want_log = (k == 1);
+      gdouble out_d[3], out_c[3], out_y[3];
+      gboolean done_d, done_c, done_y;
+
+      for (i = 0; i < 3; i++)
+      {
+        const gdouble v = nc_galaxy_shape_factor_eval_shear (gsf, test->pop, data, g_1[i], g_2[i], want_log);
+
+        g_assert_cmpfloat (nc_galaxy_shape_factor_integrand_eval (integ, data, g_1[i], g_2[i], want_log), ==, v);
+        g_assert_cmpfloat (nc_galaxy_shape_factor_integrand_eval (copy, data, g_1[i], g_2[i], want_log), ==, v);
+      }
+
+      nc_galaxy_shape_factor_eval_shear_nodes (gsf, test->pop, data, NULL, 3, g_1, g_2, want_log, out_d);
+      nc_galaxy_shape_factor_integrand_eval_nodes (integ, data, NULL, 3, g_1, g_2, want_log, out_c);
+      nc_galaxy_shape_factor_integrand_eval_nodes (copy, data, NULL, 3, g_1, g_2, want_log, out_y);
+
+      for (i = 0; i < 3; i++)
+      {
+        g_assert_cmpfloat (out_c[i], ==, out_d[i]);
+        g_assert_cmpfloat (out_y[i], ==, out_d[i]);
+      }
+
+      done_d = nc_galaxy_shape_factor_eval_shear_line (gsf, test->pop, data, NULL, 3, t, 0.6, 0.8, 0.002, -0.001, want_log, out_d);
+      done_c = nc_galaxy_shape_factor_integrand_eval_line (integ, data, NULL, 3, t, 0.6, 0.8, 0.002, -0.001, want_log, out_c);
+      done_y = nc_galaxy_shape_factor_integrand_eval_line (copy, data, NULL, 3, t, 0.6, 0.8, 0.002, -0.001, want_log, out_y);
+
+      g_assert_true (done_c == done_d);
+      g_assert_true (done_y == done_d);
+
+      if (done_d)
+      {
+        for (i = 0; i < 3; i++)
+        {
+          g_assert_cmpfloat (out_c[i], ==, out_d[i]);
+          g_assert_cmpfloat (out_y[i], ==, out_d[i]);
+        }
+      }
+    }
+
+    nc_galaxy_shape_factor_integrand_free (copy);
+    nc_galaxy_shape_factor_integrand_free (integ);
     g_ptr_array_unref (data_array);
     nc_galaxy_shape_factor_data_unref (data);
     nc_galaxy_shape_factor_free (gsf);

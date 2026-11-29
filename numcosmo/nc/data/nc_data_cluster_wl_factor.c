@@ -129,11 +129,11 @@ typedef struct _NcDataClusterWLFactorIntArg
 {
   NcGalaxyPositionFactorIntegrand *integ_pos;
   NcGalaxyRedshiftFactorIntegrand *integ_z;
+  NcGalaxyShapeFactorIntegrand *integ_shape;
   struct _NcDataClusterWLFactorPrivate *self;
   NcDataClusterWLFactorGalaxy *gal;
-  /* The models of the evaluation in progress, not referenced */
+  /* The cosmology of the evaluation in progress, not referenced */
   NcHICosmo *cosmo;
-  NcGalaxyShapePop *pop;
 } NcDataClusterWLFactorIntArg;
 
 /* Linear-domain argument for the cubature product integrand. */
@@ -141,14 +141,14 @@ typedef struct _NcDataClusterWLFactorCubatureIntArg
 {
   NcGalaxyPositionFactorIntegrand *integ_pos_lin;
   NcGalaxyRedshiftFactorIntegrand *integ_z_lin;
+  NcGalaxyShapeFactorIntegrand *integ_shape;
   struct _NcDataClusterWLFactorPrivate *self;
   NcDataClusterWLFactorGalaxy *gal;
-  /* The models of the evaluation in progress, not referenced */
+  /* The cosmology of the evaluation in progress, not referenced */
   NcHICosmo *cosmo;
-  NcGalaxyShapePop *pop;
 } NcDataClusterWLFactorCubatureIntArg;
 
-static gdouble _nc_data_cluster_wl_factor_shape_at_z (struct _NcDataClusterWLFactorPrivate * const self, NcHICosmo *cosmo, NcGalaxyShapePop *pop,
+static gdouble _nc_data_cluster_wl_factor_shape_at_z (struct _NcDataClusterWLFactorPrivate * const self, NcHICosmo *cosmo, NcGalaxyShapeFactorIntegrand *integ_shape,
                                                       NcGalaxyShapeFactorData *s_data, NcGalaxyHaloWLData *h_data, const gdouble z, const gboolean want_log);
 
 static void _nc_data_cluster_wl_factor_cubature_integrand (NcmIntegralND *intnd, NcmVector *x, guint dim, guint npoints, guint fdim, NcmVector *fval);
@@ -170,7 +170,7 @@ _nc_data_cluster_wl_factor_cubature_integrand (NcmIntegralND *intnd, NcmVector *
     const gdouble z         = ncm_vector_fast_get (x, i);
     const gdouble int_pos   = nc_galaxy_position_factor_integrand_eval (arg->integ_pos_lin, arg->gal->pos_data);
     const gdouble int_z     = nc_galaxy_redshift_factor_integrand_eval (arg->integ_z_lin, z, arg->gal->z_data);
-    const gdouble int_shape = _nc_data_cluster_wl_factor_shape_at_z (arg->self, arg->cosmo, arg->pop, arg->gal->s_data, arg->gal->h_data, z, FALSE);
+    const gdouble int_shape = _nc_data_cluster_wl_factor_shape_at_z (arg->self, arg->cosmo, arg->integ_shape, arg->gal->s_data, arg->gal->h_data, z, FALSE);
 
     ncm_vector_set (fval, i, int_pos * int_z * int_shape);
   }
@@ -294,6 +294,7 @@ typedef struct _NcDataClusterWLFactorPrivate
    * class documentation. */
   NcGalaxyPositionFactorIntegrand *integ_pos;
   NcGalaxyRedshiftFactorIntegrand *integ_z;
+  NcGalaxyShapeFactorIntegrand *integ_shape; /* serves both domains: want_log is an argument of its evaluations */
   NcmIntegral1dPtr *int1d;
   NcDataClusterWLFactorIntArg int_arg;
 
@@ -804,13 +805,14 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
 
   self->z_cl = 0.0;
 
-  self->integ_pos     = NULL;
-  self->integ_z       = NULL;
-  self->int1d         = NULL;
-  self->int_arg.self  = self;
-  self->int_arg.gal   = NULL;
-  self->int_arg.cosmo = NULL;
-  self->int_arg.pop   = NULL;
+  self->integ_pos           = NULL;
+  self->integ_z             = NULL;
+  self->integ_shape         = NULL;
+  self->int1d               = NULL;
+  self->int_arg.self        = self;
+  self->int_arg.gal         = NULL;
+  self->int_arg.cosmo       = NULL;
+  self->int_arg.integ_shape = NULL;
 
   self->integ_method   = NC_DATA_CLUSTER_WL_INTEG_METHOD_LNINT;
   self->low_prob_count = 0;
@@ -1041,6 +1043,7 @@ _nc_data_cluster_wl_factor_dispose (GObject *object)
 
   g_clear_pointer (&self->integ_pos, nc_galaxy_position_factor_integrand_free);
   g_clear_pointer (&self->integ_z, nc_galaxy_redshift_factor_integrand_free);
+  g_clear_pointer (&self->integ_shape, nc_galaxy_shape_factor_integrand_free);
   g_clear_pointer (&self->int1d, ncm_integral1d_ptr_free);
   g_clear_pointer (&self->integ_pos_lin, nc_galaxy_position_factor_integrand_free);
   g_clear_pointer (&self->integ_z_lin, nc_galaxy_redshift_factor_integrand_free);
@@ -1117,7 +1120,7 @@ _nc_data_cluster_wl_factor_lnint_integrand (gpointer user_data, const gdouble z,
   NcDataClusterWLFactorIntArg *arg = (NcDataClusterWLFactorIntArg *) user_data;
   const gdouble int_pos            = nc_galaxy_position_factor_integrand_eval (arg->integ_pos, arg->gal->pos_data);
   const gdouble int_z              = nc_galaxy_redshift_factor_integrand_eval (arg->integ_z, z, arg->gal->z_data);
-  const gdouble int_shape          = _nc_data_cluster_wl_factor_shape_at_z (arg->self, arg->cosmo, arg->pop, arg->gal->s_data, arg->gal->h_data, z, TRUE);
+  const gdouble int_shape          = _nc_data_cluster_wl_factor_shape_at_z (arg->self, arg->cosmo, arg->integ_shape, arg->gal->s_data, arg->gal->h_data, z, TRUE);
 
   return int_pos + int_z + int_shape;
 }
@@ -1131,7 +1134,7 @@ static inline void _nc_data_cluster_wl_factor_rotation (NcGalaxyShapeFactorData 
  * continuous at z_cl.
  */
 static gdouble
-_nc_data_cluster_wl_factor_shape_at_z (NcDataClusterWLFactorPrivate * const self, NcHICosmo *cosmo, NcGalaxyShapePop *pop,
+_nc_data_cluster_wl_factor_shape_at_z (NcDataClusterWLFactorPrivate * const self, NcHICosmo *cosmo, NcGalaxyShapeFactorIntegrand *integ_shape,
                                        NcGalaxyShapeFactorData *s_data, NcGalaxyHaloWLData *h_data, const gdouble z, const gboolean want_log)
 {
   NcWLClusterLens *lens = nc_galaxy_halo_wl_peek_lens (self->halo_wl);
@@ -1155,7 +1158,7 @@ _nc_data_cluster_wl_factor_shape_at_z (NcDataClusterWLFactorPrivate * const self
   {
     const complex double g = (1.0 + s_data->m) * gt * (rot_re + I * rot_im) + (s_data->c1 + I * s_data->c2);
 
-    return nc_galaxy_shape_factor_eval_shear (self->shape_factor, pop, s_data, creal (g), cimag (g), want_log);
+    return nc_galaxy_shape_factor_integrand_eval (integ_shape, s_data, creal (g), cimag (g), want_log);
   }
 }
 
@@ -1256,8 +1259,9 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
    * from every Factor's hash). */
   if (self->integ_pos == NULL)
   {
-    self->integ_pos = nc_galaxy_position_factor_integ (self->position_factor, mset, TRUE);
-    self->integ_z   = nc_galaxy_redshift_factor_integ (self->redshift_factor, mset, TRUE);
+    self->integ_pos   = nc_galaxy_position_factor_integ (self->position_factor, mset, TRUE);
+    self->integ_z     = nc_galaxy_redshift_factor_integ (self->redshift_factor, mset, TRUE);
+    self->integ_shape = nc_galaxy_shape_factor_integ (self->shape_factor, mset);
 
     /*
      * The linear-domain position and redshift integrands: integ_pos_lin for the
@@ -1266,8 +1270,9 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
     self->integ_pos_lin = nc_galaxy_position_factor_integ (self->position_factor, mset, FALSE);
     self->integ_z_lin   = nc_galaxy_redshift_factor_integ (self->redshift_factor, mset, FALSE);
 
-    self->int_arg.integ_pos = self->integ_pos;
-    self->int_arg.integ_z   = self->integ_z;
+    self->int_arg.integ_pos   = self->integ_pos;
+    self->int_arg.integ_z     = self->integ_z;
+    self->int_arg.integ_shape = self->integ_shape;
 
     self->int1d = ncm_integral1d_ptr_new (&_nc_data_cluster_wl_factor_lnint_integrand, NULL);
     ncm_integral1d_ptr_set_userdata (self->int1d, &self->int_arg);
@@ -1285,7 +1290,7 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
     self->cub_arg->self          = self;
     self->cub_arg->gal           = NULL;
     self->cub_arg->cosmo         = NULL;
-    self->cub_arg->pop           = NULL;
+    self->cub_arg->integ_shape   = self->integ_shape;
 
     ncm_integral_nd_set_reltol (self->cub_intnd, self->prec);
     ncm_integral_nd_set_abstol (self->cub_intnd, 0.0);
@@ -1302,6 +1307,7 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
     nc_galaxy_redshift_factor_integrand_prepare (self->integ_z, mset);
     nc_galaxy_position_factor_integrand_prepare (self->integ_pos_lin, mset);
     nc_galaxy_redshift_factor_integrand_prepare (self->integ_z_lin, mset);
+    nc_galaxy_shape_factor_integrand_prepare (self->integ_shape, mset);
   }
 
   ncm_integral1d_set_reltol (NCM_INTEGRAL1D (self->int1d), self->prec);
@@ -1525,7 +1531,6 @@ _nc_data_cluster_wl_factor_eval_m2lnP_lnint (NcDataClusterWLFactor *dcwlf, NcmMS
    * object. */
   self->low_prob_count = 0;
   self->int_arg.cosmo  = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
-  self->int_arg.pop    = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
 
   if (m2lnP_gal != NULL)
     g_assert_cmpuint (ncm_vector_len (m2lnP_gal), ==, self->len);
@@ -1571,12 +1576,11 @@ _nc_data_cluster_wl_factor_eval_m2lnP_lnint (NcDataClusterWLFactor *dcwlf, NcmMS
   }
 
   self->int_arg.cosmo = NULL;
-  self->int_arg.pop   = NULL;
 
   return result;
 }
 
-static void _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * const self, NcGalaxyShapePop *pop, gpointer workspace, const guint gal_i, const NcmVector *z_nodes,
+static void _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * const self, gpointer workspace, const guint gal_i, const NcmVector *z_nodes,
                                                          const guint j0, const guint j1, NcmVector *out, const gboolean want_log);
 
 /*
@@ -1597,18 +1601,17 @@ _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const sel
                                         const gdouble fg, NcmVector *z_nodes, NcmVector *vals, const gboolean want_log, gdouble *s, gboolean *converged,
                                         gdouble *relerr)
 {
-  NcGalaxyShapePop *pop = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
-  const guint L_0       = self->cheb_level_min;
-  gdouble *f            = ncm_vector_data (vals);
-  guint n_prev          = (1u << L_0) + 1;
-  gdouble B_prev        = 0.0;
-  gdouble num           = 0.0;
+  const guint L_0 = self->cheb_level_min;
+  gdouble *f      = ncm_vector_data (vals);
+  guint n_prev    = (1u << L_0) + 1;
+  gdouble B_prev  = 0.0;
+  gdouble num     = 0.0;
   guint L, k;
 
   if (want_log)
-    _nc_data_cluster_wl_factor_eval_nodes_range (self, pop, workspace, gal_i, z_nodes, 0, 1 + n_prev, vals, TRUE);
+    _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1 + n_prev, vals, TRUE);
   else
-    _nc_data_cluster_wl_factor_eval_nodes_range (self, pop, workspace, gal_i, z_nodes, 0, 1 + n_prev, vals, FALSE);
+    _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1 + n_prev, vals, FALSE);
 
   *s         = 0.0;
   *converged = FALSE;
@@ -1635,14 +1638,14 @@ _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const sel
     {
       if (want_log)
       {
-        _nc_data_cluster_wl_factor_eval_nodes_range (self, pop, workspace, gal_i, z_nodes, 1 + n_prev, 1 + n, vals, TRUE);
+        _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 1 + n_prev, 1 + n, vals, TRUE);
 
         for (k = 1 + n_prev; k < 1 + n; k++)
           f[k] = exp (f[k] - *s);
       }
       else
       {
-        _nc_data_cluster_wl_factor_eval_nodes_range (self, pop, workspace, gal_i, z_nodes, 1 + n_prev, 1 + n, vals, FALSE);
+        _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 1 + n_prev, 1 + n, vals, FALSE);
       }
 
       n_prev = n;
@@ -1689,7 +1692,7 @@ _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const sel
  * nc_galaxy_shape_factor_eval_shear_nodes() in chunks of NC_DATA_CLUSTER_WL_NODES_CHUNK.
  */
 static void
-_nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * const self, NcGalaxyShapePop *pop, gpointer workspace, const guint gal_i, const NcmVector *z_nodes,
+_nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * const self, gpointer workspace, const guint gal_i, const NcmVector *z_nodes,
                                              const guint j0, const guint j1, NcmVector *out, const gboolean want_log)
 {
   NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
@@ -1728,7 +1731,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
     {
       if (!have_gt0_val)
       {
-        gt0_val      = nc_galaxy_shape_factor_eval_shear (self->shape_factor, pop, s_data, b_1, b_2, want_log);
+        gt0_val      = nc_galaxy_shape_factor_integrand_eval (self->integ_shape, s_data, b_1, b_2, want_log);
         have_gt0_val = TRUE;
       }
 
@@ -1746,7 +1749,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
     for (j = 0; j < n_behind; j++)
       t[j] = (1.0 + m) * nc_wl_cluster_lens_reduced_shear (sigma, mean_sigma, ncm_spectral_panels_eval_row (sc_inv, 0, ncm_vector_get (z_nodes, j_first + j)));
 
-    if (nc_galaxy_shape_factor_eval_shear_line (self->shape_factor, pop, s_data, workspace, n_behind, t, rot_re, rot_im, b_1, b_2, want_log, t))
+    if (nc_galaxy_shape_factor_integrand_eval_line (self->integ_shape, s_data, workspace, n_behind, t, rot_re, rot_im, b_1, b_2, want_log, t))
       return;
   }
 
@@ -1772,7 +1775,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
 
     if (c > 0)
     {
-      nc_galaxy_shape_factor_eval_shear_nodes (self->shape_factor, pop, s_data, workspace, c, g_1, g_2, want_log, vals);
+      nc_galaxy_shape_factor_integrand_eval_nodes (self->integ_shape, s_data, workspace, c, g_1, g_2, want_log, vals);
 
       for (q = 0; q < c; q++)
         ncm_vector_set (out, idx[q], vals[q]);
@@ -1789,7 +1792,6 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
   NcmBootstrap *bstrap                      = use_bootstrap ? ncm_data_peek_bootstrap (data) : NULL;
   const guint n_iter                        = use_bootstrap ? ncm_bootstrap_get_bsize (bstrap) : self->galaxies->len;
   NcmVector *vals                           = ncm_vector_new (NC_DATA_CLUSTER_WL_CHEB_N_NODES + 1);
-  NcGalaxyShapePop *pop                     = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
   gpointer workspace                        = nc_galaxy_shape_factor_workspace_get (self->shape_factor); /* one for the whole loop */
   gdouble result                            = 0.0;
   guint i;
@@ -1816,7 +1818,7 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
     if (n_total == 0)
     {
       /* Fully in front of the lens: the shape likelihood is the constant at the anchor */
-      _nc_data_cluster_wl_factor_eval_nodes_range (self, pop, workspace, gal_i, z_nodes, 0, 1, vals, FALSE);
+      _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1, vals, FALSE);
 
       if (ncm_vector_get (vals, 0) * norm * int_pos > 0.0)
       {
@@ -1824,7 +1826,7 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
       }
       else
       {
-        _nc_data_cluster_wl_factor_eval_nodes_range (self, pop, workspace, gal_i, z_nodes, 0, 1, vals, TRUE);
+        _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1, vals, TRUE);
 
         if (gsl_finite (ncm_vector_get (vals, 0)) && (norm * int_pos > 0.0))
           m2lnP_gal_i = -2.0 * (log (norm * int_pos) + ncm_vector_get (vals, 0));
@@ -1911,7 +1913,6 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cubature (NcDataClusterWLFactor *dcwlf, Nc
 
   self->low_prob_count = 0;
   self->cub_arg->cosmo = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
-  self->cub_arg->pop   = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
 
   if (m2lnP_gal != NULL)
     g_assert_cmpuint (ncm_vector_len (m2lnP_gal), ==, self->len);
@@ -1958,7 +1959,6 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cubature (NcDataClusterWLFactor *dcwlf, Nc
   }
 
   self->cub_arg->cosmo = NULL;
-  self->cub_arg->pop   = NULL;
 
   return result;
 }

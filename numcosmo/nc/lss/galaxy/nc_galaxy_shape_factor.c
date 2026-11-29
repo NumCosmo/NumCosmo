@@ -48,9 +48,12 @@
  * eval_ln_marginal() hooks.
  *
  * This is a calculator, not a model: it holds no fitted parameters and does
- * not live in the #NcmMSet. The only model it uses is the shape population,
- * taken from the mset passed to nc_galaxy_shape_factor_prepare(). The reduced
- * shear comes from the caller, for example #NcDataClusterWLFactor through
+ * not live in the #NcmMSet. The only model it uses is the shape population. A
+ * caller that evaluates many galaxies takes the evaluation closure of
+ * nc_galaxy_shape_factor_integ(), bound to the population of a model set and
+ * refreshed with nc_galaxy_shape_factor_integrand_prepare(); the other
+ * evaluation methods take the population as an argument. The reduced shear
+ * comes from the caller, for example #NcDataClusterWLFactor through
  * #NcGalaxyHaloWL and #NcWLClusterLens.
  *
  * Thread safety: every subclass must support its per-galaxy methods being
@@ -105,7 +108,15 @@ enum
 G_DEFINE_QUARK (nc-galaxy-shape-factor-error, nc_galaxy_shape_factor_error)
 /* *INDENT-ON* */
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (NcGalaxyShapeFactor, nc_galaxy_shape_factor, G_TYPE_OBJECT)
-G_DEFINE_BOXED_TYPE (NcGalaxyShapeFactorData, nc_galaxy_shape_factor_data, nc_galaxy_shape_factor_data_ref, nc_galaxy_shape_factor_data_unref); /* LCOV_EXCL_LINE */
+G_DEFINE_BOXED_TYPE (NcGalaxyShapeFactorData, nc_galaxy_shape_factor_data, nc_galaxy_shape_factor_data_ref, nc_galaxy_shape_factor_data_unref);                     /* LCOV_EXCL_LINE */
+G_DEFINE_BOXED_TYPE (NcGalaxyShapeFactorIntegrand, nc_galaxy_shape_factor_integrand, nc_galaxy_shape_factor_integrand_copy, nc_galaxy_shape_factor_integrand_free); /* LCOV_EXCL_LINE */
+
+/* The payload of the default closure: the factor and the population it is bound to */
+typedef struct _NcGalaxyShapeFactorPopInteg
+{
+  NcGalaxyShapeFactor *gsf;
+  NcGalaxyShapePop *pop;
+} NcGalaxyShapeFactorPopInteg;
 
 static void
 nc_galaxy_shape_factor_init (NcGalaxyShapeFactor *gsf)
@@ -252,6 +263,86 @@ _nc_galaxy_shape_factor_workspace_return (NcGalaxyShapeFactor *gsf, gpointer wor
 {
 }
 
+static gdouble
+_nc_galaxy_shape_factor_pop_integ_eval (gpointer callback_data, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log)
+{
+  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
+
+  return nc_galaxy_shape_factor_eval_shear (pi->gsf, pi->pop, data, g_1, g_2, want_log);
+}
+
+static void
+_nc_galaxy_shape_factor_pop_integ_eval_nodes (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
+                                              const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out)
+{
+  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
+
+  nc_galaxy_shape_factor_eval_shear_nodes (pi->gsf, pi->pop, data, workspace, n, g_1, g_2, want_log, out);
+}
+
+static gboolean
+_nc_galaxy_shape_factor_pop_integ_eval_line (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t,
+                                             const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out)
+{
+  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
+
+  return nc_galaxy_shape_factor_eval_shear_line (pi->gsf, pi->pop, data, workspace, n, t, u_1, u_2, b_1, b_2, want_log, out);
+}
+
+static void
+_nc_galaxy_shape_factor_pop_integ_free (gpointer callback_data)
+{
+  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
+
+  nc_galaxy_shape_factor_clear (&pi->gsf);
+  nc_galaxy_shape_pop_clear (&pi->pop);
+  g_free (pi);
+}
+
+static gpointer
+_nc_galaxy_shape_factor_pop_integ_copy (gpointer callback_data)
+{
+  NcGalaxyShapeFactorPopInteg *pi     = (NcGalaxyShapeFactorPopInteg *) callback_data;
+  NcGalaxyShapeFactorPopInteg *new_pi = g_new0 (NcGalaxyShapeFactorPopInteg, 1);
+
+  new_pi->gsf = nc_galaxy_shape_factor_ref (pi->gsf);
+  new_pi->pop = (pi->pop != NULL) ? nc_galaxy_shape_pop_ref (pi->pop) : NULL;
+
+  return new_pi;
+}
+
+/* Binds the #NcGalaxyShapePop of @mset, replacing the one bound before */
+static void
+_nc_galaxy_shape_factor_pop_integ_prepare (gpointer callback_data, NcmMSet *mset)
+{
+  NcGalaxyShapeFactorPopInteg *pi = (NcGalaxyShapeFactorPopInteg *) callback_data;
+  NcGalaxyShapePop *pop           = NC_GALAXY_SHAPE_POP (ncm_mset_peek (mset, nc_galaxy_shape_pop_id ()));
+
+  g_assert_nonnull (pop);
+
+  nc_galaxy_shape_pop_clear (&pi->pop);
+  pi->pop = nc_galaxy_shape_pop_ref (pop);
+}
+
+/* Default integ: the closure bound to the #NcGalaxyShapePop of @mset */
+static NcGalaxyShapeFactorIntegrand *
+_nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
+{
+  NcGalaxyShapeFactorPopInteg *pi = g_new0 (NcGalaxyShapeFactorPopInteg, 1);
+
+  pi->gsf = nc_galaxy_shape_factor_ref (gsf);
+  pi->pop = NULL;
+  _nc_galaxy_shape_factor_pop_integ_prepare (pi, mset);
+
+  return nc_galaxy_shape_factor_integrand_new (&_nc_galaxy_shape_factor_pop_integ_eval,
+                                               &_nc_galaxy_shape_factor_pop_integ_eval_nodes,
+                                               &_nc_galaxy_shape_factor_pop_integ_eval_line,
+                                               &_nc_galaxy_shape_factor_pop_integ_free,
+                                               &_nc_galaxy_shape_factor_pop_integ_copy,
+                                               &_nc_galaxy_shape_factor_pop_integ_prepare,
+                                               pi);
+}
+
 static gchar *
 _nc_galaxy_shape_factor_get_desc (NcGalaxyShapeFactor *gsf)
 {
@@ -297,6 +388,7 @@ nc_galaxy_shape_factor_class_init (NcGalaxyShapeFactorClass *klass)
   klass->eval_line        = &_nc_galaxy_shape_factor_eval_line;
   klass->workspace_get    = &_nc_galaxy_shape_factor_workspace_get;
   klass->workspace_return = &_nc_galaxy_shape_factor_workspace_return;
+  klass->integ            = &_nc_galaxy_shape_factor_integ;
 }
 
 static void
@@ -384,8 +476,9 @@ nc_galaxy_shape_factor_get_desc (NcGalaxyShapeFactor *gsf)
  *
  * Increments the population counter (nc_galaxy_shape_factor_get_pop_hash()) when the
  * #NcGalaxyShapePop of @mset is another object or its state changed (#NcmModelCtrl), then
- * calls the subclass's `prepare` hook. No model is kept: the evaluations and the
- * per-galaxy updates take the population as an argument. It does nothing else when
+ * calls the subclass's `prepare` hook. The factor keeps no model: the evaluation closure
+ * (nc_galaxy_shape_factor_integ()) binds the population of a model set, and the
+ * per-galaxy updates and the draw take it as an argument. It does nothing else when
  * nothing changed, so it can be called every prepare cycle.
  */
 void
@@ -401,6 +494,173 @@ nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
     self->pop_hash++;
 
   klass->prepare (gsf, mset);
+}
+
+/**
+ * nc_galaxy_shape_factor_integ:
+ * @gsf: a #NcGalaxyShapeFactor
+ * @mset: a #NcmMSet with the models of @gsf
+ *
+ * Creates the evaluation closure of @gsf bound to the models of @mset: for the
+ * intrinsic-ellipticity factors, the #NcGalaxyShapePop. A caller that keeps the closure
+ * across model sets refreshes it with nc_galaxy_shape_factor_integrand_prepare() before
+ * each use.
+ *
+ * Returns: (transfer full): a new #NcGalaxyShapeFactorIntegrand.
+ */
+NcGalaxyShapeFactorIntegrand *
+nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
+{
+  return NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf)->integ (gsf, mset);
+}
+
+/**
+ * nc_galaxy_shape_factor_integrand_new: (skip)
+ * @eval: (scope async) (closure callback_data): a #NcGalaxyShapeFactorIntegrandEval
+ * @eval_nodes: (scope async) (closure callback_data): a #NcGalaxyShapeFactorIntegrandEvalNodes
+ * @eval_line: (scope async) (closure callback_data): a #NcGalaxyShapeFactorIntegrandEvalLine
+ * @callback_data_free: (scope async) (closure callback_data): a #NcGalaxyShapeFactorIntegrandFreeData
+ * @callback_data_copy: (scope async) (closure callback_data): a #NcGalaxyShapeFactorIntegrandCopyData
+ * @callback_data_prepare: (scope async) (closure callback_data): a #NcGalaxyShapeFactorIntegrandPrepareData
+ * @callback_data: the payload of the closure
+ *
+ * Creates an evaluation closure of a shape factor from its three evaluation functions and
+ * the functions that free, copy and refresh its payload @callback_data.
+ *
+ * Returns: (transfer full): a new #NcGalaxyShapeFactorIntegrand.
+ */
+NcGalaxyShapeFactorIntegrand *
+nc_galaxy_shape_factor_integrand_new (NcGalaxyShapeFactorIntegrandEval eval, NcGalaxyShapeFactorIntegrandEvalNodes eval_nodes, NcGalaxyShapeFactorIntegrandEvalLine eval_line,
+                                      NcGalaxyShapeFactorIntegrandFreeData callback_data_free, NcGalaxyShapeFactorIntegrandCopyData callback_data_copy,
+                                      NcGalaxyShapeFactorIntegrandPrepareData callback_data_prepare, gpointer callback_data)
+{
+  NcGalaxyShapeFactorIntegrand *integ = g_new0 (NcGalaxyShapeFactorIntegrand, 1);
+
+  g_assert_nonnull (eval);
+  g_assert_nonnull (eval_nodes);
+  g_assert_nonnull (eval_line);
+  g_assert_nonnull (callback_data_free);
+  g_assert_nonnull (callback_data_copy);
+  g_assert_nonnull (callback_data_prepare);
+
+  integ->eval                  = eval;
+  integ->eval_nodes            = eval_nodes;
+  integ->eval_line             = eval_line;
+  integ->callback_data_free    = callback_data_free;
+  integ->callback_data_copy    = callback_data_copy;
+  integ->callback_data_prepare = callback_data_prepare;
+  integ->callback_data         = callback_data;
+
+  return integ;
+}
+
+/**
+ * nc_galaxy_shape_factor_integrand_copy:
+ * @integ: a #NcGalaxyShapeFactorIntegrand
+ *
+ * Copies @integ; the copy has its own payload, bound to the same models.
+ *
+ * Returns: (transfer full): a copy of @integ.
+ */
+NcGalaxyShapeFactorIntegrand *
+nc_galaxy_shape_factor_integrand_copy (NcGalaxyShapeFactorIntegrand *integ)
+{
+  return nc_galaxy_shape_factor_integrand_new (integ->eval, integ->eval_nodes, integ->eval_line,
+                                               integ->callback_data_free, integ->callback_data_copy, integ->callback_data_prepare,
+                                               integ->callback_data_copy (integ->callback_data));
+}
+
+/**
+ * nc_galaxy_shape_factor_integrand_free:
+ * @integ: a #NcGalaxyShapeFactorIntegrand
+ *
+ * Frees @integ and its payload.
+ */
+void
+nc_galaxy_shape_factor_integrand_free (NcGalaxyShapeFactorIntegrand *integ)
+{
+  integ->callback_data_free (integ->callback_data);
+  g_free (integ);
+}
+
+/**
+ * nc_galaxy_shape_factor_integrand_prepare:
+ * @integ: a #NcGalaxyShapeFactorIntegrand
+ * @mset: a #NcmMSet with the models of the factor
+ *
+ * Binds @integ to the models of @mset, replacing those it was bound to.
+ */
+void
+nc_galaxy_shape_factor_integrand_prepare (NcGalaxyShapeFactorIntegrand *integ, NcmMSet *mset)
+{
+  integ->callback_data_prepare (integ->callback_data, mset);
+}
+
+/**
+ * nc_galaxy_shape_factor_integrand_eval:
+ * @integ: a #NcGalaxyShapeFactorIntegrand
+ * @data: a #NcGalaxyShapeFactorData
+ * @g_1: real part of the reduced shear, bias applied, in the frame of @data
+ * @g_2: imaginary part of the reduced shear
+ * @want_log: whether to return the logarithm
+ *
+ * Evaluates the shape factor of the galaxy of @data at the shear $g$ with the models
+ * @integ is bound to.
+ *
+ * Returns: the shape factor or its logarithm.
+ */
+gdouble
+nc_galaxy_shape_factor_integrand_eval (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log)
+{
+  return integ->eval (integ->callback_data, data, g_1, g_2, want_log);
+}
+
+/**
+ * nc_galaxy_shape_factor_integrand_eval_nodes:
+ * @integ: a #NcGalaxyShapeFactorIntegrand
+ * @data: a #NcGalaxyShapeFactorData
+ * @workspace: (nullable): a workspace of the factor (nc_galaxy_shape_factor_workspace_get()), or %NULL
+ * @n: the number of shears
+ * @g_1: (array length=n): real parts of the reduced shears, bias applied
+ * @g_2: (array length=n): imaginary parts of the reduced shears
+ * @want_log: whether to compute the logarithms
+ * @out: (array length=n) (out caller-allocates): the values
+ *
+ * Evaluates nc_galaxy_shape_factor_integrand_eval() at the @n shears. With %NULL for
+ * @workspace the factor takes a workspace of its own for the call.
+ */
+void
+nc_galaxy_shape_factor_integrand_eval_nodes (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n,
+                                             const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out)
+{
+  integ->eval_nodes (integ->callback_data, data, workspace, n, g_1, g_2, want_log, out);
+}
+
+/**
+ * nc_galaxy_shape_factor_integrand_eval_line:
+ * @integ: a #NcGalaxyShapeFactorIntegrand
+ * @data: a #NcGalaxyShapeFactorData
+ * @workspace: (nullable): a workspace of the factor (nc_galaxy_shape_factor_workspace_get()), or %NULL
+ * @n: the number of shears
+ * @t: (array length=n): the positions $t_j$ along the line
+ * @u_1: real part of the direction $u$
+ * @u_2: imaginary part of the direction
+ * @b_1: real part of the offset $b$
+ * @b_2: imaginary part of the offset
+ * @want_log: whether to compute the logarithms
+ * @out: (array length=n): the values
+ *
+ * Evaluates nc_galaxy_shape_factor_integrand_eval() at the @n shears $b + t_j u$ of one
+ * line, when the factor computes them along the line. @out may be @t.
+ *
+ * Returns: whether the factor computed them; when FALSE, @out is unchanged unless it is
+ *   @t.
+ */
+gboolean
+nc_galaxy_shape_factor_integrand_eval_line (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t,
+                                            const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out)
+{
+  return integ->eval_line (integ->callback_data, data, workspace, n, t, u_1, u_2, b_1, b_2, want_log, out);
 }
 
 /**
