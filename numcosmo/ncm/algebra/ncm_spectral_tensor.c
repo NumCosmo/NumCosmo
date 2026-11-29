@@ -2219,7 +2219,7 @@ _ncm_spectral_tensor_eval_points (NcmSpectralTensor *st, const guint m, const gd
       const guint *K                   = &g_array_index (st->n_coeffs, guint, (gsize) n_vars * p);
       const gdouble *xr                = &x[(gsize) nf * j];
 
-      if ((m == 0) && (pn->format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE))
+      if (G_LIKELY ((m == 0) && (pn->format == NCM_SPECTRAL_TENSOR_PANEL_FORMAT_DENSE)))
       {
         _ncm_spectral_tensor_dense_run (&g_array_index (st->coeffs, gdouble, pn->offset), K, lower, lower + n_vars, nf, run, xr, &fd[j]);
       }
