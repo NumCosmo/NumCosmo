@@ -138,6 +138,9 @@ GALAXY_SHAPE_POP_BETA_DEFAULT_PARAMS_ABSTOL: float = 0.0
 GALAXY_SHAPE_POP_GAUSS_DEFAULT_PARAMS_ABSTOL: float = 0.0
 GALAXY_SHAPE_POP_GAUSS_DEFAULT_SIGMA: float = 0.3
 GALAXY_SHAPE_POP_GAUSS_LOCAL_COL_E_RMS: str = r"e_rms"
+GALAXY_SHEAR_SCATTER_DEFAULT_GAMMA: float = 0.0
+GALAXY_SHEAR_SCATTER_DEFAULT_PARAMS_ABSTOL: float = 0.0
+GALAXY_SHEAR_SCATTER_DEFAULT_SIGMA: float = 0.25
 HALO_CM_BHATTACHARYA13_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_CM_BHATTACHARYA13_LOCAL_SPARAM_LEN: int = 1
 HALO_CM_DIEMER15_DEFAULT_PARAMS_ABSTOL: float = 0.0
@@ -10911,6 +10914,108 @@ class GalaxyShapePopGaussLocalClass(GObject.GPointer):
     """
 
     parent_class: GalaxyShapePopClass = ...
+
+class GalaxyShearScatter(NumCosmoMath.Model):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShearScatter(**properties)
+        new() -> NumCosmo.GalaxyShearScatter
+
+    Object NcGalaxyShearScatter
+
+    Properties from NcGalaxyShearScatter:
+      include-noise -> gboolean: include-noise
+        Whether the measurement noise is added to the Gaussian core
+      sigma -> gdouble: sigma
+        \sigma
+      gamma -> gdouble: gamma
+        \Gamma
+      sigma-fit -> gboolean: sigma-fit
+        \sigma:fit
+      gamma-fit -> gboolean: gamma-fit
+        \Gamma:fit
+
+    Properties from NcmModel:
+      name -> gchararray: name
+        Model's name
+      nick -> gchararray: nick
+        Model's nick
+      scalar-params-len -> guint: scalar-params-len
+        Number of scalar parameters
+      vector-params-len -> guint: vector-params-len
+        Number of vector parameters
+      implementation -> guint64: implementation
+        Bitwise specification of functions implementation
+      sparam-array -> NcmObjDictInt: sparam-array
+        NcmModel array of NcmSParam
+      params-types -> GArray: params-types
+        Parameters' types
+      reparam -> NcmReparam: reparam
+        Model reparametrization
+      submodel-array -> NcmObjArray: submodel-array
+        NcmModel array of submodels
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        gamma: float
+        gamma_fit: bool
+        include_noise: bool
+        sigma: float
+        sigma_fit: bool
+        implementation: int
+        name: str
+        nick: str
+        params_types: list[None]
+        reparam: typing.Optional[NumCosmoMath.Reparam]
+        scalar_params_len: int
+        sparam_array: NumCosmoMath.ObjDictInt
+        submodel_array: NumCosmoMath.ObjArray
+        vector_params_len: int
+
+    props: Props = ...
+    def __init__(
+        self,
+        gamma: float = ...,
+        gamma_fit: bool = ...,
+        include_noise: bool = ...,
+        sigma: float = ...,
+        sigma_fit: bool = ...,
+        reparam: typing.Optional[NumCosmoMath.Reparam] = ...,
+        sparam_array: NumCosmoMath.ObjDictInt = ...,
+        submodel_array: NumCosmoMath.ObjArray = ...,
+    ) -> None: ...
+    @staticmethod
+    def clear(gss: GalaxyShearScatter) -> None: ...
+    def eval_ln_p(self, delta_g: float, var_g: float) -> float: ...
+    def eval_p(self, delta_g: float, var_g: float) -> float: ...
+    def free(self) -> None: ...
+    def gen(self, rng: NumCosmoMath.RNG, var_g: float) -> float: ...
+    def get_gamma(self) -> float: ...
+    def get_include_noise(self) -> bool: ...
+    def get_sigma(self) -> float: ...
+    @staticmethod
+    def id() -> int: ...
+    @classmethod
+    def new(cls) -> GalaxyShearScatter: ...
+    def ref(self) -> GalaxyShearScatter: ...
+    def set_include_noise(self, include_noise: bool) -> None: ...
+
+class GalaxyShearScatterClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShearScatterClass()
+    """
+
+    parent_class: NumCosmoMath.ModelClass = ...
 
 class GalaxyWLObs(NumCosmoMath.Catalog):
     r"""
@@ -28615,6 +28720,21 @@ class GalaxyShapePopBetaParams(GObject.GEnum):
 
 class GalaxyShapePopGaussParams(GObject.GEnum):
     SIGMA: GalaxyShapePopGaussParams = ...
+    _generate_next_value_: function = ...
+    _hashable_values_: list = ...
+    _member_map_: dict = ...
+    _member_names_: list = ...
+    _member_type_: type = ...
+    _new_member_: builtin_function_or_method = ...
+    _unhashable_values_: list = ...
+    _unhashable_values_map_: dict = ...
+    _use_args_: bool = ...
+    _value2member_map_: dict = ...
+    _value_repr_: wrapper_descriptor = ...
+
+class GalaxyShearScatterParams(GObject.GEnum):
+    GAMMA: GalaxyShearScatterParams = ...
+    SIGMA: GalaxyShearScatterParams = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...
     _member_map_: dict = ...
