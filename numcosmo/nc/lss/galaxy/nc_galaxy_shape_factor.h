@@ -69,15 +69,17 @@ typedef struct _NcGalaxyShapeFactorData NcGalaxyShapeFactorData;
  * created by nc_galaxy_shape_factor_integ() and refreshed by
  * nc_galaxy_shape_factor_integrand_prepare(). Its three functions evaluate the shape factor
  * of one galaxy at one shear, at n shears and along a line of shears (eval_line may report
- * that it does not apply). The layout follows NCM_UTIL_DECLARE_CALLBACK, which declares
- * closures of one function.
+ * that it does not apply). Each receives the tangential direction u = e^{2 i phi} of the
+ * galaxy in the frame of its ellipticity; in eval_line, u is also the direction of the
+ * line. The layout follows NCM_UTIL_DECLARE_CALLBACK, which declares closures of one
+ * function.
  */
 #define NC_TYPE_GALAXY_SHAPE_FACTOR_INTEGRAND (nc_galaxy_shape_factor_integrand_get_type ())
 
 typedef struct _NcGalaxyShapeFactorIntegrand NcGalaxyShapeFactorIntegrand;
 
-typedef gdouble (*NcGalaxyShapeFactorIntegrandEval) (gpointer callback_data, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log);
-typedef void (*NcGalaxyShapeFactorIntegrandEvalNodes) (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out);
+typedef gdouble (*NcGalaxyShapeFactorIntegrandEval) (gpointer callback_data, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble u_1, const gdouble u_2, const gboolean want_log);
+typedef void (*NcGalaxyShapeFactorIntegrandEvalNodes) (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gdouble u_1, const gdouble u_2, const gboolean want_log, gdouble *out);
 typedef gboolean (*NcGalaxyShapeFactorIntegrandEvalLine) (gpointer callback_data, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out);
 typedef gpointer (*NcGalaxyShapeFactorIntegrandCopyData) (gpointer callback_data);
 typedef void (*NcGalaxyShapeFactorIntegrandFreeData) (gpointer callback_data);
@@ -101,8 +103,8 @@ NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integrand_new (NcGalaxyShap
 NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integrand_copy (NcGalaxyShapeFactorIntegrand *integ);
 void nc_galaxy_shape_factor_integrand_free (NcGalaxyShapeFactorIntegrand *integ);
 void nc_galaxy_shape_factor_integrand_prepare (NcGalaxyShapeFactorIntegrand *integ, NcmMSet *mset);
-gdouble nc_galaxy_shape_factor_integrand_eval (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gboolean want_log);
-void nc_galaxy_shape_factor_integrand_eval_nodes (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gboolean want_log, gdouble *out);
+gdouble nc_galaxy_shape_factor_integrand_eval (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble u_1, const gdouble u_2, const gboolean want_log);
+void nc_galaxy_shape_factor_integrand_eval_nodes (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *g_1, const gdouble *g_2, const gdouble u_1, const gdouble u_2, const gboolean want_log, gdouble *out);
 gboolean nc_galaxy_shape_factor_integrand_eval_line (NcGalaxyShapeFactorIntegrand *integ, NcGalaxyShapeFactorData *data, gpointer workspace, const guint n, const gdouble *t, const gdouble u_1, const gdouble u_2, const gdouble b_1, const gdouble b_2, const gboolean want_log, gdouble *out);
 
 /*
@@ -173,9 +175,9 @@ struct _NcGalaxyShapeFactorClass
   /*
    * Draws the observed ellipticity of the galaxy of @data at the reduced shear (@g_1, @g_2),
    * (1 + m) g + c in the frame of @data when @lensed and c otherwise, with the models of
-   * @mset. No default.
+   * @mset; (@u_1, @u_2) is the tangential direction of the galaxy. No default.
    */
-  void (*gen_shear) (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, NcmRNG *rng);
+  void (*gen_shear) (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, const gdouble u_1, const gdouble u_2, NcmRNG *rng);
 
   /* Padding to allow 18 virtual functions without breaking ABI. */
   gpointer padding[7];
@@ -271,7 +273,7 @@ void nc_galaxy_shape_factor_data_get (NcGalaxyShapeFactor *gsf, NcGalaxyShapeFac
 gboolean nc_galaxy_shape_factor_prepare_data_array (NcGalaxyShapeFactor *gsf, NcmMSet *mset, GPtrArray *data_array);
 gpointer nc_galaxy_shape_factor_workspace_get (NcGalaxyShapeFactor *gsf);
 void nc_galaxy_shape_factor_workspace_return (NcGalaxyShapeFactor *gsf, gpointer workspace);
-void nc_galaxy_shape_factor_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, NcmRNG *rng);
+void nc_galaxy_shape_factor_gen_shear (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gboolean lensed, const gdouble g_1, const gdouble g_2, const gdouble u_1, const gdouble u_2, NcmRNG *rng);
 
 
 #define NC_GALAXY_SHAPE_FACTOR_COL_EPSILON_INT_1 "epsilon_int_1"

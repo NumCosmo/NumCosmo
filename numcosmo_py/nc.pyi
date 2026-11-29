@@ -9724,6 +9724,8 @@ class GalaxyShapeFactor(GObject.Object):
         lensed: bool,
         g_1: float,
         g_2: float,
+        u_1: float,
+        u_2: float,
         rng: NumCosmoMath.RNG,
     ) -> None: ...
     def do_get_desc(self) -> str: ...
@@ -9740,6 +9742,8 @@ class GalaxyShapeFactor(GObject.Object):
         lensed: bool,
         g_1: float,
         g_2: float,
+        u_1: float,
+        u_2: float,
         rng: NumCosmoMath.RNG,
     ) -> None: ...
     def get_desc(self) -> str: ...
@@ -9796,6 +9800,8 @@ class GalaxyShapeFactorClass(GObject.GPointer):
             NumCosmoMath.MSet,
             GalaxyShapeFactorData,
             bool,
+            float,
+            float,
             float,
             float,
             NumCosmoMath.RNG,
@@ -9867,11 +9873,23 @@ class GalaxyShapeFactorIntegrand(GObject.GBoxed):
         GalaxyShapeFactorIntegrand()
     """
 
-    eval: typing.Callable[[None, GalaxyShapeFactorData, float, float, bool], float] = (
-        ...
-    )
+    eval: typing.Callable[
+        [None, GalaxyShapeFactorData, float, float, float, float, bool], float
+    ] = ...
     eval_nodes: typing.Callable[
-        [None, GalaxyShapeFactorData, None, int, float, float, bool, float], None
+        [
+            None,
+            GalaxyShapeFactorData,
+            None,
+            int,
+            float,
+            float,
+            float,
+            float,
+            bool,
+            float,
+        ],
+        None,
     ] = ...
     eval_line: typing.Callable[
         [
@@ -9895,7 +9913,13 @@ class GalaxyShapeFactorIntegrand(GObject.GBoxed):
     callback_data: None = ...
     def copy(self) -> GalaxyShapeFactorIntegrand: ...
     def eval(
-        self, data: GalaxyShapeFactorData, g_1: float, g_2: float, want_log: bool
+        self,
+        data: GalaxyShapeFactorData,
+        g_1: float,
+        g_2: float,
+        u_1: float,
+        u_2: float,
+        want_log: bool,
     ) -> float: ...
     def eval_line(
         self,
@@ -9915,6 +9939,8 @@ class GalaxyShapeFactorIntegrand(GObject.GBoxed):
         workspace: None,
         g_1: typing.Sequence[float] | npt.NDArray[np.float64],
         g_2: typing.Sequence[float] | npt.NDArray[np.float64],
+        u_1: float,
+        u_2: float,
         want_log: bool,
     ) -> list[float]: ...
     def free(self) -> None: ...

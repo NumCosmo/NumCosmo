@@ -1156,7 +1156,7 @@ _nc_data_cluster_wl_factor_shape_at_z (NcDataClusterWLFactorPrivate * const self
   {
     const complex double g = (1.0 + s_data->m) * gt * (rot_re + I * rot_im) + (s_data->c1 + I * s_data->c2);
 
-    return nc_galaxy_shape_factor_integrand_eval (integ_shape, s_data, creal (g), cimag (g), want_log);
+    return nc_galaxy_shape_factor_integrand_eval (integ_shape, s_data, creal (g), cimag (g), rot_re, rot_im, want_log);
   }
 }
 
@@ -1729,7 +1729,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
     {
       if (!have_gt0_val)
       {
-        gt0_val      = nc_galaxy_shape_factor_integrand_eval (self->integ_shape, s_data, b_1, b_2, want_log);
+        gt0_val      = nc_galaxy_shape_factor_integrand_eval (self->integ_shape, s_data, b_1, b_2, rot_re, rot_im, want_log);
         have_gt0_val = TRUE;
       }
 
@@ -1773,7 +1773,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
 
     if (c > 0)
     {
-      nc_galaxy_shape_factor_integrand_eval_nodes (self->integ_shape, s_data, workspace, c, g_1, g_2, want_log, vals);
+      nc_galaxy_shape_factor_integrand_eval_nodes (self->integ_shape, s_data, workspace, c, g_1, g_2, rot_re, rot_im, want_log, vals);
 
       for (q = 0; q < c; q++)
         ncm_vector_set (out, idx[q], vals[q]);
@@ -2051,17 +2051,18 @@ _nc_data_cluster_wl_factor_resample (NcmData *data, NcmMSet *mset, NcmRNG *rng)
       const gboolean lensed      = z_data->z > self->z_cl;
       gdouble g_1                = s_data->c1;
       gdouble g_2                = s_data->c2;
+      gdouble rot_re, rot_im;
 
       nc_galaxy_halo_wl_update_data_radius (self->halo_wl, h_data, pos_data);
+      _nc_data_cluster_wl_factor_rotation (s_data, h_data, &rot_re, &rot_im);
 
       if (lensed)
       {
         NcWLClusterLens *lens = nc_galaxy_halo_wl_peek_lens (self->halo_wl);
-        gdouble sigma, mean_sigma, rot_re, rot_im;
+        gdouble sigma, mean_sigma;
 
         nc_galaxy_halo_wl_update_data_profile (self->halo_wl, dp, h_data);
         nc_galaxy_halo_wl_data_get_sigma (h_data, &sigma, &mean_sigma);
-        _nc_data_cluster_wl_factor_rotation (s_data, h_data, &rot_re, &rot_im);
 
         {
           const gdouble gt       = nc_wl_cluster_lens_reduced_shear_at (lens, cosmo, sigma, mean_sigma, z_data->z);
@@ -2072,7 +2073,7 @@ _nc_data_cluster_wl_factor_resample (NcmData *data, NcmMSet *mset, NcmRNG *rng)
         }
       }
 
-      nc_galaxy_shape_factor_gen_shear (self->shape_factor, mset, s_data, lensed, g_1, g_2, rng);
+      nc_galaxy_shape_factor_gen_shear (self->shape_factor, mset, s_data, lensed, g_1, g_2, rot_re, rot_im, rng);
     }
     _galaxy_write_row (gal, self->obs, _nc_data_cluster_wl_factor_row (self, gal_i));
   }

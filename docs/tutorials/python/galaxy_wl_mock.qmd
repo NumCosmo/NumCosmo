@@ -177,7 +177,7 @@ for i in range(n_galaxies):
     lensed = z_data.z > lens.get_z_cl()
 
     shape_factor.gen_shear(
-        mset, shape_data, lensed, g_t * rot_re, g_t * rot_im, rng
+        mset, shape_data, lensed, g_t * rot_re, g_t * rot_im, rot_re, rot_im, rng
     )
 
     pos_data.write_row(wl_obs, i)
