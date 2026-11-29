@@ -2101,7 +2101,7 @@ _ncm_spectral_tensor_slice_scratch_get (void)
 
 static void _ncm_spectral_tensor_slice_reduce (NcmSpectralTensor *st, guint p, const guint nf, const gdouble *x_fixed, GArray *scratch, const gboolean expand, gdouble **block);
 
-static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval);
+static inline __attribute__ ((always_inline)) void _ncm_spectral_tensor_dense_run (const gdouble * restrict c, const guint * restrict K, const gdouble * restrict lower, const gdouble * restrict upper, const guint nf, guint n, const gdouble * restrict x, gdouble * restrict fval);
 
 /*
  * The weights of the choice, for a run of n points on a TUCKER panel, between summing every
@@ -2530,8 +2530,8 @@ _ncm_spectral_tensor_dense_point (const gdouble *c, const guint *K, const gdoubl
  */
 static inline __attribute__ ((always_inline)) void
 
-_ncm_spectral_tensor_dense_run_n (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n,
-                                  const gdouble *x, gdouble *fval)
+_ncm_spectral_tensor_dense_run_n (const gdouble * restrict c, const guint * restrict K, const gdouble * restrict lower,
+                                  const gdouble * restrict upper, const guint nf, guint n, const gdouble * restrict x, gdouble * restrict fval)
 {
   gdouble s[4][8];
   guint i, j;
@@ -2575,7 +2575,7 @@ _ncm_spectral_tensor_dense_run_n (const gdouble *c, const guint *K, const gdoubl
  */
 static inline __attribute__ ((always_inline)) void
 
-_ncm_spectral_tensor_dense_run (const gdouble *c, const guint *K, const gdouble *lower, const gdouble *upper, const guint nf, guint n, const gdouble *x, gdouble *fval)
+_ncm_spectral_tensor_dense_run (const gdouble * restrict c, const guint * restrict K, const gdouble * restrict lower, const gdouble * restrict upper, const guint nf, guint n, const gdouble * restrict x, gdouble * restrict fval)
 {
   gboolean lanes = (nf <= 4);
   guint i, j;
