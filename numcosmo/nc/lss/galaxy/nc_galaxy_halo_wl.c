@@ -635,7 +635,8 @@ _nc_galaxy_halo_wl_corner_eval_ok (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *
   return g;
 }
 
-/* The largest |g_t| at the corner over the concentrations of the fit; FALSE when kappa >= 1 at
+/* The largest |g_t| at the corner over the box of the concentration, which has c_box set (the
+ * fixed one is evaluated by nc_galaxy_halo_wl_eval_bound() itself); FALSE when kappa >= 1 at
  * any of the concentrations evaluated. The golden-section search stays between two nodes of
  * the grid where kappa < 1, so it fails only if kappa is not monotonic in c there. */
 static gboolean
@@ -648,9 +649,6 @@ _nc_galaxy_halo_wl_corner_g_t (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *smd,
   gboolean ok           = TRUE;
   gdouble best          = 0.0, a, b, x1, x2, g1, g2;
   guint k, k_best       = 0, i;
-
-  if (!hwl->c_box)
-    return _nc_galaxy_halo_wl_corner_eval (hwl, smd, cosmo, z_cl, R, z, 0.0, g_t, max_kappa);
 
   for (k = 0; k < n; k++)
   {
