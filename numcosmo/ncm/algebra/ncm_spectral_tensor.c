@@ -1204,6 +1204,31 @@ _ncm_spectral_tensor_mode_product (const gdouble *in, gsize *dims, const guint n
   for (j = i + 1; j < n_vars; j++)
     outer *= dims[j];
 
+  /* The first variable with the rows of M stored contiguously: each output is a dot product,
+   * kept in a register rather than stored and loaded at every term */
+  if ((inner == 1) && (cs == 1))
+  {
+    for (o = 0; o < outer; o++)
+    {
+      const gdouble *src = in + o * n_in;
+
+      for (k = 0; k < m_rows; k++)
+      {
+        const gdouble *Mk = M + k * rs;
+        gdouble acc       = 0.0;
+
+        for (a = 0; a < n_in; a++)
+          acc += Mk[a] * src[a];
+
+        out[o * m_rows + k] = acc;
+      }
+    }
+
+    dims[i] = m_rows;
+
+    return;
+  }
+
   for (o = 0; o < outer; o++)
   {
     for (k = 0; k < m_rows; k++)
