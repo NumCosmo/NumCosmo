@@ -53,7 +53,9 @@
  * with $V$ the largest $|F|$ on the grid of the panel, $\varepsilon_\mathrm{rel}$ the
  * relative and $\varepsilon_\mathrm{abs}$ the absolute tolerance, and $A$ the integral over
  * all panels of the weight left out of $F$. Otherwise the direction with the larger change
- * doubles, keeping its samples. At #NcmSpectralPolar:level-cap, or one level below when the
+ * doubles, keeping its samples; when both $D_r$ and $D_\theta$ are above the tolerance, both
+ * directions double before the next test, since a doubling in one leaves the change in the
+ * other about the same. At #NcmSpectralPolar:level-cap, or one level below when the
  * doubling is predicted to fail from the decay of the coefficients, the panel is bisected
  * in that direction. The value of a panel is the sum of its coefficients against the
  * moments of the weight left out of $F$.
@@ -1034,6 +1036,7 @@ _ncm_spectral_polar_first_pass (NcmSpectralPolarCall *call, GArray *r_edges, GAr
   const gsize nb             = (gsize) (r_edges->len - 1) * (theta_edges->len - 1);
   gdouble I0                 = 0.0;
   gdouble A                  = 0.0;
+  gdouble beta[4]            = {0.0, 0.0, 0.0, 0.0}; /* B (1 + ca, 1 + cb) per kind, 0 until computed */
   gsize ib                   = 0;
   guint i, j;
 
@@ -1084,8 +1087,10 @@ _ncm_spectral_polar_first_pass (NcmSpectralPolarCall *call, GArray *r_edges, GAr
         const gdouble ca = (kind & 1) ? call->a : 0.0;
         const gdouble cb = (kind & 2) ? call->b : 0.0;
 
-        A += pow (entry->panel.rb - entry->panel.ra, 1.0 + ca + cb) * exp (gsl_sf_lnbeta (1.0 + ca, 1.0 + cb)) *
-             (entry->panel.tb - entry->panel.ta);
+        if (beta[kind] == 0.0)
+          beta[kind] = exp (gsl_sf_lnbeta (1.0 + ca, 1.0 + cb));
+
+        A += pow (entry->panel.rb - entry->panel.ra, 1.0 + ca + cb) * beta[kind] * (entry->panel.tb - entry->panel.ta);
       }
     }
   }
@@ -1390,19 +1395,58 @@ _ncm_spectral_polar_coeffs (NcmSpectralPolarWork *work, guint lx, guint ly)
    */
   _ncm_spectral_transform (work->spectral, n + 1, m + 1, work->in, work->tmp);
 
-  for (k = 0; k <= n; k++)
+  /* The transpose with contiguous stores: the loads are strided */
+  for (j = 0; j <= m; j++)
   {
-    const gdouble *row = work->tmp + (gsize) k * (m + 1);
+    gdouble *col = work->tmpT + (gsize) j * (n + 1);
 
-    for (j = 0; j <= m; j++)
-      work->tmpT[(gsize) j * (n + 1) + k] = row[j];
+    for (k = 0; k <= n; k++)
+      col[k] = work->tmp[(gsize) k * (m + 1) + j];
   }
 
   _ncm_spectral_transform (work->spectral, m + 1, n + 1, work->tmpT, work->coeffs);
 
   memset (work->br, 0, sizeof (gdouble) * (n + 1));
 
-  for (l = 0; l <= m; l++)
+  /*
+   * Four rows at a time: each sum runs over its row in order and br[k] adds the rows in
+   * order, as one row at a time would, but the four sums are independent chains
+   */
+  for (l = 0; l + 4 <= m + 1; l += 4)
+  {
+    const gdouble *r0 = work->coeffs + (gsize) l * (n + 1);
+    const gdouble *r1 = r0 + (n + 1);
+    const gdouble *r2 = r1 + (n + 1);
+    const gdouble *r3 = r2 + (n + 1);
+    gdouble a0        = 0.0;
+    gdouble a1        = 0.0;
+    gdouble a2        = 0.0;
+    gdouble a3        = 0.0;
+
+    for (k = 0; k <= n; k++)
+    {
+      const gdouble c0 = fabs (r0[k]);
+      const gdouble c1 = fabs (r1[k]);
+      const gdouble c2 = fabs (r2[k]);
+      const gdouble c3 = fabs (r3[k]);
+
+      a0          += c0;
+      a1          += c1;
+      a2          += c2;
+      a3          += c3;
+      work->br[k] += c0;
+      work->br[k] += c1;
+      work->br[k] += c2;
+      work->br[k] += c3;
+    }
+
+    work->bt[l]     = a0;
+    work->bt[l + 1] = a1;
+    work->bt[l + 2] = a2;
+    work->bt[l + 3] = a3;
+  }
+
+  for ( ; l <= m; l++)
   {
     const gdouble *row = work->coeffs + (gsize) l * (n + 1);
     gdouble acc        = 0.0;
@@ -1669,15 +1713,30 @@ _ncm_spectral_polar_expand (NcmSpectralPolarCall *call, NcmSpectralPolarPanel pa
     return;
 
   if (start == NULL)
+  {
     _ncm_spectral_polar_sample_start (call, &panel);
+  }
   else if (call->level_min + 1 < call->level_cap)
+  {
     /*
      * The first pass of the loop below would transform the starting grid again and get
      * the D, scale and tolerance the initial panel failed with, so it would not accept it,
      * and below level-cap - 1 it would not split it either: it would double it, in the
-     * direction of the larger change. Doing that directly gives the same panels.
+     * direction of the larger change, or in both when both changes are above the
+     * tolerance. Doing that directly gives the same panels.
      */
-    _ncm_spectral_polar_double (call, &panel, &lx, &ly, start->Dr >= start->Dt);
+    const gdouble tol0 = MAX (call->reltol * start->vs, call->abstol_F);
+
+    if ((start->Dr > tol0) && (start->Dt > tol0) && (lx + 2 < call->level_cap) && (ly + 2 < call->level_cap))
+    {
+      _ncm_spectral_polar_double (call, &panel, &lx, &ly, TRUE);
+      _ncm_spectral_polar_double (call, &panel, &lx, &ly, FALSE);
+    }
+    else
+    {
+      _ncm_spectral_polar_double (call, &panel, &lx, &ly, start->Dr >= start->Dt);
+    }
+  }
 
   while (TRUE)
   {
@@ -1698,6 +1757,19 @@ _ncm_spectral_polar_expand (NcmSpectralPolarCall *call, NcmSpectralPolarPanel pa
       g_array_append_val (work->accepted, entry);
 
       return;
+    }
+
+    /*
+     * Both changes above the tolerance: the panel cannot pass before both directions are
+     * doubled, since a doubling in one direction leaves the change in the other about the
+     * same, so both are doubled before the next transform. Below level-cap - 1 in both, where
+     * the next doubling of either is not a candidate for a split.
+     */
+    if ((Dr > tol) && (Dt > tol) && (lx + 2 < call->level_cap) && (ly + 2 < call->level_cap))
+    {
+      _ncm_spectral_polar_double (call, &panel, &lx, &ly, TRUE);
+      _ncm_spectral_polar_double (call, &panel, &lx, &ly, FALSE);
+      continue;
     }
 
     if (Dr >= Dt)
