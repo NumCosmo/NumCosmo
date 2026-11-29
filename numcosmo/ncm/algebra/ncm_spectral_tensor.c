@@ -2539,6 +2539,9 @@ _ncm_spectral_tensor_block_run (const gdouble *c, const guint *K, const gdouble 
   }
 }
 
+/* At most 2 + 16 ranks are tried by _ncm_spectral_tensor_tucker_from_dense() */
+#define NCM_SPECTRAL_TENSOR_HOSVD_MEMO 18
+
 /*
  * The truncated higher-order SVD of a DENSE panel, for ncm_spectral_tensor_compress(): U[i]
  * holds the left singular vectors of the unfolding of variable i (K_i rows, column-major,
@@ -2553,9 +2556,14 @@ typedef struct _NcmSpectralTensorHOSVD
   gdouble *U[NCM_SPECTRAL_TENSOR_MAX_VARS];
   gdouble *sv[NCM_SPECTRAL_TENSOR_MAX_VARS];
   guint m[NCM_SPECTRAL_TENSOR_MAX_VARS];
-  gdouble *core;  /* the core of the last ranks given to _ncm_spectral_tensor_hosvd_error() */
+  gdouble *core; /* the core of the ranks core_r */
+  guint core_r[NCM_SPECTRAL_TENSOR_MAX_VARS];
   gdouble *work1; /* scratch tensors of len entries */
   gdouble *work2;
+  guint n_memo; /* the ranks already tried and their error bounds */
+  guint memo_r[NCM_SPECTRAL_TENSOR_HOSVD_MEMO][NCM_SPECTRAL_TENSOR_MAX_VARS];
+  gdouble memo_err[NCM_SPECTRAL_TENSOR_HOSVD_MEMO];
+  gdouble slack; /* the rounding allowed to the bounds of _ncm_spectral_tensor_hosvd_fits() */
 } NcmSpectralTensorHOSVD;
 
 /* The ranks for the relative threshold eps: the singular values above eps sv[0], at least one */
@@ -2578,6 +2586,8 @@ _ncm_spectral_tensor_hosvd_ranks (NcmSpectralTensorHOSVD *h, const gdouble eps, 
 /*
  * For the ranks r, the core g = c x_i U_i^T (truncated factors) in h->core, and the sum of
  * |c - g x_i U_i| over the coefficients: the bound of the error of the series on the panel.
+ * Ranks already tried return their error from the memo, and h->core is then left as it is
+ * (its ranks are h->core_r). Nearby thresholds of the bisection mostly give the same ranks.
  */
 static gdouble
 _ncm_spectral_tensor_hosvd_error (NcmSpectralTensorHOSVD *h, const guint *r)
@@ -2590,6 +2600,10 @@ _ncm_spectral_tensor_hosvd_error (NcmSpectralTensorHOSVD *h, const guint *r)
   guint b                = 0;
   gsize q;
   guint i;
+
+  for (q = 0; q < h->n_memo; q++)
+    if (memcmp (h->memo_r[q], r, sizeof (guint) * n_vars) == 0)
+      return h->memo_err[q];
 
   for (i = 0; i < n_vars; i++)
     dims[i] = h->K[i];
@@ -2617,7 +2631,52 @@ _ncm_spectral_tensor_hosvd_error (NcmSpectralTensorHOSVD *h, const guint *r)
   for (q = 0; q < h->len; q++)
     err += fabs (h->c[q] - cur[q]);
 
+  memcpy (h->core_r, r, sizeof (guint) * n_vars);
+
+  if (h->n_memo < NCM_SPECTRAL_TENSOR_HOSVD_MEMO)
+  {
+    memcpy (h->memo_r[h->n_memo], r, sizeof (guint) * n_vars);
+    h->memo_err[h->n_memo] = err;
+    h->n_memo++;
+  }
+
   return err;
+}
+
+/*
+ * Whether the error bound of the ranks r (_ncm_spectral_tensor_hosvd_error()) is at most tol.
+ * Two bounds from the discarded singular values s_i (variable i) decide most ranks without
+ * forming the approximation g: the truncated HOSVD satisfies
+ * max_i |s_i|_2 <= |c - g|_2 <= sqrt (sum_i |s_i|_2^2), and |x|_2 <= |x|_1 <= sqrt (len) |x|_2.
+ * A bound decides only when it is farther than h->slack from tol, so the rounding of the
+ * computed error cannot reverse the decision; otherwise the error is computed.
+ */
+static gboolean
+_ncm_spectral_tensor_hosvd_fits (NcmSpectralTensorHOSVD *h, const guint *r, const gdouble tol)
+{
+  gdouble tail_max = 0.0;
+  gdouble tail_sum = 0.0;
+  guint i;
+
+  for (i = 0; i < h->n_vars; i++)
+  {
+    gdouble t = 0.0;
+    guint k;
+
+    for (k = r[i]; k < h->m[i]; k++)
+      t += h->sv[i][k] * h->sv[i][k];
+
+    tail_max  = MAX (tail_max, t);
+    tail_sum += t;
+  }
+
+  if (sqrt (tail_max) > tol + h->slack)
+    return FALSE;
+
+  if (sqrt ((gdouble) h->len * tail_sum) < tol - h->slack)
+    return TRUE;
+
+  return _ncm_spectral_tensor_hosvd_error (h, r) <= tol;
 }
 
 /*
@@ -2647,6 +2706,19 @@ _ncm_spectral_tensor_tucker_from_dense (const guint n_vars, const guint *K, cons
   h.core   = g_new (gdouble, len);
   h.work1  = g_new (gdouble, len);
   h.work2  = g_new (gdouble, len);
+  h.n_memo = 0;
+  h.slack  = 0.0;
+  memset (h.core_r, 0, sizeof (h.core_r)); /* no core yet: ranks are at least one */
+
+  {
+    gsize q;
+
+    for (q = 0; q < len; q++)
+      h.slack += fabs (c[q]);
+
+    /* far above the rounding of the singular values and of the computed error */
+    h.slack *= 1024.0 * GSL_DBL_EPSILON;
+  }
 
   for (i = 0; i < n_vars; i++)
   {
@@ -2681,11 +2753,11 @@ _ncm_spectral_tensor_tucker_from_dense (const guint n_vars, const guint *K, cons
 
   _ncm_spectral_tensor_hosvd_ranks (&h, pow (10.0, lo), r);
 
-  if (_ncm_spectral_tensor_hosvd_error (&h, r) <= tol)
+  if (_ncm_spectral_tensor_hosvd_fits (&h, r, tol))
   {
     _ncm_spectral_tensor_hosvd_ranks (&h, pow (10.0, hi), r_try);
 
-    if (_ncm_spectral_tensor_hosvd_error (&h, r_try) <= tol)
+    if (_ncm_spectral_tensor_hosvd_fits (&h, r_try, tol))
     {
       memcpy (r, r_try, sizeof (guint) * n_vars);
     }
@@ -2697,7 +2769,7 @@ _ncm_spectral_tensor_tucker_from_dense (const guint n_vars, const guint *K, cons
 
         _ncm_spectral_tensor_hosvd_ranks (&h, pow (10.0, mid), r_try);
 
-        if (_ncm_spectral_tensor_hosvd_error (&h, r_try) <= tol)
+        if (_ncm_spectral_tensor_hosvd_fits (&h, r_try, tol))
         {
           lo = mid;
           memcpy (r, r_try, sizeof (guint) * n_vars);
@@ -2711,11 +2783,17 @@ _ncm_spectral_tensor_tucker_from_dense (const guint n_vars, const guint *K, cons
 
     if (_ncm_spectral_tensor_tucker_len (K, r, n_vars) < len)
     {
-      /* h.core holds the core of the last ranks tried: compute it for the chosen ones */
-      const gdouble err = _ncm_spectral_tensor_hosvd_error (&h, r);
       gdouble *d;
 
-      g_assert_cmpfloat (err, <=, tol);
+      /* h.core holds the core of the last ranks computed (if any): compute it for the chosen ones */
+      if (memcmp (h.core_r, r, sizeof (guint) * n_vars) != 0)
+      {
+        gdouble err;
+
+        h.n_memo = 0;
+        err      = _ncm_spectral_tensor_hosvd_error (&h, r);
+        g_assert_cmpfloat (err, <=, tol);
+      }
 
       g_array_set_size (data, _ncm_spectral_tensor_tucker_len (K, r, n_vars));
       d = &g_array_index (data, gdouble, 0);
