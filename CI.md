@@ -1,7 +1,7 @@
 # Continuous integration
 
 This guide is for maintainers who change the CI workflows. It covers the conda
-environment the jobs install, the cache of downloaded data files, and the Read the Docs
+environment the jobs install, the action versions, the cache of downloaded data files, and the Read the Docs
 check on pull requests. A contributor who adds a dependency needs only "Adding a
 dependency" in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -63,6 +63,14 @@ The CI environment changes only when such a PR is merged.
 
 Local development environments do not use the locks: `conda env create -f
 environment.yml` solves as usual (see [docs/install.qmd](docs/install.qmd)).
+
+## Action versions
+
+The workflows and the composite actions in `.github/actions` pin each action by tag
+(`actions/checkout@v5`). Dependabot, configured in `.github/dependabot.yml`, checks these
+tags weekly on Monday at 05:00 UTC and opens one pull request with all newer versions.
+Dependabot pull requests start the workflows, so the build matrix runs on them without
+reopening.
 
 ## Data-file cache
 
