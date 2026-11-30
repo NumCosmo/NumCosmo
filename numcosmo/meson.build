@@ -338,11 +338,10 @@ ncm_headers = files(
     'ncm/model/ncm_vparam.h',
 )
 
-ncm_headers_nogi = files(
-    'ncm/algebra/ncm_flapack.h',
-)
+ncm_headers_nogi = files()
 
 ncm_headers_internal = files(
+    'ncm/algebra/ncm_flapack.h',
     'ncm/algebra/ncm_spectral_cheb_private.h',
     'ncm/algebra/ncm_spectral_polar_private.h',
     'ncm/algebra/ncm_spectral_private.h',
@@ -359,6 +358,7 @@ ncm_headers_internal = files(
     'nc/perturbations/nc_hipert_private.h',
     'nc/data/nc_data_download_priv.h',
     'nc/lss/galaxy/nc_galaxy_shape_pop_gauss_private.h',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_estimator_private.h',
     'nc/xcor/nc_xcor_priv.h',
     'nc/xcor/kernel/nc_xcor_kernel_private.h',
 )
@@ -384,6 +384,7 @@ nc_headers = files(
     'nc/data/nc_data_cluster_ncounts_gauss.h',
     'nc/data/nc_data_cluster_pseudo_counts.h',
     'nc/data/nc_data_cluster_wl_factor.h',
+    'nc/data/nc_data_cluster_wl_binned.h',
     'nc/data/nc_data_cluster_mass_rich.h',
     'nc/data/nc_data_cluster_mass_rich_count.h',
     'nc/data/nc_data_cmb.h',
@@ -432,6 +433,12 @@ nc_headers = files(
     'nc/lss/galaxy/nc_galaxy_shape_pop_gauss.h',
     'nc/lss/galaxy/nc_galaxy_shape_pop_gauss_local.h',
     'nc/lss/galaxy/nc_galaxy_shape_pop_beta.h',
+    'nc/lss/galaxy/nc_galaxy_wl_obs_binned.h',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_estimator.h',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_estimator_delta_sigma.h',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_estimator_gt.h',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_scatter.h',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_scatter_gauss.h',
     'nc/lss/galaxy/nc_galaxy_redshift_obs.h',
     'nc/lss/galaxy/nc_galaxy_redshift_obs_gauss.h',
     'nc/lss/cluster/nc_cluster_abundance.h',
@@ -622,6 +629,7 @@ nc_sources = files(
     'nc/data/nc_data_cluster_ncounts_gauss.c',
     'nc/data/nc_data_cluster_pseudo_counts.c',
     'nc/data/nc_data_cluster_wl_factor.c',
+    'nc/data/nc_data_cluster_wl_binned.c',
     'nc/data/nc_data_cluster_mass_rich.c',
     'nc/data/nc_data_cluster_mass_rich_count.c',
     'nc/data/nc_data_cmb.c',
@@ -667,6 +675,12 @@ nc_sources = files(
     'nc/lss/galaxy/nc_galaxy_shape_factor_moments_private.c',
     'nc/lss/galaxy/nc_galaxy_shape_factor_moments_tilt.c',
     'nc/lss/galaxy/nc_galaxy_shape_factor_moments_gauss.c',
+    'nc/lss/galaxy/nc_galaxy_wl_obs_binned.c',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_estimator.c',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_estimator_delta_sigma.c',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_estimator_gt.c',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_scatter.c',
+    'nc/lss/galaxy/nc_galaxy_wl_binned_scatter_gauss.c',
     'nc/lss/galaxy/nc_galaxy_shape_pop.c',
     'nc/lss/galaxy/nc_galaxy_shape_pop_gauss.c',
     'nc/lss/galaxy/nc_galaxy_shape_pop_gauss_local.c',

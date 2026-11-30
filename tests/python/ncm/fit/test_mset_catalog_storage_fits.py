@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_mset_catalog_storage_fits.py
 #

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_plotting_tools.py
 #

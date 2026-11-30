@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_interpolation_stats_dist.py
 #

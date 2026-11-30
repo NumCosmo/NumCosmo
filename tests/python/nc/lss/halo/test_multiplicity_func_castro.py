@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_multiplicity_func_castro.py
 #

@@ -51,6 +51,7 @@ struct _NcmFftlogClass
 
   void (*compute_Ym) (NcmFftlog *fftlog, gpointer Ym_0);
   void (*get_bias_range) (NcmFftlog *fftlog, gdouble *bias_min, gdouble *bias_max);
+
   /* Padding to allow adding up to 16 more virtual functions without breaking ABI. */
   gpointer padding[16];
 };

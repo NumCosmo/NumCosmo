@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_planck_synthetic_truth_table.py
 #

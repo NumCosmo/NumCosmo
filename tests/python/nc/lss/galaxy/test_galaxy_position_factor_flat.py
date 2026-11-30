@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_galaxy_position_factor_flat.py
 #

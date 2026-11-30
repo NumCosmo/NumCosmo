@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_sphere_map_healpy.py
 #

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_hiprim_two_fluids.py
 #

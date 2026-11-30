@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_ncounts_gauss_varying_sij.py
 #

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_galaxy_shape_factor_moments_gauss.py
 #

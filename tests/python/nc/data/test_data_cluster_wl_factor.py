@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_data_cluster_wl_factor.py
 #

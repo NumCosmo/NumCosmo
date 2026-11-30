@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_import_no_init.py
 #

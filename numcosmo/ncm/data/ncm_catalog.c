@@ -625,9 +625,9 @@ _ncm_catalog_shallow_dup (NcmCatalog *catalog)
  * ncm_catalog_shallow_dup: (virtual shallow_dup)
  * @catalog: a #NcmCatalog
  *
- * Creates a catalog of the same type, columns and rows that references the storage of
- * @catalog: the matrix of the DOUBLE columns and the array of every other column. A
- * subclass also gives the copy the rest of its state. A value written into a column of
+ * Creates a catalog of the same type, columns and rows that references the storage
+ * of @catalog: the matrix of the DOUBLE columns and the array of every other column.
+ * A subclass also gives the copy the rest of its state. A value written into a column of
  * either catalog is seen by both until ncm_catalog_replace_by_copy() or, for a DOUBLE
  * column, ncm_catalog_replace_data_by_copy() gives that column storage of its own.
  *

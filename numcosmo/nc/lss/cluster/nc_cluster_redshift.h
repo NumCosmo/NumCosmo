@@ -51,6 +51,7 @@ struct _NcClusterRedshiftClass
   void (*P_bin_limits) (NcClusterRedshift *clusterz, NcHICosmo *cosmo, const gdouble *z_obs_lower, const gdouble *z_obs_upper, const gdouble *z_obs_params, gdouble *z_lower, gdouble *z_upper);
   void (*N_limits) (NcClusterRedshift *clusterz, NcHICosmo *cosmo, gdouble *z_lower, gdouble *z_upper);
   gdouble (*volume) (NcClusterRedshift *clusterz);
+
   guint _obs_len;
   guint _obs_params_len;
 

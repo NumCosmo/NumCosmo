@@ -287,10 +287,12 @@ _nc_multiplicity_func_get_matter_Delta (NcMultiplicityFunc *mulf, NcHICosmo *cos
       break;
     }
     case NC_MULTIPLICITY_FUNC_MASS_DEF_VIRIAL:
-      g_error ("NcMultiplicityFuncMassDefVirial does not support Delta def");
+      g_error ("%s: the VIRIAL mass definition has no matter-density Delta; "
+               "only MEAN and CRITICAL have one.", G_OBJECT_TYPE_NAME (mulf));
       break;
     case NC_MULTIPLICITY_FUNC_MASS_DEF_FOF:
-      g_error ("NcMultiplicityFuncMassDefFof does not support Delta def");
+      g_error ("%s: the FoF mass definition has no matter-density Delta; "
+               "only MEAN and CRITICAL have one.", G_OBJECT_TYPE_NAME (mulf));
       break;
     default:
       g_assert_not_reached ();
@@ -415,9 +417,12 @@ nc_multiplicity_func_get_Delta (NcMultiplicityFunc *mulf)
  * @cosmo: a #NcHICosmo
  * @z: the redshift $z$
  *
- * Gets the Delta Value with the matter density definition.
+ * Gets the overdensity $\Delta_m$ of the mass definition relative to the mean matter
+ * density at redshift @z: $\Delta_m = \Delta$ for the MEAN definition and
+ * $\Delta_m = \Delta / \Omega_m(z)$ for the CRITICAL definition. The VIRIAL and FoF
+ * definitions have no $\Delta_m$, and the call stops with g_error().
  *
- * Returns: Delta.
+ * Returns: $\Delta_m$.
  */
 gdouble
 nc_multiplicity_func_get_matter_Delta (NcMultiplicityFunc *mulf, NcHICosmo *cosmo, gdouble z)

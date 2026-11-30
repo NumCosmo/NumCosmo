@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_catalog_check_m2lnl.py
 #

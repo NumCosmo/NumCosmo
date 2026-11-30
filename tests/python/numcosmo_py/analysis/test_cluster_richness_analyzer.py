@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_cluster_richness_analyzer.py
 #
