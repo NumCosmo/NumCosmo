@@ -1862,7 +1862,10 @@ class GenerateBianchi:
     data_file: Annotated[
         Path | None,
         typer.Option(
-            help="Serialized NcDistMuObs file, an alternative to --catalog.",
+            help=(
+                "Serialized NcDistMuObs file, binary for .gvar and text otherwise, "
+                "an alternative to --catalog."
+            ),
             show_default=False,
         ),
     ] = None
@@ -2037,7 +2040,11 @@ class GenerateBianchi:
             return edd_cf4_snia_to_dist_mu_obs(self.edd_table, self.edd_downloaded)
         assert self.data_file is not None
         ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
-        obs = ser.from_file(self.data_file.absolute().as_posix())
+        data_file = self.data_file.absolute().as_posix()
+        if self.data_file.suffix == ".gvar":
+            obs = ser.from_binfile(data_file)
+        else:
+            obs = ser.from_file(data_file)
         if not isinstance(obs, Nc.DistMuObs):
             raise ValueError(  # noqa: TRY004
                 f"File does not contain a NcDistMuObs: {type(obs).__name__}"

@@ -571,6 +571,34 @@ def test_generate_bianchi(tmp_path: Path):
     assert cosmo2.param_get_upper_bound(cosmo2.param_index_from_name("u2")[1]) == 1.0
 
 
+def test_generate_bianchi_data_file_gvar(tmp_path: Path):
+    """Test Bianchi I generation reads a binary .gvar --data-file."""
+    gvar_file = tmp_path / "cf4.gvar"
+    obs = Nc.DistMuObs.new_from_catalog_id(dist_mu_obs.DistMuObsCatalogID.CF4_SNIA)
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    ser.to_binfile(obs, gvar_file.absolute().as_posix())
+
+    exp_cat = tmp_path / "bianchi_cat.yaml"
+    exp_gvar = tmp_path / "bianchi_gvar.yaml"
+    _ = gen.GenerateBianchi(
+        experiment=exp_cat.absolute(),
+        catalog=dist_mu_obs.DistMuObsCatalogID.CF4_SNIA,
+        z_max=0.02,
+    )
+    _ = gen.GenerateBianchi(
+        experiment=exp_gvar.absolute(), data_file=gvar_file.absolute(), z_max=0.02
+    )
+
+    def _z(exp_file: Path) -> list[float]:
+        ser_exp = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+        exp = ser_exp.dict_str_from_yaml_file(exp_file.absolute().as_posix())
+        likelihood = cast(Ncm.Likelihood, exp.get("likelihood"))
+        data = cast(Nc.DataHCosmoBIDistMu, likelihood.peek_dataset().get_data(0))
+        return data.peek_z().dup_array()
+
+    assert _z(exp_gvar) == _z(exp_cat)
+
+
 def test_generate_bianchi_sigma_v_per_sample(
     tmp_path: Path, edd_cf4_excerpt_file: Path
 ):
