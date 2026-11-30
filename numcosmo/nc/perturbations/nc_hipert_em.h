@@ -46,6 +46,7 @@ struct _NcHIPertIEMInterface
 {
   /*< private >*/
   GTypeInterface parent;
+
   gdouble (*eval_xi) (NcHIPertIEM *iem, const gdouble tau, const gdouble k);
   gdouble (*eval_F1) (NcHIPertIEM *iem, const gdouble tau, const gdouble k);
   gdouble (*eval_nu) (NcHIPertIEM *iem, const gdouble tau, const gdouble k);

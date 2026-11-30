@@ -45,6 +45,7 @@ struct _NcHIPertIGWInterface
 {
   /*< private >*/
   GTypeInterface parent;
+
   gdouble (*eval_xi) (NcHIPertIGW *igw, const gdouble tau, const gdouble k);
   gdouble (*eval_F1) (NcHIPertIGW *igw, const gdouble tau, const gdouble k);
   gdouble (*eval_nu) (NcHIPertIGW *igw, const gdouble tau, const gdouble k);

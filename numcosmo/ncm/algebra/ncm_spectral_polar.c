@@ -1260,7 +1260,6 @@ _ncm_spectral_polar_nodes_theta (NcmSpectralPolarCall *call, const NcmSpectralPo
  * running maxima per row: with one, each comparison waits for the one before.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_spectral_polar_rows_body (NcmSpectralPolarCall *call, guint lx, guint ly, guint i0, guint istep, guint j0, guint jstep, const gboolean keep_G)
 {
   NcmSpectralPolarWork *work = call->work;

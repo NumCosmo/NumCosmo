@@ -101,7 +101,6 @@ G_END_DECLS
 /* The series of N coefficients c at s by the Clenshaw recurrence; always inlined, so that
  * each constant N gets its own unrolled copy */
 static inline __attribute__ ((always_inline)) gdouble
-
 _ncm_spectral_panels_clenshaw_n (const gdouble *c, const guint N, const gdouble s)
 {
   const gdouble two_s = 2.0 * s;
@@ -122,7 +121,6 @@ _ncm_spectral_panels_clenshaw_n (const gdouble *c, const guint N, const gdouble 
 
 /* The polynomial with the N power-basis coefficients a at s by Horner's rule; always inlined */
 static inline __attribute__ ((always_inline)) gdouble
-
 _ncm_spectral_panels_horner_n (const gdouble *a, const guint N, const gdouble s)
 {
   gdouble p = a[N - 1];
