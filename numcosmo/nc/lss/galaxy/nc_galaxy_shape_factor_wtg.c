@@ -26,10 +26,9 @@
 /**
  * NcGalaxyShapeFactorWtG:
  *
- * Tangential shear-estimator likelihood of Applegate et al. (2014).
+ * Tangential shear-estimator likelihood of Weighing the Giants.
  *
- * This is the per-galaxy likelihood of the "P(z) method" of Applegate et al. (2014)
- * (Weighing the Giants III, their Eqs. 8-10). The observed ellipticity of a galaxy gives
+ * This is the per-galaxy likelihood of the "P(z) method" of Weighing the Giants. The observed ellipticity of a galaxy gives
  * a linear estimate of its tangential reduced shear,
  * $$\hat g_t = \frac{\mathrm{Re}\left(\epsilon_\mathrm{obs}\, \bar u\right)}{s\,R},$$
  * where $u = e^{2i\phi}$ is the tangential direction of the galaxy in the frame of its
@@ -38,8 +37,8 @@
  * (#NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET), and $R$ is the shear responsivity, read from
  * the catalog column "responsivity". The likelihood is the density of $\hat g_t$ about the
  * tangential component of the calibrated model shear,
- * $\mu_t = \mathrm{Re}\left\{\left[(1+m)\,g + c\right] \bar u\right\}$ (Applegate et al.
- * Eq. 10, the calibration applied to the model),
+ * $\mu_t = \mathrm{Re}\left\{\left[(1+m)\,g + c\right] \bar u\right\}$ (the calibration
+ * applied to the model),
  * $$P(\hat g_t \mid \mu_t) = V(\hat g_t - \mu_t; \sigma_t, \Gamma),$$
  * the Voigt profile of the #NcGalaxyShearScatter of the #NcmMSet. The cross component of
  * the ellipticity is not used. The redshift marginalization
@@ -57,7 +56,7 @@
  * with the scatter about it described in shear space. The responsivity calibrates the shape
  * estimator and the selected sample and is not fitted: for re-Gaussianization shapes (HSC)
  * it is $R = 1 - \langle e_\mathrm{rms}^2 \rangle$, the weighted mean over the analyzed
- * sample (Mandelbaum et al. 2018, Appendix A); for metacalibration or AnaCal it is the
+ * sample; for metacalibration or AnaCal it is the
  * ensemble mean response of the sample.
  *
  * The estimate is a projection on the direction $u$ of the halo center, so a free center
