@@ -75,6 +75,11 @@ jobs:
     - name: Python dependencies
       if: ${{ !cancelled() }}
       run: python3 .github/scripts/check_deps.py repo
+    # Fails when a header installed by numcosmo/meson.build is in neither
+    # umbrella header. See CONTRIBUTING.md, section "Adding a new class".
+    - name: Umbrella headers
+      if: ${{ !cancelled() }}
+      run: python3 .github/scripts/check_umbrella_headers.py
     # Rejects evaluative wording in comments and docs, and reports theory-page
     # cross-references the branch drops. See CONTRIBUTING.md, section "Writing
     # style for comments and documentation".

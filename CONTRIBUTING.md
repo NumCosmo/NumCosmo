@@ -36,7 +36,8 @@ its concrete subclasses. Vendored third-party code is quarantined under
 3. Export through the umbrella header. Add the header to `numcosmo/numcosmo.h`
    (cosmology) or `numcosmo/numcosmo-math.h` (math). These two umbrellas are the
    only supported public include surface; never document reaching into a
-   subdirectory header directly.
+   subdirectory header directly. CI runs `.github/scripts/check_umbrella_headers.py`,
+   which fails when a header installed by `numcosmo/meson.build` is in neither.
 
 4. Register the type for serialization. Include the header in
    `numcosmo/ncm/core/ncm_cfg.c`, next to the other headers of its family, and
