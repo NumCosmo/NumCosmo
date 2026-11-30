@@ -118,6 +118,8 @@ static void test_nc_xcor_kernel_gal_magbias_null (void);
 static void test_nc_xcor_kernel_integrator (void);
 static void test_nc_xcor_kernel_cluster_limber_range_ends (void);
 static void test_nc_xcor_kernel_gal_limber_capped_powspec (void);
+static void test_nc_xcor_kernel_gal_limber_no_powspec_support_st (void);
+static void test_nc_xcor_kernel_gal_limber_no_powspec_support_trap (void);
 static void test_nc_xcor_kernel_gal_rsd_limber_steps (void);
 static void test_nc_xcor_kernel_deriv_limber_window (void);
 static void test_nc_xcor_kernel_gal_rsd_limber_z_st (void);
@@ -255,6 +257,8 @@ test_nc_xcor_kernel_main (gint argc, gchar *argv[], const gchar *kernel)
   g_test_add_func ("/nc/xcor/kernel/gal/rsd_limber_steps", &test_nc_xcor_kernel_gal_rsd_limber_steps);
   g_test_add_func ("/nc/xcor/kernel/analytic/deriv_limber_window", &test_nc_xcor_kernel_deriv_limber_window);
   g_test_add_func ("/nc/xcor/kernel/gal/limber_capped_powspec", &test_nc_xcor_kernel_gal_limber_capped_powspec);
+  g_test_add_func ("/nc/xcor/kernel/gal/limber_no_powspec_support/subprocess", &test_nc_xcor_kernel_gal_limber_no_powspec_support_st);
+  g_test_add_func ("/nc/xcor/kernel/gal/limber_no_powspec_support/trap", &test_nc_xcor_kernel_gal_limber_no_powspec_support_trap);
   g_test_add_func ("/nc/xcor/kernel/cluster/limber_range_ends", &test_nc_xcor_kernel_cluster_limber_range_ends);
   g_test_add_func ("/nc/xcor/kernel/gal/rsd_limber_z/subprocess", &test_nc_xcor_kernel_gal_rsd_limber_z_st);
   g_test_add_func ("/nc/xcor/kernel/gal/rsd_limber_z/trap", &test_nc_xcor_kernel_gal_rsd_limber_z_trap);
@@ -1367,6 +1371,54 @@ test_nc_xcor_kernel_gal_limber_capped_powspec (void)
   ncm_powspec_free (ps);
   nc_distance_free (dist);
   nc_hicosmo_free (cosmo);
+}
+
+/* A Limber block whose multipoles all need the power spectrum above its k_max: with the
+ * cap at half of nu_min / chi_max, the components' common range of u = k / nu ends below
+ * their chi support, and building the closure is a g_error. */
+static void
+test_nc_xcor_kernel_gal_limber_no_powspec_support_st (void)
+{
+  NcHICosmo *cosmo = NC_HICOSMO (nc_hicosmo_de_xcdm_new ());
+  NcDistance *dist = nc_distance_new (TEST_ZMAX);
+  NcmPowspec *ps   = NCM_POWSPEC (ncm_powspec_analytic_new (NCM_POWSPEC_ANALYTIC_SHAPE_BBKS,
+                                                            NCM_POWSPEC_ANALYTIC_GROWTH_LCDM));
+  NcmSpline *dndz = _dndz_new ();
+  const gint lmin = 100;
+  const gint lmax = 131;
+  NcXcorKernelGal *g;
+  gdouble k_cap;
+
+  nc_distance_prepare (dist, cosmo);
+
+  k_cap = 0.5 * (lmin + 0.5) / nc_distance_comoving (dist, cosmo, 2.0);
+  ncm_powspec_set_kmax (ps, k_cap / nc_hicosmo_RH_Mpc (cosmo));
+  ncm_powspec_prepare (ps, NCM_MODEL (cosmo));
+
+  g = g_object_new (NC_TYPE_XCOR_KERNEL_GAL,
+                    "dist", dist,
+                    "powspec", ps,
+                    "bparam-length", (gsize) 1,
+                    "nbarm1", 0.0,
+                    "dndz", dndz,
+                    "domagbias", FALSE,
+                    "dorsd", FALSE,
+                    NULL);
+  ncm_model_orig_vparam_set (NCM_MODEL (g), NC_XCOR_KERNEL_GAL_BIAS, 0, 1.5);
+  nc_xcor_kernel_set_l_limber (NC_XCOR_KERNEL (g), 0);
+  nc_xcor_kernel_prepare (NC_XCOR_KERNEL (g), cosmo);
+
+  nc_xcor_kernel_get_eval_vectorized (NC_XCOR_KERNEL (g), cosmo, lmin, lmax);
+
+  g_assert_not_reached ();
+}
+
+static void
+test_nc_xcor_kernel_gal_limber_no_powspec_support_trap (void)
+{
+  g_test_trap_subprocess ("/nc/xcor/kernel/gal/limber_no_powspec_support/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*multipoles 100 to 131*does not meet their chi support*");
 }
 
 /* The j_m peak term of a component under Limber, sqrt(pi / (2 (m + 1/2))) K(chi, k) / k
