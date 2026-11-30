@@ -141,6 +141,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mypy -p numcosmo_py
+      # Every subtest of a C test split by GLib test path ('paths' in
+      # tests/c/meson.build) is run by exactly one meson test.
+      - name: Checking split C test paths
+        if: ${{ !cancelled() }}
+        run: |
+          python3 .github/scripts/check_test_paths.py build
 
   build-gcc-ubuntu:
     name: (ubuntu, apt, pip)
