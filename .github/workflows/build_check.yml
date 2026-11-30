@@ -58,7 +58,7 @@ jobs:
     # step runs even when an earlier one fails, so one push reports them all.
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
       with:
         # Needs the merge base with the target branch to see only added lines.
         fetch-depth: 0
@@ -116,7 +116,7 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-miniforge
         with:
           python-version: "3.13"
@@ -154,13 +154,13 @@ jobs:
     # ships 2.7.1. Revisit once ubuntu-latest has moved to 26.04.
     runs-on: ubuntu-26.04
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - name: Restore data cache
       id: data-cache
       uses: ./.github/actions/data-cache
       with:
         version: ${{ env.DATA_CACHE_VERSION }}
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.13'
     - name: Install pre-requisites
@@ -201,7 +201,7 @@ jobs:
     - name: Create a NumCosmo tarball
       run: meson dist -C build --no-tests
     - name: Upload a Build Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: release
         path: build/meson-dist/numcosmo-*.tar.xz
@@ -221,7 +221,7 @@ jobs:
       # is exact and a partial entry would then stick until DATA_CACHE_VERSION
       # is bumped.
       if: success() && steps.data-cache.outputs.hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ steps.data-cache.outputs.paths }}
         key: ${{ steps.data-cache.outputs.key }}
@@ -237,7 +237,7 @@ jobs:
       CPATH: /usr/local/include
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - name: Restore data cache
       id: data-cache
       uses: ./.github/actions/data-cache
@@ -292,7 +292,7 @@ jobs:
     - name: Save data cache
       # The macOS writer; see the same step in build-gcc-ubuntu.
       if: success() && steps.data-cache.outputs.hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ steps.data-cache.outputs.paths }}
         key: ${{ steps.data-cache.outputs.key }}
@@ -312,7 +312,7 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Restore data cache
         uses: ./.github/actions/data-cache
         with:
@@ -365,7 +365,7 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Restore data cache
         # Only these shards read downloaded data files (the c shard reads the dense
         # certified windows); the others skip the ~470 MB restore.
@@ -414,7 +414,7 @@ jobs:
         run: |
           python3 .github/scripts/test_summary.py summary --testlog build/meson-logs/testlog.json --title "${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
       - name: CodeCov
-        uses: codecov/codecov-action@v6
+        uses: codecov/codecov-action@v7
         with:
           disable_search: true
           fail_ci_if_error: true

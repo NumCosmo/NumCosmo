@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.ARTIFACT_SHA }}
 
@@ -51,7 +51,7 @@ jobs:
           meson setup BDocs -Ddocumentation=true
           meson compile -C BDocs
       - name: Upload documentation site
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: numcosmo-site-${{ env.ARTIFACT_SHA }}
           path: BDocs/docs/numcosmo-site

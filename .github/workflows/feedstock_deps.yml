@@ -20,6 +20,6 @@ jobs:
     name: Recipe run requirements
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Check the recipe run requirements
         run: python3 .github/scripts/check_deps.py feedstock
