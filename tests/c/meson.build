@@ -341,6 +341,10 @@ math_tests = [
         'sources': ['ncm/model/test_ncm_model_ctrl.c'],
     },
     {
+        'name': 'ncm_model_update',
+        'sources': ['ncm/model/test_ncm_model_update.c'],
+    },
+    {
         'name': 'ncm_mset',
         'sources': ['ncm/model/test_ncm_mset.c'],
     },
@@ -596,6 +600,10 @@ model_tests = [
     {
         'name': 'nc_hicosmo_de',
         'sources': ['nc/background/test_nc_hicosmo_de.c'],
+    },
+    {
+        'name': 'nc_hireion_camb_reparam_tau',
+        'sources': ['nc/reion/test_nc_hireion_camb_reparam_tau.c'],
     },
     {
         'name': 'nc_hicosmo_de_wspline',

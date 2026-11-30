@@ -52,13 +52,14 @@
 #include "build_cfg.h"
 
 #include "ncm/model/ncm_model.h"
+#include "ncm/model/ncm_model_private.h"
 #include "ncm/model/ncm_mset.h"
 #include "ncm/core/ncm_serialize.h"
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_util.h"
 #include "ncm/core/ncm_obj_array.h"
 
-/* The pending parameter write of a model: none, the current or the original parameters. */
+/* The recorded parameter write of a model: none, the current or the original parameters. */
 typedef enum _NcmModelEdit
 {
   NCM_MODEL_EDIT_NONE = 0,
@@ -93,14 +94,15 @@ typedef struct _NcmModelPrivate
 
   /*
    * State of the update of a host and its submodels, see _ncm_model_edit(). The first
-   * three fields are used on the host only: the order in which the host and its
-   * submodels are converted, whether that order is current, and whether an update is
-   * running. Every model holds its own pending write and whether it changed in the
-   * running update.
+   * four fields are used on the host only: the order in which the host and its
+   * submodels are converted, whether that order is current, whether an update is
+   * running, and the number of open batches (_ncm_model_batch_begin()). Every model
+   * holds its own recorded write and whether it changed in the running update.
    */
   GPtrArray *update_order;
   gboolean update_order_valid;
   gboolean update_running;
+  guint batch_depth;
   NcmModelEdit edit;
   gboolean changed;
 } NcmModelPrivate;
@@ -181,6 +183,7 @@ ncm_model_init (NcmModel *model)
   self->update_order       = g_ptr_array_new ();
   self->update_order_valid = FALSE;
   self->update_running     = FALSE;
+  self->batch_depth        = 0;
   self->edit               = NCM_MODEL_EDIT_NONE;
   self->changed            = FALSE;
 
@@ -2337,12 +2340,11 @@ static void _ncm_model_edit (NcmModel *model, NcmModelEdit edit);
  *
  * Completes a write of the current parameters of @model: increments the pkey and, under
  * a reparametrization, computes the original parameters from the new ones
- * (ncm_reparam_new2old()). The models written with ncm_model_param_set0() in the same
- * host, that is the host of @model and its submodels, are completed in the same call.
- * Then every model of that host whose reparametrization declares one of the changed
- * models as input (ncm_reparam_add_input_model()) gets a pkey increment and
- * ncm_reparam_new2old(): its current parameters are kept and its original parameters
- * are computed again. Each conversion runs once, after the models it reads.
+ * (ncm_reparam_new2old()). Then, among the host of @model and its submodels, every model
+ * whose reparametrization declares a changed model as input
+ * (ncm_reparam_add_input_model()) gets a pkey increment and ncm_reparam_new2old(): its
+ * current parameters are kept and its original parameters are computed again. Each
+ * conversion runs once, after the models it reads.
  */
 void
 ncm_model_params_update (NcmModel *model)
@@ -2357,8 +2359,7 @@ ncm_model_params_update (NcmModel *model)
  * Completes a write of the original parameters of @model: increments the pkey and,
  * under a reparametrization, computes the new parameters from the original ones
  * (ncm_reparam_old2new()). The other models of the same host are then updated as in
- * ncm_model_params_update(). Aborts when @model has a write of its current parameters
- * made with ncm_model_param_set0() and not yet completed.
+ * ncm_model_params_update().
  */
 void
 ncm_model_orig_params_update (NcmModel *model)
@@ -2371,9 +2372,10 @@ static void _ncm_model_update_pass (NcmModel *host);
 
 /*
  * Completes the write @edit of @model and updates the host of @model and its submodels,
- * in one pass. A write made while a pass is running on the host comes from a conversion
- * of that pass (the trial values of a root search, for example): it gets the pkey
- * increment and the conversion of @model only.
+ * in one pass. Inside a batch the write is recorded and the pass runs at the end of the
+ * batch. A write made while a pass is running on the host comes from a conversion of
+ * that pass (the trial values of a root search, for example): it gets the pkey increment
+ * and the conversion of @model only.
  */
 static void
 _ncm_model_edit (NcmModel *model, NcmModelEdit edit)
@@ -2389,15 +2391,37 @@ _ncm_model_edit (NcmModel *model, NcmModelEdit edit)
     return;
   }
 
-  if ((edit == NCM_MODEL_EDIT_ORIG) && (self->edit == NCM_MODEL_EDIT_NEW))
-    g_error ("_ncm_model_edit: model `%s' has current parameters written with "
-             "ncm_model_param_set0() and not updated, the original parameters cannot be "
-             "written before ncm_model_params_update().",
+  if ((self->edit != NCM_MODEL_EDIT_NONE) && (self->edit != edit))
+    g_error ("_ncm_model_edit: the current and the original parameters of model `%s' "
+             "were both written in one batch.",
              G_OBJECT_TYPE_NAME (model));
 
   self->edit = edit;
 
-  _ncm_model_update_pass (host);
+  if (host_self->batch_depth == 0)
+    _ncm_model_update_pass (host);
+}
+
+void
+_ncm_model_batch_begin (NcmModel *model)
+{
+  NcmModelPrivate * const host_self = ncm_model_get_instance_private (_ncm_model_peek_update_host (model));
+
+  host_self->batch_depth++;
+}
+
+void
+_ncm_model_batch_end (NcmModel *model)
+{
+  NcmModel *host                    = _ncm_model_peek_update_host (model);
+  NcmModelPrivate * const host_self = ncm_model_get_instance_private (host);
+
+  g_assert_cmpuint (host_self->batch_depth, >, 0);
+
+  host_self->batch_depth--;
+
+  if (host_self->batch_depth == 0)
+    _ncm_model_update_pass (host);
 }
 
 /* The host of @model, or @model itself when it has none. */
@@ -2670,10 +2694,11 @@ ncm_model_set_vparam_len (NcmModel *model, guint n, guint len)
  * @n: parameter index
  * @val: a double
  *
- * Sets the @n-th parameter of @model to @val without updating the model, so that several
- * parameters, of @model and of the other models of its host, are written before one
- * update. After the last write ncm_model_params_update() must be called on @model, or on
- * another model of the same host: that call completes every model written here.
+ * Sets the @n-th parameter of @model to @val. This function does not
+ * update the model after setting the parameter. It is provided when
+ * multiple parameters are set at once the model is updated only once.
+ * ncm_model_params_update() must be called after setting all parameters.
+ *
  */
 void
 ncm_model_param_set0 (NcmModel *model, guint n, gdouble val)
@@ -2681,7 +2706,6 @@ ncm_model_param_set0 (NcmModel *model, guint n, gdouble val)
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
 
   ncm_vector_set (self->p, n, val);
-  self->edit = NCM_MODEL_EDIT_NEW;
 }
 
 /**
