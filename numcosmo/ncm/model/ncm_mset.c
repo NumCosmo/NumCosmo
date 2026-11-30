@@ -93,6 +93,7 @@ typedef struct _NcmMSetPrivate
   GPtrArray *fullname_parray;
   GArray *pi_array;
   GArray *mid_array;
+  GArray *update_mid_array;
   gboolean valid_map;
   guint total_len;
   guint fparam_len;
@@ -143,13 +144,14 @@ ncm_mset_init (NcmMSet *mset)
 {
   NcmMSetPrivate * const self = ncm_mset_get_instance_private (mset);
 
-  self->model_array     = g_ptr_array_sized_new (20);
-  self->model_item_hash = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, NULL);
-  self->mid_item_hash   = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, NULL);
-  self->fpi_hash        = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) g_array_unref);
-  self->fullname_parray = g_ptr_array_sized_new (NCM_MSET_INIT_MARRAY);
-  self->pi_array        = g_array_sized_new (FALSE, TRUE, sizeof (NcmMSetPIndex), 20);
-  self->mid_array       = g_array_sized_new (FALSE, TRUE, sizeof (NcmModelID), 20);
+  self->model_array      = g_ptr_array_sized_new (20);
+  self->model_item_hash  = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, NULL);
+  self->mid_item_hash    = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, NULL);
+  self->fpi_hash         = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) g_array_unref);
+  self->fullname_parray  = g_ptr_array_sized_new (NCM_MSET_INIT_MARRAY);
+  self->pi_array         = g_array_sized_new (FALSE, TRUE, sizeof (NcmMSetPIndex), 20);
+  self->mid_array        = g_array_sized_new (FALSE, TRUE, sizeof (NcmModelID), 20);
+  self->update_mid_array = g_array_sized_new (FALSE, TRUE, sizeof (NcmModelID), 20);
 
   g_ptr_array_set_free_func (self->model_array, (GDestroyNotify) _ncm_mset_item_free);
   g_ptr_array_set_free_func (self->fullname_parray, g_free);
@@ -274,6 +276,7 @@ _ncm_mset_dispose (GObject *object)
   g_clear_pointer (&self->fullname_parray, g_ptr_array_unref);
   g_clear_pointer (&self->pi_array, g_array_unref);
   g_clear_pointer (&self->mid_array, g_array_unref);
+  g_clear_pointer (&self->update_mid_array, g_array_unref);
 
   /* Chain up : end */
   G_OBJECT_CLASS (ncm_mset_parent_class)->dispose (object);
@@ -1423,6 +1426,8 @@ ncm_mset_get_type_by_id (NcmModelID id)
   }
 }
 
+static void _ncm_mset_update_mid_array_build (NcmMSet *mset);
+
 /**
  * ncm_mset_prepare_fparam_map:
  * @mset: a #NcmMSet
@@ -1481,7 +1486,55 @@ ncm_mset_prepare_fparam_map (NcmMSet *mset)
 
   g_ptr_array_set_size (self->fullname_parray, self->fparam_len);
 
+  _ncm_mset_update_mid_array_build (mset);
+
   self->valid_map = TRUE;
+}
+
+static NcmModel *_ncm_mset_peek_host_or_self (NcmMSet *mset, NcmModelID mid);
+
+/*
+ * Builds update_mid_array from mid_array: the first model with a free parameter of each
+ * host, where a model without a host counts as its own. _ncm_mset_fparams_update_models()
+ * calls ncm_model_params_update() on these.
+ */
+static void
+_ncm_mset_update_mid_array_build (NcmMSet *mset)
+{
+  NcmMSetPrivate * const self = ncm_mset_get_instance_private (mset);
+  guint i;
+
+  g_array_set_size (self->update_mid_array, 0);
+
+  for (i = 0; i < self->mid_array->len; i++)
+  {
+    const NcmModelID mid = g_array_index (self->mid_array, NcmModelID, i);
+    NcmModel *host       = _ncm_mset_peek_host_or_self (mset, mid);
+    gboolean found       = FALSE;
+    guint j;
+
+    for (j = 0; j < self->update_mid_array->len; j++)
+    {
+      if (_ncm_mset_peek_host_or_self (mset, g_array_index (self->update_mid_array, NcmModelID, j)) == host)
+      {
+        found = TRUE;
+        break;
+      }
+    }
+
+    if (!found)
+      g_array_append_val (self->update_mid_array, mid);
+  }
+}
+
+/* The host of the model of id @mid, or that model when it has no host. */
+static NcmModel *
+_ncm_mset_peek_host_or_self (NcmMSet *mset, NcmModelID mid)
+{
+  NcmModel *model = ncm_mset_peek (mset, mid);
+  NcmModel *host  = ncm_model_peek_host (model);
+
+  return (host != NULL) ? host : model;
 }
 
 /**
@@ -1617,6 +1670,8 @@ ncm_mset_set_fmap (NcmMSet *mset, const gchar * const *fmap, gboolean update_mod
 
     g_ptr_array_set_size (self->fullname_parray, 0);
     g_ptr_array_set_size (self->fullname_parray, self->fparam_len);
+
+    _ncm_mset_update_mid_array_build (mset);
 
     self->valid_map = TRUE;
 
@@ -2720,40 +2775,19 @@ ncm_mset_fparams_get_vector_offset (NcmMSet *mset, NcmVector *x, guint offset)
 }
 
 /*
- * Calls ncm_model_params_update() (hence any attached reparam's new2old)
- * once for every model in @self->mid_array, after a full batch of raw
- * values has already been written into every model's own vector (by the
- * ncm_mset_param_set0() loop that always runs immediately before this).
- *
- * Processes non-submodel models first, then submodels -- required so that
- * a submodel's reparam (if it reads its host via ncm_model_peek_host())
- * always sees the host's own already-updated state, never a value that's
- * about to change later in the same batch. mid_array's own order is sorted
- * by class-registration id, unrelated to the host/submodel relationship,
- * so this can't be relied on without the explicit two-pass split below.
- * A submodel of a submodel has no order relative to its host.
+ * Completes the writes of the ncm_mset_param_set0() loop that runs before this call:
+ * ncm_model_params_update() on one model of each host with a free parameter. That call
+ * updates the host and all its submodels in one pass, each reparametrization converted
+ * once and after the models it reads.
  */
 static void
 _ncm_mset_fparams_update_models (NcmMSet *mset)
 {
   NcmMSetPrivate * const self = ncm_mset_get_instance_private (mset);
-  guint fpi;
+  guint i;
 
-  for (fpi = 0; fpi < self->mid_array->len; fpi++)
-  {
-    NcmModel *model = ncm_mset_peek (mset, g_array_index (self->mid_array, NcmModelID, fpi));
-
-    if (!ncm_model_is_submodel (model))
-      ncm_model_params_update (model);
-  }
-
-  for (fpi = 0; fpi < self->mid_array->len; fpi++)
-  {
-    NcmModel *model = ncm_mset_peek (mset, g_array_index (self->mid_array, NcmModelID, fpi));
-
-    if (ncm_model_is_submodel (model))
-      ncm_model_params_update (model);
-  }
+  for (i = 0; i < self->update_mid_array->len; i++)
+    ncm_model_params_update (ncm_mset_peek (mset, g_array_index (self->update_mid_array, NcmModelID, i)));
 }
 
 /**

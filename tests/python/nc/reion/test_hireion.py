@@ -179,6 +179,99 @@ def test_nc_hireion_camb_mset_batch_update_ordering():
     assert_allclose(z_re_actual, z_re_expected_new_h0, rtol=1.0e-10)
 
 
+EDIT_PATHS = ["model", "mset_param_set", "mset_fparams_set_vector"]
+
+
+def _set_param(cosmo: Nc.HICosmo, full_name: str, value: float, edit_path: str) -> None:
+    """Set one parameter of cosmo or of one of its submodels through edit_path.
+
+    The path "model" calls ncm_model_param_set() on the model that owns the parameter,
+    "mset_param_set" calls ncm_mset_param_set(), and "mset_fparams_set_vector" calls
+    ncm_mset_fparams_set_vector() with that parameter as the only free one.
+    """
+    mset = Ncm.MSet.new_array([cosmo])
+    pi = mset.param_get_by_full_name(full_name)
+
+    if edit_path == "model":
+        mset.peek(pi.mid).param_set(pi.pid, value)
+    elif edit_path == "mset_param_set":
+        mset.param_set(pi.mid, pi.pid, value)
+    else:
+        mset.param_set_all_ftype(Ncm.ParamType.FIXED)
+        mset.param_set_ftype(pi.mid, pi.pid, Ncm.ParamType.FREE)
+        mset.prepare_fparam_map()
+        mset.fparams_set_vector(Ncm.Vector.new_array([value]))
+
+
+@pytest.mark.parametrize("edit_path", EDIT_PATHS)
+def test_nc_hireion_camb_reparam_tau_host_edit(edit_path: str) -> None:
+    """A change of Omegab alone preserves a fixed tau_reion; z_re is recomputed."""
+    reion = Nc.HIReionCamb()
+    cosmo = Nc.HICosmoDEXcdm(reion=reion)
+
+    reion.z_to_tau()
+    reion["tau_reion"] = 0.06
+    z_re_before = reion.orig_param_get_by_name("z_re")
+
+    _set_param(cosmo, "NcHICosmo:Omegab", 0.06, edit_path)
+
+    assert_allclose(reion.get_tau(cosmo), 0.06, rtol=1.0e-6)
+    assert_allclose(reion["tau_reion"], 0.06, rtol=1.0e-6)
+    assert reion.orig_param_get_by_name("z_re") != z_re_before
+
+
+@pytest.mark.parametrize("edit_path", EDIT_PATHS)
+def test_nc_hireion_camb_reparam_tau_sibling_edit(edit_path: str) -> None:
+    """A change of the BBN helium fraction alone preserves a fixed tau_reion.
+
+    The reionization optical depth reads Yp from the NcBBN submodel through the host
+    cosmology, so the NcBBN submodel is an input of the tau conversion.
+    """
+    reion = Nc.HIReionCamb()
+    bbn = Nc.BBNParametrized()
+    bbn["Yp"] = 0.24
+    cosmo = Nc.HICosmoDEXcdm(reion=reion, bbn=bbn)
+
+    reion.z_to_tau()
+    reion["tau_reion"] = 0.06
+    z_re_before = reion.orig_param_get_by_name("z_re")
+
+    _set_param(cosmo, "NcBBN:Yp", 0.30, edit_path)
+
+    assert_allclose(reion.get_tau(cosmo), 0.06, rtol=1.0e-6)
+    assert_allclose(reion["tau_reion"], 0.06, rtol=1.0e-6)
+    assert reion.orig_param_get_by_name("z_re") != z_re_before
+
+
+def test_nc_hireion_camb_reparam_tau_sibling_and_tau_batch() -> None:
+    """One fit vector that writes Yp and tau_reion gives the new tau at the new Yp."""
+    reion = Nc.HIReionCamb()
+    bbn = Nc.BBNParametrized()
+    bbn["Yp"] = 0.24
+    cosmo = Nc.HICosmoDEXcdm(reion=reion, bbn=bbn)
+
+    reion.z_to_tau()
+    reion["tau_reion"] = 0.06
+
+    values = {"NcBBN:Yp": 0.30, "NcHIReion:tau_reion": 0.07}
+    mset = Ncm.MSet.new_array([cosmo])
+    mset.param_set_all_ftype(Ncm.ParamType.FIXED)
+    for full_name in values:
+        pi = mset.param_get_by_full_name(full_name)
+        mset.param_set_ftype(pi.mid, pi.pid, Ncm.ParamType.FREE)
+    mset.prepare_fparam_map()
+    assert mset.fparams_len() == 2
+
+    x = Ncm.Vector.new(2)
+    for i in range(2):
+        x.set(i, values[mset.fparam_full_name(i)])
+    mset.fparams_set_vector(x)
+
+    assert_allclose(bbn["Yp"], 0.30, rtol=1.0e-12)
+    assert_allclose(reion.get_tau(cosmo), 0.07, rtol=1.0e-6)
+    assert_allclose(reion["tau_reion"], 0.07, rtol=1.0e-6)
+
+
 def test_nc_hireion_camb_set_z_from_tau_without_reparam():
     """set_z_from_tau() writes z_re directly when no tau reparam is attached."""
     reion = Nc.HIReionCamb()

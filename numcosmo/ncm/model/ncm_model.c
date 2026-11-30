@@ -40,7 +40,10 @@
  * the ncm_model_param_*() functions read and write them and the ncm_model_orig_param_*()
  * functions the original ones, kept in step on every update. Every change of the
  * parameters increments the pkey (ncm_model_state_get_pkey()) that #NcmModelCtrl
- * compares. Models are combined in an #NcmMSet by their registered model id.
+ * compares. A reparametrization that reads the host or another submodel of the host
+ * (ncm_reparam_add_input_model()) is converted again when that model changes, see
+ * ncm_model_params_update(). Models are combined in an #NcmMSet by their registered
+ * model id.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -54,6 +57,14 @@
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_util.h"
 #include "ncm/core/ncm_obj_array.h"
+
+/* The pending parameter write of a model: none, the current or the original parameters. */
+typedef enum _NcmModelEdit
+{
+  NCM_MODEL_EDIT_NONE = 0,
+  NCM_MODEL_EDIT_NEW,
+  NCM_MODEL_EDIT_ORIG,
+} NcmModelEdit;
 
 typedef struct _NcmModelPrivate
 {
@@ -79,6 +90,19 @@ typedef struct _NcmModelPrivate
    * _ncm_model_add_submodel(); submodels are never replaced or detached, so it
    * changes only when the host is freed. */
   GWeakRef host_wr;
+
+  /*
+   * State of the update of a host and its submodels, see _ncm_model_edit(). The first
+   * three fields are used on the host only: the order in which the host and its
+   * submodels are converted, whether that order is current, and whether an update is
+   * running. Every model holds its own pending write and whether it changed in the
+   * running update.
+   */
+  GPtrArray *update_order;
+  gboolean update_order_valid;
+  gboolean update_running;
+  NcmModelEdit edit;
+  gboolean changed;
 } NcmModelPrivate;
 
 enum
@@ -153,6 +177,12 @@ ncm_model_init (NcmModel *model)
   self->constructed      = FALSE;
 
   g_weak_ref_init (&self->host_wr, NULL);
+
+  self->update_order       = g_ptr_array_new ();
+  self->update_order_valid = FALSE;
+  self->update_running     = FALSE;
+  self->edit               = NCM_MODEL_EDIT_NONE;
+  self->changed            = FALSE;
 
   g_ptr_array_set_free_func (self->submodel_array, (GDestroyNotify) ncm_model_free);
 }
@@ -299,6 +329,7 @@ _ncm_model_dispose (GObject *object)
   g_clear_pointer (&self->sparams_name_id,  g_hash_table_unref);
   g_clear_pointer (&self->sparam_modified,  g_array_unref);
 
+  g_clear_pointer (&self->update_order,     g_ptr_array_unref);
   g_clear_pointer (&self->submodel_array,   g_ptr_array_unref);
   g_clear_pointer (&self->submodel_mid_pos, g_hash_table_unref);
 
@@ -1546,6 +1577,9 @@ _ncm_model_cmp_guint (gconstpointer a, gconstpointer b)
   return (ua > ub) - (ua < ub);
 }
 
+static NcmModel *_ncm_model_peek_update_host (NcmModel *model);
+static void _ncm_model_update_order_build (NcmModel *host);
+
 /**
  * ncm_model_set_reparam:
  * @model: a #NcmModel
@@ -1557,7 +1591,9 @@ _ncm_model_cmp_guint (gconstpointer a, gconstpointer b)
  * length when it carries nothing but descriptions of existing parameters; one written
  * before a parameter was removed (ncm_model_class_add_removed_param()) has its
  * descriptions moved to the current indices. It cannot be removed: %NULL does nothing on
- * a model without one and aborts on a model with one.
+ * a model without one and aborts on a model with one. Aborts when the input models
+ * declared by the reparametrizations of the host and of its submodels
+ * (ncm_reparam_add_input_model()) depend on each other in a cycle.
  */
 void
 ncm_model_set_reparam (NcmModel *model, NcmReparam *reparam, GError **error)
@@ -1620,6 +1656,8 @@ ncm_model_set_reparam (NcmModel *model, NcmReparam *reparam, GError **error)
     ncm_reparam_old2new (self->reparam, model);
 
     ncm_reparam_clear (&resized);
+
+    _ncm_model_update_order_build (_ncm_model_peek_update_host (model));
   }
   else if (self->reparam != NULL)
   {
@@ -2291,40 +2329,263 @@ ncm_model_params_finite (NcmModel *model)
   return TRUE;
 }
 
+static void _ncm_model_edit (NcmModel *model, NcmModelEdit edit);
+
 /**
  * ncm_model_params_update:
  * @model: a #NcmModel
  *
- * Marks the parameters as changed (increments the pkey) and, under a
- * reparametrization, computes the original parameters from the new ones.
+ * Completes a write of the current parameters of @model: increments the pkey and, under
+ * a reparametrization, computes the original parameters from the new ones
+ * (ncm_reparam_new2old()). The models written with ncm_model_param_set0() in the same
+ * host, that is the host of @model and its submodels, are completed in the same call.
+ * Then every model of that host whose reparametrization declares one of the changed
+ * models as input (ncm_reparam_add_input_model()) gets a pkey increment and
+ * ncm_reparam_new2old(): its current parameters are kept and its original parameters
+ * are computed again. Each conversion runs once, after the models it reads.
  */
 void
 ncm_model_params_update (NcmModel *model)
 {
-  NcmModelPrivate * const self = ncm_model_get_instance_private (model);
-
-  self->pkey++;
-
-  if (self->reparam)
-    ncm_reparam_new2old (self->reparam, model);
+  _ncm_model_edit (model, NCM_MODEL_EDIT_NEW);
 }
 
 /**
  * ncm_model_orig_params_update:
  * @model: a #NcmModel
  *
- * Marks the parameters as changed (increments the pkey) and, under a
- * reparametrization, computes the new parameters from the original ones.
+ * Completes a write of the original parameters of @model: increments the pkey and,
+ * under a reparametrization, computes the new parameters from the original ones
+ * (ncm_reparam_old2new()). The other models of the same host are then updated as in
+ * ncm_model_params_update(). Aborts when @model has a write of its current parameters
+ * made with ncm_model_param_set0() and not yet completed.
  */
 void
 ncm_model_orig_params_update (NcmModel *model)
+{
+  _ncm_model_edit (model, NCM_MODEL_EDIT_ORIG);
+}
+
+static void _ncm_model_convert (NcmModel *model, NcmModelEdit edit);
+static void _ncm_model_update_pass (NcmModel *host);
+
+/*
+ * Completes the write @edit of @model and updates the host of @model and its submodels,
+ * in one pass. A write made while a pass is running on the host comes from a conversion
+ * of that pass (the trial values of a root search, for example): it gets the pkey
+ * increment and the conversion of @model only.
+ */
+static void
+_ncm_model_edit (NcmModel *model, NcmModelEdit edit)
+{
+  NcmModelPrivate * const self      = ncm_model_get_instance_private (model);
+  NcmModel *host                    = _ncm_model_peek_update_host (model);
+  NcmModelPrivate * const host_self = ncm_model_get_instance_private (host);
+
+  if (host_self->update_running)
+  {
+    _ncm_model_convert (model, edit);
+
+    return;
+  }
+
+  if ((edit == NCM_MODEL_EDIT_ORIG) && (self->edit == NCM_MODEL_EDIT_NEW))
+    g_error ("_ncm_model_edit: model `%s' has current parameters written with "
+             "ncm_model_param_set0() and not updated, the original parameters cannot be "
+             "written before ncm_model_params_update().",
+             G_OBJECT_TYPE_NAME (model));
+
+  self->edit = edit;
+
+  _ncm_model_update_pass (host);
+}
+
+/* The host of @model, or @model itself when it has none. */
+static NcmModel *
+_ncm_model_peek_update_host (NcmModel *model)
+{
+  if (NCM_MODEL_GET_CLASS (model)->is_submodel)
+  {
+    NcmModel *host = ncm_model_peek_host (model);
+
+    if (host != NULL)
+      return host;
+  }
+
+  return model;
+}
+
+/* Increments the pkey of @model and converts its parameters in the direction of @edit. */
+static void
+_ncm_model_convert (NcmModel *model, NcmModelEdit edit)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
 
   self->pkey++;
 
-  if (self->reparam)
-    ncm_reparam_old2new (self->reparam, model);
+  if (self->reparam != NULL)
+  {
+    if (edit == NCM_MODEL_EDIT_NEW)
+      ncm_reparam_new2old (self->reparam, model);
+    else
+      ncm_reparam_old2new (self->reparam, model);
+  }
+}
+
+static gboolean _ncm_model_input_changed (NcmModel *host, NcmModel *member);
+
+/*
+ * Visits @host and its submodels in the order of _ncm_model_update_order_build(). A
+ * model with a pending write is converted in the direction of the write. A model
+ * without one, whose reparametrization declares as input a model already changed in
+ * this pass, gets ncm_reparam_new2old().
+ */
+static void
+_ncm_model_update_pass (NcmModel *host)
+{
+  NcmModelPrivate * const host_self = ncm_model_get_instance_private (host);
+  guint i;
+
+  if (!host_self->update_order_valid)
+    _ncm_model_update_order_build (host);
+
+  host_self->update_running = TRUE;
+
+  for (i = 0; i < host_self->update_order->len; i++)
+  {
+    NcmModel *member             = g_ptr_array_index (host_self->update_order, i);
+    NcmModelPrivate * const self = ncm_model_get_instance_private (member);
+    NcmModelEdit edit            = self->edit;
+
+    if ((edit == NCM_MODEL_EDIT_NONE) && _ncm_model_input_changed (host, member))
+      edit = NCM_MODEL_EDIT_NEW;
+
+    if (edit != NCM_MODEL_EDIT_NONE)
+    {
+      _ncm_model_convert (member, edit);
+      self->changed = TRUE;
+    }
+  }
+
+  for (i = 0; i < host_self->update_order->len; i++)
+  {
+    NcmModel *member             = g_ptr_array_index (host_self->update_order, i);
+    NcmModelPrivate * const self = ncm_model_get_instance_private (member);
+
+    self->edit    = NCM_MODEL_EDIT_NONE;
+    self->changed = FALSE;
+  }
+
+  host_self->update_running = FALSE;
+}
+
+static gboolean _ncm_model_inputs_in_order (NcmModel *host, NcmModel *member);
+
+/*
+ * Builds the order in which @host and its submodels are converted: a model comes after
+ * the models its reparametrization declares as input (ncm_reparam_add_input_model()),
+ * and otherwise @host comes first and the submodels follow in the order they were
+ * added. Aborts when the declared inputs form a cycle.
+ */
+static void
+_ncm_model_update_order_build (NcmModel *host)
+{
+  NcmModelPrivate * const host_self = ncm_model_get_instance_private (host);
+  const guint n                     = 1 + host_self->submodel_array->len;
+
+  g_ptr_array_set_size (host_self->update_order, 0);
+
+  while (host_self->update_order->len < n)
+  {
+    gboolean found = FALSE;
+    guint i;
+
+    for (i = 0; i < n; i++)
+    {
+      NcmModel *member = (i == 0) ? host : g_ptr_array_index (host_self->submodel_array, i - 1);
+
+      if (g_ptr_array_find (host_self->update_order, member, NULL))
+        continue;
+
+      if (_ncm_model_inputs_in_order (host, member))
+      {
+        g_ptr_array_add (host_self->update_order, member);
+        found = TRUE;
+        break;
+      }
+    }
+
+    if (!found)
+      g_error ("_ncm_model_update_order_build: the reparametrizations of `%s' and of its "
+               "submodels declare input models that depend on each other in a cycle.",
+               G_OBJECT_TYPE_NAME (host));
+  }
+
+  host_self->update_order_valid = TRUE;
+}
+
+static NcmModel *_ncm_model_peek_input (NcmModel *host, NcmModel *member, guint i);
+
+/* Whether every input model of the reparametrization of @member is already in the order. */
+static gboolean
+_ncm_model_inputs_in_order (NcmModel *host, NcmModel *member)
+{
+  NcmModelPrivate * const host_self = ncm_model_get_instance_private (host);
+  NcmModelPrivate * const self      = ncm_model_get_instance_private (member);
+  guint i;
+
+  if (self->reparam == NULL)
+    return TRUE;
+
+  for (i = 0; i < ncm_reparam_get_input_models_len (self->reparam); i++)
+  {
+    NcmModel *input = _ncm_model_peek_input (host, member, i);
+
+    if ((input != NULL) && !g_ptr_array_find (host_self->update_order, input, NULL))
+      return FALSE;
+  }
+
+  return TRUE;
+}
+
+/*
+ * The @i-th input model of the reparametrization of @member: @host or one of its
+ * submodels. %NULL when no such model is attached or when it is @member itself.
+ */
+static NcmModel *
+_ncm_model_peek_input (NcmModel *host, NcmModel *member, guint i)
+{
+  NcmModelPrivate * const self = ncm_model_get_instance_private (member);
+  const NcmModelID mid         = ncm_reparam_get_input_model (self->reparam, i);
+  NcmModel *input              = (ncm_model_id (host) == mid) ? host : ncm_model_peek_submodel_by_mid (host, mid);
+
+  return (input != member) ? input : NULL;
+}
+
+/* Whether an input model of the reparametrization of @member changed in the running pass. */
+static gboolean
+_ncm_model_input_changed (NcmModel *host, NcmModel *member)
+{
+  NcmModelPrivate * const self = ncm_model_get_instance_private (member);
+  guint i;
+
+  if (self->reparam == NULL)
+    return FALSE;
+
+  for (i = 0; i < ncm_reparam_get_input_models_len (self->reparam); i++)
+  {
+    NcmModel *input = _ncm_model_peek_input (host, member, i);
+
+    if (input != NULL)
+    {
+      NcmModelPrivate * const input_self = ncm_model_get_instance_private (input);
+
+      if (input_self->changed)
+        return TRUE;
+    }
+  }
+
+  return FALSE;
 }
 
 /**
@@ -2409,11 +2670,10 @@ ncm_model_set_vparam_len (NcmModel *model, guint n, guint len)
  * @n: parameter index
  * @val: a double
  *
- * Sets the @n-th parameter of @model to @val. This function does not
- * update the model after setting the parameter. It is provided when
- * multiple parameters are set at once the model is updated only once.
- * ncm_model_params_update() must be called after setting all parameters.
- *
+ * Sets the @n-th parameter of @model to @val without updating the model, so that several
+ * parameters, of @model and of the other models of its host, are written before one
+ * update. After the last write ncm_model_params_update() must be called on @model, or on
+ * another model of the same host: that call completes every model written here.
  */
 void
 ncm_model_param_set0 (NcmModel *model, guint n, gdouble val)
@@ -2421,6 +2681,7 @@ ncm_model_param_set0 (NcmModel *model, guint n, gdouble val)
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
 
   ncm_vector_set (self->p, n, val);
+  self->edit = NCM_MODEL_EDIT_NEW;
 }
 
 /**
@@ -3805,6 +4066,8 @@ _ncm_model_add_submodel (NcmModel *model, NcmModel *submodel)
   }
 
   g_weak_ref_set (&submodel_self->host_wr, model);
+
+  _ncm_model_update_order_build (model);
 }
 
 static gboolean
