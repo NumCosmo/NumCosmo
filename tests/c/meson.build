@@ -741,9 +741,19 @@ data_tests = [
         'name': 'nc_data_cluster_wl_factor_cheb',
         'sources': ['nc/data/test_nc_data_cluster_wl_factor_cheb.c'],
     },
+    # Each table-building subtest takes about 30 s in the -O0 coverage build (the file
+    # subtest builds two tables); one meson test per subtest keeps each under the
+    # 60 s timeout times the lane's multiplier of 3 on a slow runner.
     {
         'name': 'nc_data_cluster_wl_factor_shape_interp',
         'sources': ['nc/data/test_nc_data_cluster_wl_factor_shape_interp.c'],
+        'paths': [
+            '/nc/data_cluster_wl_factor/shape_interp/write',
+            '/nc/data_cluster_wl_factor/shape_interp/shape_factor',
+            '/nc/data_cluster_wl_factor/shape_interp/free_pop',
+            '/nc/data_cluster_wl_factor/shape_interp/new_pop',
+            '/nc/data_cluster_wl_factor/shape_interp/file',
+        ],
     },
     {
         'name': 'nc_data_cluster_wl_factor_cache',
@@ -1099,19 +1109,37 @@ foreach c_test : all_c_tests
     if test_is_omp
         priority = 100
     endif
-    test(
-        c_test['name'],
-        test_is_omp ? omp_thread_wrapper : executable_test,
-        args: test_is_omp ? [executable_test.full_path()]
-        + extra_args + test_seed_args : extra_args + test_seed_args,
-        depends: test_is_omp ? [executable_test] : [],
-        timeout: timeout,
-        env: test_env,
-        protocol: 'tap',
-        priority: priority,
-        suite: suite,
-        is_parallel: not test_is_omp,
-    )
+    # With 'paths', the executable is registered once per GLib test path, named
+    # <name>_<last path component>, running the subtree under that path (-r; -p
+    # selects only one level below the path). One path per test, since GLib prints
+    # a TAP plan line after each.
+    test_runs = [[c_test['name'], []]]
+    if c_test.has_key('paths')
+        test_runs = []
+        foreach path : c_test['paths']
+            test_runs += [
+                [
+                    '@0@_@1@'.format(c_test['name'], path.split('/')[-1]),
+                    ['-r', path],
+                ],
+            ]
+        endforeach
+    endif
+    foreach run : test_runs
+        run_args = extra_args + run[1] + test_seed_args
+        test(
+            run[0],
+            test_is_omp ? omp_thread_wrapper : executable_test,
+            args: test_is_omp ? [executable_test.full_path()] + run_args : run_args,
+            depends: test_is_omp ? [executable_test] : [],
+            timeout: timeout,
+            env: test_env,
+            protocol: 'tap',
+            priority: priority,
+            suite: suite,
+            is_parallel: not test_is_omp,
+        )
+    endforeach
 endforeach
 
 # MPI tests

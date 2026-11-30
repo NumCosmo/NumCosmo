@@ -2188,13 +2188,9 @@ _ncm_cfg_save_fftw_wisdom (void)
         gssize len  = strlen (wisdom_str);
         gboolean OK = FALSE;
 
-#if GLIB_CHECK_VERSION (2, 66, 0)
         OK = g_file_set_contents_full (full_filename, wisdom_str, len,
                                        G_FILE_SET_CONTENTS_CONSISTENT,
                                        0666, NULL);
-#else /* GLIB_CHECK_VERSION (2, 66, 0) */
-        OK = g_file_set_contents (full_filename, wisdom_str, len, NULL);
-#endif /* GLIB_CHECK_VERSION (2, 66, 0) */
         g_assert (OK);
         g_free (_wisdom_saved_d);
         _wisdom_saved_d = wisdom_str; /* keep as the new comparison baseline */

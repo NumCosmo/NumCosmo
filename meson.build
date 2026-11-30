@@ -424,7 +424,7 @@ dl_dep = dependency('dl', method: 'auto')
 # Dependencies versions:
 #######################################################################################
 
-glib_req = '>= 2.54.0'
+glib_req = '>= 2.68.0'
 gsl_req = '>= 2.8'
 fftw_req = '>= 3.1.2'
 cfitsio_req = '>= 3.25'

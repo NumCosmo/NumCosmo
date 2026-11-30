@@ -273,13 +273,9 @@ ncm_rng_discrete_new (const gdouble *weights, const guint n)
 {
   NcmRNGDiscrete *rng_discrete = g_slice_new (NcmRNGDiscrete);
 
-  rng_discrete->n = n;
-#if GLIB_CHECK_VERSION (2, 68, 0)
+  rng_discrete->n       = n;
   rng_discrete->weights = g_memdup2 (weights, n * sizeof (gdouble));
-#else
-  rng_discrete->weights = g_memdup (weights, n * sizeof (gdouble));
-#endif /* GLIB_CHECK_VERSION */
-  rng_discrete->wran = gsl_ran_discrete_preproc (n, weights);
+  rng_discrete->wran    = gsl_ran_discrete_preproc (n, weights);
 
   return rng_discrete;
 }
