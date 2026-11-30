@@ -253,6 +253,8 @@ inc = include_directories('include')
 src_sundials = include_directories('src/sundials')
 
 sundials_c_args = ['-DG_LOG_DOMAIN="NUMCOSMO"', '-DHAVE_CONFIG_H']
+# GCC false positive in arkode_splittingstep_coefficients.c; the sources stay unpatched.
+sundials_c_args += cc.get_supported_arguments('-Wno-maybe-uninitialized')
 
 libsundials = static_library(
     'sundials',
