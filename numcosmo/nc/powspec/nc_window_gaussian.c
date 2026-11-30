@@ -105,6 +105,7 @@ _nc_window_gaussian_deriv_fourier (NcWindow *wp, const gdouble k, const gdouble 
   gdouble kR  = k * R;
   gdouble kR2 = kR * kR;
   gdouble k2R = kR2 / R;
+
   gdouble dWG = -k2R *exp (-kR2 / 2.0);
 
   NCM_UNUSED (wp);
