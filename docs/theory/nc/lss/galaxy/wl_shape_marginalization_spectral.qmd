@@ -230,7 +230,7 @@ with $I$ the integral of Eq. (5) from the internal `_ncm_spectral_polar_integrat
 the relative tolerance `reltol` and absolute tolerance zero. The factor of the integrand
 that depends only on $r$, the reduced density times the normalization, is given to it
 separately, so it is computed once per radius, not at every call of the integrand.
-The function [[numcosmo|nc_galaxy_shape_factor_eval_marginal]] returns $e^{\ln P}$. An
+The function [[numcosmo|nc_galaxy_shape_factor_intrinsic_eval_marginal]] returns $e^{\ln P}$. An
 integral that fails with `NCM_SPECTRAL_POLAR_ERROR_MAX_DEPTH`, or a non-finite $\ln P$,
 aborts with the population, $\sigma_\mathrm{noise}$, $g$ and $\epsilon_\mathrm{obs}$ in
 the message. For $1 - t < 10^{-5}$ the value is the one of the next section.
