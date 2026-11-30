@@ -7,6 +7,8 @@ agreement on key observables, and against values certified in arbitrary
 precision, which establish accuracy rather than agreement.
 
 - [CCL Background](ccl_background.qmd) --- background expansion and distances.
+- [CCL Halo Mass Function](ccl_mass_function.qmd) --- halo mass function and
+  multiplicity function.
 - [CCL Power Spectrum](ccl_power_spectrum.qmd) --- linear and nonlinear matter power spectra.
 - [CCL Two-Point Correlation](ccl_two_point.qmd) --- angular two-point statistics.
 - [Certified Radial Projection](xcor_certified_projection.qmd) --- the radial
