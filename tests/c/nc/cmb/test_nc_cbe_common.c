@@ -98,12 +98,10 @@ test_nc_cbe_main (gint argc, gchar *argv[], const TestNcCBEFunc *tests,
                 &test_nc_cbe_traps,
                 &test_nc_cbe_free);
 
-#if !((GLIB_MAJOR_VERSION == 2) && (GLIB_MINOR_VERSION < 38))
     g_test_add ("/nc/cbe/invalid/model/subprocess", TestNcCBE, NULL,
                 &test_nc_cbe_pad_new,
                 &test_nc_cbe_compare_bg,
                 &test_nc_cbe_free);
-#endif
   }
 
   return g_test_run ();
@@ -568,9 +566,7 @@ test_nc_cbe_compare_bg (TestNcCBE *test, gconstpointer pdata)
 void
 test_nc_cbe_traps (TestNcCBE *test, gconstpointer pdata)
 {
-#if !((GLIB_MAJOR_VERSION == 2) && (GLIB_MINOR_VERSION < 38))
   g_test_trap_subprocess ("/nc/cbe/invalid/model/subprocess", 0, 0);
   g_test_trap_assert_failed ();
-#endif
 }
 
