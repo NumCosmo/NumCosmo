@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_generate_stubs.py
 #

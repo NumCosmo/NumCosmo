@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_xcor_view_app.py
 #

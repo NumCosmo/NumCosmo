@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_galaxy_hod.py
 #

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_cluster_mass_richness.py
 #

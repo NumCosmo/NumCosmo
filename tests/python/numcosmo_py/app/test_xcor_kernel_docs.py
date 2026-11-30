@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_xcor_kernel_docs.py
 #

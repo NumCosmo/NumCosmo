@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_xcor_window_truth_table.py
 #

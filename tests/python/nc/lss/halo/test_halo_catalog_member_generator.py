@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_halo_catalog_member_generator.py
 #
