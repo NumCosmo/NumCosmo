@@ -1110,11 +1110,11 @@ foreach c_test : all_c_tests
         priority = 100
     endif
     # With 'paths', the executable is registered once per GLib test path, named
-    # <name>_<last path component>, running the subtree under that path (-r, GLib
-    # >= 2.68; -p selects only one level below the path). One path per test, since
-    # GLib prints a TAP plan line after each. Older GLib registers the whole binary.
+    # <name>_<last path component>, running the subtree under that path (-r; -p
+    # selects only one level below the path). One path per test, since GLib prints
+    # a TAP plan line after each.
     test_runs = [[c_test['name'], []]]
-    if c_test.has_key('paths') and glib_dep.version().version_compare('>= 2.68')
+    if c_test.has_key('paths')
         test_runs = []
         foreach path : c_test['paths']
             test_runs += [
