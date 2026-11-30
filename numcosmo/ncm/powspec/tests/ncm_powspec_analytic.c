@@ -274,6 +274,7 @@ static gdouble
 _ncm_powspec_analytic_growth_lcdm_raw_deriv (NcmPowspecAnalytic *psa, const gdouble a)
 {
   const gdouble L = (1.0 - psa->Omega_m) / psa->Omega_m;
+
   const gdouble x = -L *gsl_pow_3 (a);
 
   const gdouble w = x / (x - 1.0);

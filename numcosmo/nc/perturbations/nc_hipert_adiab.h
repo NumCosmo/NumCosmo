@@ -45,6 +45,7 @@ struct _NcHIPertIAdiabInterface
 {
   /*< private >*/
   GTypeInterface parent;
+
   gdouble (*eval_xi) (NcHIPertIAdiab *iad, const gdouble tau, const gdouble k);
   gdouble (*eval_F1) (NcHIPertIAdiab *iad, const gdouble tau, const gdouble k);
   gdouble (*eval_nu) (NcHIPertIAdiab *iad, const gdouble tau, const gdouble k);

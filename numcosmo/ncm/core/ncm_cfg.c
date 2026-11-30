@@ -635,7 +635,6 @@ static gboolean _ncm_cfg_library_initialized = FALSE;
  * ncm_cfg_init().
  */
 __attribute__ ((constructor)) static void
-
 _ncm_cfg_library_init (void)
 {
   _ncm_serialize_context_init_base ();

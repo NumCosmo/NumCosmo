@@ -1368,7 +1368,6 @@ ncm_spectral_tensor_eval (NcmSpectralTensor *st, guint n_vars, const gdouble *x)
 
 /* The series sum_{k < K} c[k] T_k (s) by the Clenshaw recurrence */
 static inline __attribute__ ((always_inline)) gdouble
-
 _ncm_spectral_tensor_clenshaw_1 (const gdouble *c, guint K, gdouble s)
 {
   const gdouble s2 = 2.0 * s;
@@ -1434,7 +1433,6 @@ _ncm_spectral_tensor_clenshaw (const gdouble *c, const guint *K, const gsize *st
 
 /* T_0 (s), ..., T_{K - 1} (s) by the three-term recurrence */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_spectral_tensor_cheb_T (gdouble *T, const guint K, const gdouble s)
 {
   const gdouble s2 = 2.0 * s;
@@ -1455,7 +1453,6 @@ _ncm_spectral_tensor_cheb_T (gdouble *T, const guint K, const gdouble s)
  * constant at the call site, where the loop unrolls.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_spectral_tensor_cheb_T_prod (gdouble *T, const guint K, const gdouble s)
 {
   guint k;
@@ -1479,7 +1476,6 @@ _ncm_spectral_tensor_cheb_T_prod (gdouble *T, const guint K, const gdouble s)
  * 4 ceil (K / 4) values, at least four, so T has room for three values more than K.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_spectral_tensor_cheb_T_chains (gdouble *T, const guint K, const gdouble s)
 {
   const gdouble s2 = 2.0 * s;
@@ -1525,7 +1521,6 @@ _ncm_spectral_tensor_cheb_T_chains (gdouble *T, const guint K, const gdouble s)
 
 /* T_0 (s), ..., T_{K - 1} (s) for K known at run time: four chains up to K_FAST values */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_spectral_tensor_cheb_T_any (gdouble *T, const guint K, const gdouble s)
 {
   if (K <= NCM_SPECTRAL_TENSOR_BASIS_K_FAST)
@@ -1541,7 +1536,6 @@ _ncm_spectral_tensor_cheb_T_any (gdouble *T, const guint K, const gdouble s)
  * With K0 a constant at the call site the loops have no remainder.
  */
 static inline __attribute__ ((always_inline)) gdouble
-
 _ncm_spectral_tensor_basis_2 (const gdouble *c, const guint K0, const guint K1, const gdouble *T0, const gdouble *T1)
 {
   gdouble acc = 0.0;
@@ -1642,7 +1636,6 @@ _ncm_spectral_tensor_block_any (const gdouble *c, const guint K0, const guint K1
  * variables of x on it in s. Always inlined, so that n_vars is a constant in each caller.
  */
 static inline __attribute__ ((always_inline)) const gdouble *
-
 _ncm_spectral_tensor_panel_at (NcmSpectralTensor *st, guint p, const guint n_vars, const gdouble *x, const guint **K, gdouble *s)
 {
   const NcmSpectralTensorPanel *pn = &g_array_index (st->panels, NcmSpectralTensorPanel, p);
@@ -1688,7 +1681,6 @@ _ncm_spectral_tensor_eval_on_clenshaw (NcmSpectralTensor *st, guint p, guint n_v
  * sends the panel to the Clenshaw recurrences. Always inlined, n_vars a constant.
  */
 static inline __attribute__ ((always_inline)) gdouble
-
 _ncm_spectral_tensor_eval_on_basis (NcmSpectralTensor *st, guint p, const guint n_vars, const gdouble *x)
 {
   const guint *K;
@@ -1930,7 +1922,6 @@ _ncm_spectral_tensor_eval_on_tucker (NcmSpectralTensor *st, guint p, guint n_var
  * from the smallest: the rounding error is then that of the Clenshaw recurrences.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M, const guint *K, gdouble s[4][8], gdouble *out)
 {
   guint i, j, k;
@@ -2051,7 +2042,6 @@ _ncm_spectral_tensor_lanes (const gdouble *c, const guint n_vars, const guint M,
  * then one of 4, then the points left one at a time. Always inlined, n_vars a constant.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_spectral_tensor_eval_on_run (NcmSpectralTensor *st, guint p, const guint n_vars, guint n, const gdouble *x, gdouble *fval)
 {
   const NcmSpectralTensorPanel *pn = &g_array_index (st->panels, NcmSpectralTensorPanel, p);
