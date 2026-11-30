@@ -273,6 +273,9 @@ sidebar:
    index are separate; adding a page to the sidebar alone leaves it off the
    landing page a reader browses.
 
+Each page gets one sidebar entry and one index line; its sections are reached
+from the page's table of contents, never from `page.qmd#anchor` entries.
+
 Keep the section names in 2-4 consistent: if a page needs a new section, add it
 to both the sidebar and the index.
 
