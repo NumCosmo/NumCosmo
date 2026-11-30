@@ -1,0 +1,374 @@
+---
+title: "Benchmarking NumCosmo vs. CCL: Halo Mass Function"
+date: "2026-10-19"
+abstract: |
+    This document compares the halo mass function and the multiplicity function
+    implemented in NumCosmo and CCL, for every multiplicity-function family and mass
+    definition the two codes share, and shows how the difference of the halo mass
+    function depends on CCL's tabulated mass variance.
+
+format:
+  html:
+    tbl-cap-location: margin
+    fig-cap-location: margin
+  ipynb:
+    echo: true
+
+format-links: [ipynb]
+
+---
+
+## Introduction
+
+The halo mass function $\mathrm{d}n/\mathrm{d}\ln M$ and the multiplicity function
+$f(\sigma)$ are implemented in both CCL and NumCosmo for the same families of fits. This
+page compares the two implementations through the relative difference
+$|Q^{\mathrm{NumCosmo}}/Q^{\mathrm{CCL}} - 1|$ of each quantity $Q$. The linear growth
+factor, the matter power spectrum, the filtered variance and the multiplicity function
+are computed step by step in
+[Halo Mass Function](../examples/intro/halo_mass_function.qmd).
+
+1. **The halo mass function** $\mathrm{d}n/\mathrm{d}\ln M$. The function
+   `compare_mass_function` returns $M \, \mathrm{d}n/\mathrm{d}\log_{10}M$ for both
+   codes; the factor $M \ln 10$ is the same for both and cancels in the relative
+   difference.
+2. **The multiplicity function** $f(\sigma)$. The function
+   `compare_multiplicity_function` evaluates both codes at the same $\sigma$,
+   NumCosmo's $\sigma(M, z)$, so differences in $\sigma(M, z)$ do not enter. Each code
+   computes its own critical density contrast $\delta_c$, overdensity $\Delta$ and
+   matter density parameter $\Omega_m(a)$ at scale factor $a = 1/(1 + z)$.
+
+Both are evaluated on 128 masses between $10^{11}$ and $10^{15}\,\mathrm{M}_\odot$, at
+$z = 0$, $0.05$, $0.5$, $1$ and $1.5$, for the five cosmologies defined below.
+
+The pairs of a CCL mass function and a NumCosmo multiplicity function come from
+`numcosmo_py.ccl.multiplicity_func_pairing`, which the mass-function tests also use.
+Three of them are configured as follows:
+
+- Press & Schechter [-@Press1974] and Sheth & Tormen [-@Sheth1999] are given the
+  friends-of-friends mass definition (FoF) in CCL and `MEAN` in NumCosmo, the only mass
+  definition each code accepts for them. Their $f(\sigma)$ depends only on
+  $\delta_c/\sigma$, and both codes compute the radius from the mass with the mean
+  matter density, so the mass definition changes no value in either code.
+- Tinker [-@Tinker2008] tabulate their fit coefficients at nine overdensities and
+  recommend interpolating them with a cubic spline in $\log_{10}\Delta$. NumCosmo uses
+  this spline by default, while CCL interpolates the coefficients linearly in
+  $\log_{10}\Delta$; here NumCosmo's Tinker (2008) is built with
+  `set_linear_interp(True)`, as in CCL.
+- Bocquet [-@Bocquet2016] is used in its hydrodynamical calibration, and Despali
+  [-@Despali2016] with its ellipsoidal correction.
+
+```{python}
+import sys
+import numpy as np
+import matplotlib.pyplot as plt
+from IPython.display import Markdown, display
+
+# CCL
+import pyccl
+import pandas as pd
+
+# NumCosmo
+from numcosmo_py import Nc, Ncm
+from numcosmo_py.ccl.nc_ccl import CCLParams
+
+from numcosmo_py.plotting.tools import set_rc_params_article, latex_float
+import numcosmo_py.ccl.comparison as nc_cmp
+from numcosmo_py.ccl import multiplicity_func_pairing as mfp
+
+Ncm.cfg_init()
+Ncm.cfg_set_log_handler(lambda msg: sys.stdout.write(msg) and sys.stdout.flush())
+set_rc_params_article(ncol=2, fontsize=12, use_tex=False)
+```
+
+{{< include _setup_models.qmd >}}
+
+```{python}
+# CCL's global parameters at import, before any setting below changes them.
+SIGMA_PARAMS = [
+    "A_SPLINE_NA_SM",
+    "A_SPLINE_NLOG_SM",
+    "LOGM_SPLINE_NM",
+    "A_SPLINE_MINLOG_SM",
+    "A_SPLINE_MIN_SM",
+    "A_SPLINE_MAX",
+    "LOGM_SPLINE_MIN",
+    "LOGM_SPLINE_MAX",
+]
+
+
+def read_sigma_params():
+    """Read the sigma(M, a) table parameters from CCL's global parameters."""
+    return {name: getattr(pyccl.spline_params, name) for name in SIGMA_PARAMS}
+
+
+DEFAULT = read_sigma_params()
+parameters, models_def = setup_models(high_precision=False)
+```
+
+### Cosmologies
+
+```{python}
+# | label: tbl-ccl-vs-nc-mf-params
+# | tbl-cap: Parameters of the five cosmologies in CCL and NumCosmo
+# | tbl-colwidths: [10, 30, 60]
+# | code-fold: true
+
+df = pd.DataFrame(parameters, columns=["Symbol", "Description", "Value"])
+display(Markdown(df.to_markdown(index=False, colalign=["left"] * len(df.columns))))
+```
+
+## Comparison at CCL defaults
+
+Each pair below is one fit at one mass definition: 200m and 500m are 200 and 500 times
+the mean matter density, and 200c and 500c are 200 and 500 times the critical density.
+Each `NcHaloMassFunction` sets its power-spectrum filter on the multiplicity function it
+is given, and each cosmology has its own filter, so each comparison gets a new pair.
+
+```{python}
+MEAN = Nc.MultiplicityFuncMassDef.MEAN
+CRITICAL = Nc.MultiplicityFuncMassDef.CRITICAL
+FOF = Nc.MultiplicityFuncMassDef.FOF
+HYDRO = Nc.MultiplicityFuncBocquetSim.HYDRO
+
+
+def tinker08_200m():
+    """Tinker (2008) at 200m."""
+    return mfp.tinker08_pair("matter", MEAN, 200, linear_interp=True)
+
+
+# fmt: off
+PAIRS = [
+    ("Press74 FoF", mfp.press74_pair),
+    ("Sheth99 FoF", mfp.sheth99_pair),
+    ("Jenkins01 FoF", mfp.jenkins01_pair),
+    ("Tinker08 200m", tinker08_200m),
+    ("Tinker08 200c", lambda: mfp.tinker08_pair("critical", CRITICAL, 200, linear_interp=True)),
+    ("Tinker08 500c", lambda: mfp.tinker08_pair("critical", CRITICAL, 500, linear_interp=True)),
+    ("Tinker10 200m", lambda: mfp.tinker10_pair("matter", MEAN, 200)),
+    ("Bocquet16 200m", lambda: mfp.bocquet_pair("matter", MEAN, True, HYDRO, 200)),
+    ("Bocquet16 200c", lambda: mfp.bocquet_pair("critical", CRITICAL, True, HYDRO, 200)),
+    ("Bocquet16 500c", lambda: mfp.bocquet_pair("critical", CRITICAL, True, HYDRO, 500)),
+    ("Watson13 200m", lambda: mfp.watson_pair("matter", MEAN, 200)),
+    ("Watson13 500m", lambda: mfp.watson_pair("matter", MEAN, 500)),
+    ("Watson13 FoF", lambda: mfp.watson_pair("matter", FOF, "fof")),
+    ("Despali16 200m", lambda: mfp.despali_pair("matter", MEAN, True, 200)),
+    ("Despali16 200c", lambda: mfp.despali_pair("critical", CRITICAL, True, 200)),
+    ("Despali16 500c", lambda: mfp.despali_pair("critical", CRITICAL, True, 500)),
+]
+# fmt: on
+
+M_ARR = np.geomspace(1.0e11, 1.0e15, 128)
+Z_ARR = [0.0, 0.05, 0.5, 1.0, 1.5]
+
+
+def compare(compare_func, pair, models, z):
+    """Compare one pair in every cosmology at one redshift."""
+    result = []
+    for model, name in zip(models, PARAMETERS_SET):
+        ccl_hmf, nc_mulf = pair()
+        result.append(
+            compare_func(
+                model["CCL"], model["NC"], ccl_hmf, nc_mulf, M_ARR, z, model=name
+            )
+        )
+    return result
+
+
+def largest(compare_func, pair, models):
+    """Largest relative difference over the cosmologies, redshifts and masses."""
+    return max(
+        p.rel_diff_max for z in Z_ARR for p in compare(compare_func, pair, models, z)
+    )
+
+
+def fmt(value):
+    """A relative difference in the tables' format."""
+    return f"${latex_float(value, convert_g=False)}$"
+```
+
+The table gives, for each pair, the largest relative difference of each quantity over
+the five cosmologies, the five redshifts and the mass range.
+
+```{python}
+# | label: tbl-ccl-vs-nc-mf-pairs
+# | tbl-cap: Largest relative difference per pair at CCL defaults, over all cosmologies, redshifts and masses
+# | tbl-colwidths: [30, 35, 35]
+# | code-fold: true
+
+LARGEST = {
+    label: (
+        largest(nc_cmp.compare_multiplicity_function, pair, models_def),
+        largest(nc_cmp.compare_mass_function, pair, models_def),
+    )
+    for label, pair in PAIRS
+}
+rows = [[label, fmt(fs), fmt(mf)] for label, (fs, mf) in LARGEST.items()]
+df = pd.DataFrame(
+    rows, columns=["Pair", r"$f(\sigma)$", r"$\mathrm{d}n/\mathrm{d}\ln M$"]
+)
+display(Markdown(df.to_markdown(index=False, colalign=["left"] * len(df.columns))))
+```
+
+```{python}
+# | code-fold: true
+
+fs_max = max(fs for fs, _ in LARGEST.values())
+mf_min = min(mf for _, mf in LARGEST.values())
+mf_max = max(mf for _, mf in LARGEST.values())
+display(
+    Markdown(
+        f"The largest difference of $f(\\sigma)$ over all pairs is {fmt(fs_max)}. "
+        "The largest difference of $\\mathrm{d}n/\\mathrm{d}\\ln M$ of every pair lies "
+        f"between {fmt(mf_min)} and {fmt(mf_max)}, the same order for every "
+        "multiplicity function. The next section varies the mass variance "
+        "$\\sigma(M, a)$ that CCL tabulates."
+    )
+)
+```
+
+## CCL's $\sigma(M, a)$ table
+
+CCL computes $\ln \sigma$ on a grid of nodes in $\log_{10}M$ and the scale factor $a$,
+and evaluates $\sigma(M, a)$ between the nodes with a bicubic spline in
+$(\log_{10}M, a)$. The nodes are set by the parameters below, and do not depend on the
+cosmology.
+
+- The parameter `LOGM_SPLINE_NM` is the number of nodes in $\log_{10}M$, evenly spaced
+  from `LOGM_SPLINE_MIN` to `LOGM_SPLINE_MAX`.
+- The parameter `A_SPLINE_NLOG_SM` is the number of nodes in $a$ evenly spaced in
+  $\ln a$, from `A_SPLINE_MINLOG_SM` to `A_SPLINE_MIN_SM`.
+- The parameter `A_SPLINE_NA_SM` is the number of nodes evenly spaced in $a$, from
+  `A_SPLINE_MIN_SM` to `A_SPLINE_MAX`.
+
+The halo mass function of Tinker (2008) at 200m is compared at four CCL settings:
+
+1. CCL defaults;
+2. CCL defaults, with `LOGM_SPLINE_NM` raised to its CCL high precision value;
+3. CCL defaults, with `A_SPLINE_NA_SM` and `A_SPLINE_NLOG_SM` raised to their CCL high
+   precision values;
+4. CCL high precision, the values selected by `CCLParams.set_high_prec_params()`.
+
+Setting 4 also changes CCL's integration and ODE tolerances, its background and
+power-spectrum spline nodes and its wavenumber range, and this page does not separate
+their effect from that of the $\sigma(M, a)$ nodes. A CCL cosmology copies CCL's global
+parameters when it is created, so each setting is applied to the global parameters
+before its five cosmologies are built; `pyccl.spline_params.reload()` and
+`pyccl.gsl_params.reload()` set them back to the values pyccl had when it was imported.
+
+```{python}
+def reset_ccl_params():
+    """Set CCL's global parameters back to the values pyccl had when imported."""
+    pyccl.spline_params.reload()
+    pyccl.gsl_params.reload()
+
+
+CCLParams.set_high_prec_params()
+HIGH = read_sigma_params()
+
+reset_ccl_params()
+pyccl.spline_params.LOGM_SPLINE_NM = HIGH["LOGM_SPLINE_NM"]
+_, models_nm = setup_models(high_precision=False)
+
+reset_ccl_params()
+pyccl.spline_params.A_SPLINE_NA_SM = HIGH["A_SPLINE_NA_SM"]
+pyccl.spline_params.A_SPLINE_NLOG_SM = HIGH["A_SPLINE_NLOG_SM"]
+_, models_a = setup_models(high_precision=False)
+
+reset_ccl_params()
+_, models_hp = setup_models(high_precision=True)
+reset_ccl_params()
+
+SETTINGS = [
+    ("CCL defaults", models_def),
+    ("LOGM_SPLINE_NM raised", models_nm),
+    ("A_SPLINE_NA_SM and A_SPLINE_NLOG_SM raised", models_a),
+    ("CCL high precision", models_hp),
+]
+COMPARISONS = {
+    (label, z): compare(nc_cmp.compare_mass_function, tinker08_200m, models, z)
+    for label, models in SETTINGS
+    for z in Z_ARR
+}
+```
+
+```{python}
+# | label: tbl-ccl-mf-sigma-params
+# | tbl-cap: Parameters of CCL's $\sigma(M, a)$ table
+# | tbl-colwidths: [40, 30, 30]
+# | code-fold: true
+
+rows = [[f"`{name}`", f"{DEFAULT[name]:g}", f"{HIGH[name]:g}"] for name in SIGMA_PARAMS]
+df = pd.DataFrame(rows, columns=["Parameter", "CCL defaults", "CCL high precision"])
+display(Markdown(df.to_markdown(index=False, colalign=["left"] * len(df.columns))))
+```
+
+```{python}
+# | label: fig-ccl-mf-settings
+# | fig-cap: "Relative difference of $\\mathrm{d}n/\\mathrm{d}\\ln M$ for Tinker (2008) at 200m, at each CCL setting. Colors are the five cosmologies; line styles are the redshifts."
+# | code-fold: true
+
+Z_STYLES = ["-", (0, (5, 1)), "--", "-.", ":"]
+fig, axs = plt.subplots(2, 2, sharex=True, sharey=True, figsize=(9.0, 7.0))
+for ax, (label, _) in zip(axs.flat, SETTINGS):
+    ax.set_title(label, fontsize=9)
+    for z, ls in zip(Z_ARR, Z_STYLES):
+        for p, c in zip(COMPARISONS[(label, z)], COLORS):
+            ax.plot(
+                p.x,
+                p.abs_diff,
+                lw=0.8,
+                color=c,
+                linestyle=ls,
+                label=p.model if z == Z_ARR[0] else None,
+            )
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.grid()
+
+for ax in axs[-1, :]:
+    ax.set_xlabel(r"$M\,[\mathrm{M}_\odot]$")
+axs[0, 0].legend(loc="best", fontsize=7)
+handles = [
+    plt.Line2D([], [], color="k", lw=0.8, linestyle=ls, label=f"$z = {z:g}$")
+    for z, ls in zip(Z_ARR, Z_STYLES)
+]
+axs[0, 1].legend(handles=handles, loc="best", fontsize=7)
+fig.supylabel(
+    r"$\left|(\mathrm{d}n/\mathrm{d}\ln M)^{\mathrm{NumCosmo}}"
+    r"/(\mathrm{d}n/\mathrm{d}\ln M)^{\mathrm{CCL}} - 1\right|$"
+)
+fig.tight_layout()
+plt.show()
+plt.close()
+```
+
+The table gives, for each setting, the largest relative difference over the five
+cosmologies, the five redshifts and the mass range, and where it lies.
+
+```{python}
+# | label: tbl-ccl-mf-settings
+# | tbl-cap: Largest relative difference of $\mathrm{d}n/\mathrm{d}\ln M$ for Tinker (2008) at 200m, at each CCL setting
+# | tbl-colwidths: [34, 18, 24, 14, 10]
+# | code-fold: true
+
+rows = []
+for label, _ in SETTINGS:
+    value, model, mass, z = max(
+        (p.rel_diff_max, p.model, p.x[int(np.argmax(p.abs_diff))], z)
+        for z in Z_ARR
+        for p in COMPARISONS[(label, z)]
+    )
+    rows.append([label, fmt(value), model, fmt(mass), f"{z:g}"])
+df = pd.DataFrame(
+    rows,
+    columns=[
+        "Setting",
+        "Largest relative difference",
+        "Cosmology",
+        r"$M\,[\mathrm{M}_\odot]$",
+        "$z$",
+    ],
+)
+display(Markdown(df.to_markdown(index=False, colalign=["left"] * len(df.columns))))
+```
