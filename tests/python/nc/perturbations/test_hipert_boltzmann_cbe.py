@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_hipert_boltzmann_cbe.py
 #

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_ccl_background.py
 #

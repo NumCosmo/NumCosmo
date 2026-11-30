@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_function_sample_set.py
 #

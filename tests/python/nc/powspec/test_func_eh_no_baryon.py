@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_transfer_func_eh_no_baryon.py
 #

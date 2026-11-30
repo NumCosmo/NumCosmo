@@ -127,7 +127,8 @@ _limber_order_coef (const guint deriv, const gint l, const gint t)
  * are [k_min / (nu + t), k_max / (nu + t)] in x, one range per multipole and term. The
  * band arrays hold the band within that range, where the multipole's term is nonzero, and
  * are empty where the term does not apply. The block's hard limits are the intersection of
- * the components' hard limits over their terms, narrowed to the union of the bands.
+ * the components' hard limits over their terms, narrowed to the union of the bands. An
+ * empty intersection, or one that does not meet the union, is a g_error.
  */
 static ComponentStates
 _component_states_init_limber_u (NcXcorKernel *xclk, gint lmin, guint n_l,
@@ -222,10 +223,21 @@ _component_states_init_limber_u (NcXcorKernel *xclk, gint lmin, guint n_l,
       u_max_union = GSL_MAX (u_max_union, 1.0 / state->chi_min);
     }
 
+    if (!(comp_states.k_min_hard < comp_states.k_max_hard))
+      g_error ("_component_states_init_limber_u: kernel %s, multipoles %d to %d: the components' "
+               "k ranges have no common part, u = k / nu in [% 22.15g, % 22.15g] (Hubble-radius units).",
+               G_OBJECT_TYPE_NAME (xclk), lmin, lmin + (gint) n_l - 1,
+               comp_states.k_min_hard, comp_states.k_max_hard);
+
+    if (!((comp_states.k_min_hard < u_max_union) && (u_min_union < comp_states.k_max_hard)))
+      g_error ("_component_states_init_limber_u: kernel %s, multipoles %d to %d: the components' "
+               "common range u = k / nu in [% 22.15g, % 22.15g] does not meet their chi support, "
+               "u = 1 / chi in [% 22.15g, % 22.15g] (Hubble-radius units).",
+               G_OBJECT_TYPE_NAME (xclk), lmin, lmin + (gint) n_l - 1,
+               comp_states.k_min_hard, comp_states.k_max_hard, u_min_union, u_max_union);
+
     comp_states.k_min_hard = GSL_MAX (comp_states.k_min_hard, u_min_union);
     comp_states.k_max_hard = GSL_MIN (comp_states.k_max_hard, u_max_union);
-
-    g_assert_cmpfloat (comp_states.k_min_hard, <, comp_states.k_max_hard);
 
     return comp_states;
   }

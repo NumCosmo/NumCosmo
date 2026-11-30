@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_powspec_ml_spline.py
 #

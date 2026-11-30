@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_fit_mc_keep_order.py
 #

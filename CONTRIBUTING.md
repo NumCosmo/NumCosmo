@@ -36,7 +36,8 @@ its concrete subclasses. Vendored third-party code is quarantined under
 3. Export through the umbrella header. Add the header to `numcosmo/numcosmo.h`
    (cosmology) or `numcosmo/numcosmo-math.h` (math). These two umbrellas are the
    only supported public include surface; never document reaching into a
-   subdirectory header directly.
+   subdirectory header directly. CI runs `.github/scripts/check_umbrella_headers.py`,
+   which fails when a header installed by `numcosmo/meson.build` is in neither.
 
 4. Register the type for serialization. Include the header in
    `numcosmo/ncm/core/ncm_cfg.c`, next to the other headers of its family, and
@@ -272,6 +273,9 @@ sidebar:
    `docs/examples/index.qmd`, or `docs/theory/index.qmd`. The sidebar and the
    index are separate; adding a page to the sidebar alone leaves it off the
    landing page a reader browses.
+
+Each page gets one sidebar entry and one index line; its sections are reached
+from the page's table of contents, never from `page.qmd#anchor` entries.
 
 Keep the section names in 2-4 consistent: if a page needs a new section, add it
 to both the sidebar and the index.

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_numcosmo_app_mpi.py
 #

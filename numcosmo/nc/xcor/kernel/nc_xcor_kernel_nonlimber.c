@@ -103,7 +103,11 @@ _component_states_init_non_limber (NcXcorKernel *xclk, gint lmin, guint n_l,
     state->group = i;
   }
 
-  g_assert_cmpfloat (comp_states.k_min_hard, <, comp_states.k_max_hard);
+  if (!(comp_states.k_min_hard < comp_states.k_max_hard))
+    g_error ("_component_states_init_non_limber: kernel %s, multipoles %d to %d: the components' "
+             "k ranges have no common part, k in [% 22.15g, % 22.15g] (Hubble-radius units).",
+             G_OBJECT_TYPE_NAME (xclk), lmin, lmin + (gint) n_l - 1,
+             comp_states.k_min_hard, comp_states.k_max_hard);
 
   /*
    * Group the components for the k-range truncation. Components whose chi supports

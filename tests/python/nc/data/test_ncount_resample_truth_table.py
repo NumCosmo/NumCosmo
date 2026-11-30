@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_ncount_resample_truth_table.py
 #

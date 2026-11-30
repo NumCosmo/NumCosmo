@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_xcor_kernel_observables.py
 #

@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # fixtures_ccl.py
 #

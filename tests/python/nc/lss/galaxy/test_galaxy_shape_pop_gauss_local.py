@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_galaxy_shape_pop_gauss_local.py
 #

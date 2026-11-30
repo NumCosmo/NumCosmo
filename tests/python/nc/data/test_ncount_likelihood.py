@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_ncount_likelihood.py
 #
