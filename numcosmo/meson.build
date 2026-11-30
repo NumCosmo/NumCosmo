@@ -338,11 +338,10 @@ ncm_headers = files(
     'ncm/model/ncm_vparam.h',
 )
 
-ncm_headers_nogi = files(
-    'ncm/algebra/ncm_flapack.h',
-)
+ncm_headers_nogi = files()
 
 ncm_headers_internal = files(
+    'ncm/algebra/ncm_flapack.h',
     'ncm/algebra/ncm_spectral_cheb_private.h',
     'ncm/algebra/ncm_spectral_polar_private.h',
     'ncm/algebra/ncm_spectral_private.h',
