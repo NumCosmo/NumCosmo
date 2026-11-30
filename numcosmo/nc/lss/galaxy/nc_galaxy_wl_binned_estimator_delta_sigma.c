@@ -28,42 +28,27 @@
  *
  * Binned excess surface mass density.
  *
- * The binned excess surface mass density as in Umetsu et al. 2020 (ApJ 890, 148, Sections
- * 3.2-3.3 and 4.1), whose estimator is the one of Mandelbaum et al. 2018a (PASJ 70, S25).
- * Equation numbers refer to Umetsu et al. 2020; the original source of each step is cited
- * where it is used.
+ * The weighted mean excess surface mass density $\Delta\Sigma_+$ in radial bins. A galaxy
+ * $j$ has the weight $w_j = \langle\Sigma^{-1}_{\mathrm{cr},j}\rangle^2 / (\sigma_{e,j}^2 +
+ * e_{\mathrm{rms},j}^2)$, with $\sigma_{e,j}$ the column "std_noise" and
+ * $e_{\mathrm{rms},j}$ the column "e_rms" (or #NcGalaxyWLBinnedEstimator:e-rms). Each bin is
+ * corrected by its weighted mean multiplicative bias and its responsivity; its radius is the
+ * weighted harmonic mean of the radii of its galaxies and its variance is the shape noise.
+ * The covariance is diagonal. The weighted mean additive bias of the bin is subtracted when
+ * #NcGalaxyWLBinnedEstimatorDeltaSigma:subtract-additive-bias is %TRUE. For a catalog in
+ * the ellipticity convention (%NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET) the responsivity is
+ * one.
  *
- * Each galaxy $s$ of bin $i$ has the mean inverse critical density over its redshift
- * density, $\langle\Sigma^{-1}_{\mathrm{cr},s}\rangle$ (Eq. 6, zero in front of the cluster),
- * and the weight (Eq. 7)
- * $$w_s = \frac{\langle\Sigma^{-1}_{\mathrm{cr},s}\rangle^2}{\sigma_{e,s}^2 + e_{\mathrm{rms},s}^2},$$
- * with $\sigma_{e,s}$ the column "std_noise" and $e_{\mathrm{rms},s}$ the column "e_rms"
- * (or #NcGalaxyWLBinnedEstimator:e-rms). The bin has the multiplicative bias correction
- * $1 + K = \sum w_s (1 + m_s) / \sum w_s$ (Eq. 8; Mandelbaum et al. 2018a, 2018b), the
- * responsivity $\mathcal{R} = 1 - \sum w_s e_{\mathrm{rms},s}^2 / \sum w_s$ (Eq. 9;
- * Mandelbaum et al. 2005, 2018a) and the effective radius
- * $R_i = \sum w_s / \sum w_s R_s^{-1}$, the weighted harmonic mean of the radii of its
- * galaxies (Eq. 11; Okabe & Smith 2016, Sereno et al. 2017). The estimator (Eq. 4;
- * Mandelbaum et al. 2018a), with the subtraction of the weighted mean additive bias
- * (Section 3.2; Mandelbaum et al. 2018a, Miyaoka et al. 2018, Okabe et al. 2019), is
- * $$\Delta\Sigma_+(R_i) = \frac{1}{1 + K}\left[\frac{\sum w_s e_{+,s}
- *   \langle\Sigma^{-1}_{\mathrm{cr},s}\rangle^{-1}}{2\mathcal{R}\sum w_s}
- *   - \frac{\sum w_s c_{+,s} \langle\Sigma^{-1}_{\mathrm{cr},s}\rangle^{-1}}{\sum w_s}\right],$$
- * where the second term is dropped when #NcGalaxyWLBinnedEstimatorDeltaSigma:subtract-additive-bias
- * is %FALSE. Its variance is the shape noise
- * $\sigma^2(R_i) = [4\mathcal{R}^2 (1 + K)^2 \sum w_s]^{-1}$ (Eq. 14; Miyaoka et al. 2018),
- * and the covariance is diagonal: the large-scale structure (Hoekstra 2003) and intrinsic
- * (Gruen et al. 2015) terms of Eq. 16 are not included. For a
- * catalog in the ellipticity convention (%NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET), $2\mathcal{R}$
- * is replaced by one.
+ * The model of a bin is $\Delta\Sigma / (1 - \langle\langle\Sigma^{-1}_{\mathrm{cr}}\rangle\rangle_b \Sigma)$
+ * at the bin radius, with $\Sigma$ and $\Delta\Sigma$ of the #NcHaloDensityProfile of the
+ * #NcmMSet and $\langle\langle\Sigma^{-1}_{\mathrm{cr}}\rangle\rangle_b$ the weighted mean
+ * inverse critical density of the bin. It does not include a photo-z bias correction or the
+ * stacking of several clusters. Evaluating the model aborts when the profile has no column
+ * #NC_GALAXY_WL_BINNED_ESTIMATOR_DELTA_SIGMA_COL_INV_SIGMA_CRIT.
  *
- * The model, with the reduced-shear correction of Umetsu et al. 2014 (Eq. 22), is
- * $$f(R_i) = \frac{\Delta\Sigma(R_i)}{1 - \langle\langle\Sigma^{-1}_{\mathrm{cr}}\rangle\rangle_i
- *   \Sigma(R_i)},\qquad \langle\langle\Sigma^{-1}_{\mathrm{cr}}\rangle\rangle_i =
- *   \frac{\sum w_s \langle\Sigma^{-1}_{\mathrm{cr},s}\rangle}{\sum w_s}\quad\text{(Eq. 23)},$$
- * with $\Sigma$ and $\Delta\Sigma$ of the #NcHaloDensityProfile of the #NcmMSet. The
- * photo-z bias correction of Eq. 18 and the stacking over lenses are not part of this
- * estimator.
+ * The estimator, its variance and its model are defined on the
+ * <a href="../../theory/nc/lss/galaxy/wl_binned_profile.html#excess-surface-mass-density">Binned Cluster Weak-Lensing Profiles</a>
+ * theory page.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -302,8 +287,7 @@ nc_galaxy_wl_binned_estimator_delta_sigma_class_init (NcGalaxyWLBinnedEstimatorD
   /**
    * NcGalaxyWLBinnedEstimatorDeltaSigma:subtract-additive-bias:
    *
-   * Whether to subtract the weighted mean additive bias of each bin (Umetsu et al. 2020,
-   * Section 3.2).
+   * Whether to subtract the weighted mean additive bias of each bin.
    */
   g_object_class_install_property (object_class,
                                    PROP_SUBTRACT_ADDITIVE_BIAS,

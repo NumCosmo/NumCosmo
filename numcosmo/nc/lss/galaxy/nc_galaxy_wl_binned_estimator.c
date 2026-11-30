@@ -37,8 +37,8 @@
  *
  * Each concrete estimator implements a classic method of the literature, with its own
  * weights, calibration and approximations to the model: #NcGalaxyWLBinnedEstimatorDeltaSigma
- * (the excess surface mass density of Umetsu et al. 2020) and #NcGalaxyWLBinnedEstimatorGt
- * (the reduced tangential shear, with the model of Schrabback et al. 2018).
+ * (the excess surface mass density) and #NcGalaxyWLBinnedEstimatorGt (the reduced
+ * tangential shear).
  *
  * The build uses the models of the #NcmMSet only for the geometry: the projected radius and
  * the tangential rotation of each galaxy (#NcHaloPosition) and its critical densities
@@ -48,8 +48,8 @@
  * to the relative tolerance #NcGalaxyWLBinnedEstimator:pz-reltol. The catalog must have the columns
  * "epsilon_obs_1", "epsilon_obs_2" and "std_noise"; the columns "m", "c1", "c2" are taken as
  * zero when absent, and the column "e_rms" is replaced by #NcGalaxyWLBinnedEstimator:e-rms
- * when that property is non-negative. Radii are proper Mpc (NumCosmo's convention; Umetsu
- * et al. 2020 use comoving units). Bins without galaxies are dropped.
+ * when that property is non-negative. Radii are proper Mpc. Bins without galaxies are
+ * dropped.
  *
  * Besides its classic model, every estimator supports the model
  * nc_galaxy_wl_binned_estimator_eval_model_exact(): the expected value of the estimator,
@@ -57,6 +57,10 @@
  * own redshift density, with the weights of the estimator (see #NcGalaxyWLObsBinned). It
  * needs the galaxies of the profile, so it is not available for a profile built from
  * external arrays. It validates the approximations of the classic model.
+ *
+ * The estimators, their models and the expected value are defined on the
+ * <a href="../../theory/nc/lss/galaxy/wl_binned_profile.html">Binned Cluster Weak-Lensing Profiles</a>
+ * theory page.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -786,8 +790,8 @@ _nc_wlbe_sources_average (NcWLBEModels *models, NcGalaxyWLObs *obs, NcGalaxyWLBi
  * @i: the row of the galaxy
  * @mean_inv_sigma_crit2: (out): the mean of $\Sigma_\mathrm{cr}^{-2}$
  *
- * Computes the mean of the inverse critical density of galaxy @i over its redshift density
- * (Umetsu et al. 2020, Eq. 6), $\langle\Sigma_\mathrm{cr}^{-1}\rangle = \int P(z)
+ * Computes the mean of the inverse critical density of galaxy @i over its redshift density,
+ * $\langle\Sigma_\mathrm{cr}^{-1}\rangle = \int P(z)
  * \Sigma_\mathrm{cr}^{-1}(z)\,\mathrm{d}z / \int P(z)\,\mathrm{d}z$, with
  * $\Sigma_\mathrm{cr}^{-1} = 0$ in front of the cluster, to the relative
  * tolerance #NcGalaxyWLBinnedEstimator:pz-reltol.
@@ -1268,10 +1272,10 @@ _nc_wlbe_exact_prepare (NcGalaxyWLBinnedEstimator *est, NcWLBEModels *models, Nc
  * @model: the model, one value per bin, set on return
  *
  * Evaluates the expected value of the estimator for the models of @mset,
- * $\langle\hat d_b\rangle = o_b + \sum_{i \in b} f_i\,\bar g_i$ (see #NcGalaxyWLObsBinned),
- * with $\bar g_i = \int P_i(z)\, g(R_i, z)\,\mathrm{d}z / \int P_i(z)\,\mathrm{d}z$ the
+ * $\langle\hat d_b\rangle = o_b + \sum_{j \in b} a_j\,\bar g_j$ (see #NcGalaxyWLObsBinned),
+ * with $\bar g_j = \int P_j(z)\, g(R_j, z)\,\mathrm{d}z / \int P_j(z)\,\mathrm{d}z$ the
  * reduced shear $g = \Sigma_\mathrm{cr}^{-1}\Delta\Sigma / (1 - \Sigma_\mathrm{cr}^{-1}\Sigma)$
- * of galaxy $i$ at its radius $R_i$, averaged over its redshift density. A profile without
+ * of galaxy $j$ at its radius $R_j$, averaged over its redshift density. A profile without
  * members aborts.
  */
 void

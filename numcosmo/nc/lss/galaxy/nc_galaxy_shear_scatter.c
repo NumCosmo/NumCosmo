@@ -30,7 +30,7 @@
  *
  * The model is the distribution of the residual $\delta = \hat g_t - \mu_t$ of a galaxy's
  * tangential shear estimate $\hat g_t$ about its expected value $\mu_t$, in reduced-shear
- * units, as in the "P(z) method" of Applegate et al. (2014) (Weighing the Giants III). It is
+ * units, as in the "P(z) method" of Weighing the Giants. It is
  * a Voigt profile, the convolution of a Gaussian of variance $\sigma_t^2$ with a Lorentzian
  * of half width at half maximum $\Gamma$ (#NcGalaxyShearScatter:gamma),
  * $$V(\delta; \sigma_t, \Gamma) = \frac{\mathrm{Re}\,w(z)}{\sigma_t\sqrt{2\pi}},
@@ -144,7 +144,7 @@ nc_galaxy_shear_scatter_class_init (NcGalaxyShearScatterClass *klass)
    * NcGalaxyShearScatter:include-noise:
    *
    * Whether the per-galaxy measurement-noise variance, in shear units, is added to the
-   * variance of the Gaussian core. %FALSE is the setting of Applegate et al. (2014), where
+   * variance of the Gaussian core. %FALSE is the setting of Weighing the Giants, where
    * $\sigma$ and $\Gamma$ describe the whole scatter of the estimates.
    */
   g_object_class_install_property (object_class,

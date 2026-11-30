@@ -1,0 +1,241 @@
+---
+title: Binned Cluster Weak-Lensing Profiles
+---
+
+A binned weak-lensing profile of a cluster is a weighted average of the tangential
+ellipticity of the source galaxies in radial bins about the cluster center. It compresses a
+per-galaxy catalog into one value and one variance per bin, and it is fitted with a model
+evaluated at one radius per bin. This page defines the two estimators NumCosmo implements,
+the excess surface mass density $\Delta\Sigma_+$ and the reduced tangential shear
+$\hat g_t$, their variances and their models, and the likelihood of the binned profile.
+
+The abstract class [[numcosmo|NcGalaxyWLBinnedEstimator]] builds a binned profile
+[[numcosmo|NcGalaxyWLObsBinned]] from a per-galaxy catalog [[numcosmo|NcGalaxyWLObs]]
+and evaluates its model. The subclasses
+[[numcosmo|NcGalaxyWLBinnedEstimatorDeltaSigma]] and
+[[numcosmo|NcGalaxyWLBinnedEstimatorGt]] implement the two estimators. The per-galaxy
+likelihoods, which do not bin, are described in
+[Galaxy Shapes and Ellipticity Frames](wl_ellipticity.qmd).
+
+## Quantities of a Galaxy
+
+The galaxies are labeled by $j$ and the radial bins by $b$; $j \in b$ means that galaxy $j$
+lies in bin $b$. The geometry is taken from the models of the [[numcosmo-math|NcmMSet]]: the
+projected radius $R_j$ of galaxy $j$ (proper Mpc) and its position angle $\phi_j$ about the
+halo center, from [[numcosmo|NcHaloPosition]]. The tangential components of the observed
+ellipticity $\epsilon^{(o)}_j$ and of the additive bias $c_j = c_{1,j} + i\,c_{2,j}$ are
+$$
+e_{+,j} \equiv \mathrm{Re}\left(\epsilon^{(o)}_j e^{-2i\phi_j}\right),
+\qquad
+c_{+,j} \equiv \mathrm{Re}\left(c_j\, e^{-2i\phi_j}\right),
+$$
+with the angle and the convention of
+[The Shear-Estimator Likelihood](wl_ellipticity.qmd#the-shear-estimator-likelihood-weighing-the-giants).
+The mean inverse critical density of a galaxy is its average over the redshift density
+$P_j(z)$ of the galaxy [@Umetsu2020, Eq. 6],
+$$
+\langle\Sigma^{-1}_{\mathrm{cr},j}\rangle \equiv
+\frac{\int P_j(z)\, \Sigma^{-1}_{\mathrm{cr}}(z)\,\mathrm{d}z}{\int P_j(z)\,\mathrm{d}z},
+$$
+where $\Sigma^{-1}_{\mathrm{cr}}(z)$ is the inverse critical surface density of
+[[numcosmo|NcWLSurfaceMassDensity]] for a source at redshift $z$, zero for
+$z \le z_l$, and $z_l$ is the cluster redshift. The density $P_j$ is the
+[[numcosmo|NcGalaxyPz]] of the row, or a point redshift (the column `z`) when the row has
+none. The integrals are computed to the relative tolerance
+[[numcosmo|NcGalaxyWLBinnedEstimator:pz-reltol]]. The function
+[[numcosmo|nc_galaxy_wl_binned_estimator_mean_inv_sigma_crit]] implements this average.
+
+The catalog columns are $\sigma_{e,j}$ (`std_noise`, the measurement noise per
+component), $e_{\mathrm{rms},j}$ (`e_rms`, the per-component dispersion of the intrinsic
+ellipticity, or [[numcosmo|NcGalaxyWLBinnedEstimator:e-rms]] when that property is
+non-negative), $m_j$ (`m`), $c_{1,j}$ and $c_{2,j}$ (`c1`, `c2`); the last three are zero
+when absent. The convention factor $s$ is $2$ for the $\chi$ convention and $1$ for the
+$\epsilon$ convention, as in
+[The Shear-Estimator Likelihood](wl_ellipticity.qmd#the-shear-estimator-likelihood-weighing-the-giants).
+In the $\epsilon$ convention the responsivity $\mathcal{R}$ defined below is replaced by one.
+
+Bins without galaxies are dropped. Radii are proper Mpc; @Umetsu2020 bin in comoving
+radius.
+
+## Excess Surface Mass Density
+
+The estimator [[numcosmo|NcGalaxyWLBinnedEstimatorDeltaSigma]] is the one of @Umetsu2020
+(Sections 3.2 and 3.3), introduced by @Mandelbaum2018. Each galaxy has the weight
+[@Umetsu2020, Eq. 7]
+$$
+w_j \equiv \frac{\langle\Sigma^{-1}_{\mathrm{cr},j}\rangle^2}{\sigma_{e,j}^2 + e_{\mathrm{rms},j}^2},
+$$
+which is zero for a galaxy with $\langle\Sigma^{-1}_{\mathrm{cr},j}\rangle = 0$. Each bin
+has the multiplicative bias correction [@Umetsu2020, Eq. 8; @Mandelbaum2018;
+@Mandelbaum2018b], the responsivity [@Umetsu2020, Eq. 9; @Mandelbaum2005; @Mandelbaum2018]
+and the effective radius [@Umetsu2020, Eq. 11; @Okabe2016; @Sereno2017],
+$$
+1 + K_b \equiv \frac{\sum_{j \in b} w_j (1 + m_j)}{\sum_{j \in b} w_j},
+\qquad
+\mathcal{R}_b \equiv 1 - \frac{\sum_{j \in b} w_j e_{\mathrm{rms},j}^2}{\sum_{j \in b} w_j},
+\qquad
+R_b \equiv \frac{\sum_{j \in b} w_j}{\sum_{j \in b} w_j R_j^{-1}}.
+$$
+The radius $R_b$ is the weighted harmonic mean of the radii of the galaxies of the bin. The
+estimator is [@Umetsu2020, Eq. 4]
+$$
+\Delta\Sigma_+(R_b) = \frac{1}{1 + K_b}\left[
+\frac{\sum_{j \in b} w_j e_{+,j} \langle\Sigma^{-1}_{\mathrm{cr},j}\rangle^{-1}}{s\,\mathcal{R}_b \sum_{j \in b} w_j} -
+\frac{\sum_{j \in b} w_j c_{+,j} \langle\Sigma^{-1}_{\mathrm{cr},j}\rangle^{-1}}{\sum_{j \in b} w_j}
+\right].
+$$
+The second term subtracts the weighted mean additive bias [@Umetsu2020, Section 3.2;
+@Mandelbaum2018; @Miyaoka2018; @Okabe2019]. It is dropped when
+[[numcosmo|NcGalaxyWLBinnedEstimatorDeltaSigma:subtract-additive-bias]] is false.
+
+The variance of the bin is the shape noise [@Umetsu2020, Eq. 14; @Miyaoka2018],
+$$
+\sigma^2(R_b) = \frac{1}{(s\,\mathcal{R}_b)^2 (1 + K_b)^2 \sum_{j \in b} w_j},
+$$
+and the covariance of the profile is diagonal. The covariance of @Umetsu2020 (Eq. 16) also
+has a term from uncorrelated large-scale structure [@Hoekstra2003] and a term from the
+intrinsic variations of the cluster profile [@Gruen2015]; neither is included.
+
+The model of the bin, with the reduced-shear correction of @Umetsu2014, is
+[@Umetsu2020, Eqs. 22 and 23]
+$$
+f(R_b) = \frac{\Delta\Sigma(R_b)}{1 - \langle\langle\Sigma^{-1}_{\mathrm{cr}}\rangle\rangle_b \Sigma(R_b)},
+\qquad
+\langle\langle\Sigma^{-1}_{\mathrm{cr}}\rangle\rangle_b \equiv
+\frac{\sum_{j \in b} w_j \langle\Sigma^{-1}_{\mathrm{cr},j}\rangle}{\sum_{j \in b} w_j},
+$$
+where $\Sigma$ and $\Delta\Sigma$ are the surface mass density and the excess surface mass
+density of the [[numcosmo|NcHaloDensityProfile]] at the cluster redshift. The photo-z bias
+correction of @Umetsu2020 (Eq. 18) and the stacking of several clusters are not part of
+this estimator.
+
+## Reduced Tangential Shear
+
+The estimator [[numcosmo|NcGalaxyWLBinnedEstimatorGt]] is the weighted mean reduced
+tangential shear in radial bins, with the model of @Schrabback2018. Each galaxy has the
+inverse-variance shape weight [@Sheldon2004, Eq. 19]
+$$
+w_j \equiv \frac{1}{\sigma_{\mathrm{pop}}^2 + 2\sigma_{e,j}^2},
+$$
+where $\sigma_{\mathrm{pop}}$ is [[numcosmo|NcGalaxyWLBinnedEstimatorGt:sigma-pop]], the
+shape noise of the weights.
+
+The calibration follows @Mandelbaum2018 (Appendix A) and is computed over all galaxies of
+the profile, not per bin. The weighted means of the multiplicative and additive biases
+and the responsivity are
+$$
+\hat m \equiv \frac{\sum_j w_j m_j}{\sum_j w_j},
+\qquad
+\hat c \equiv \frac{\sum_j w_j c_j}{\sum_j w_j},
+\qquad
+\mathcal{R} \equiv 1 - \frac{\sum_j w_j e_{\mathrm{rms},j}^2}{\sum_j w_j}.
+$$
+The calibrated tangential shear of a galaxy and the estimator of bin $b$ are
+$$
+g_{t,j} \equiv \frac{1}{1 + \hat m}\left[\frac{e_{+,j}}{s\,\mathcal{R}} -
+\mathrm{Re}\left(\hat c\, e^{-2i\phi_j}\right)\right],
+\qquad
+\hat g_t(R_b) = \frac{\sum_{j \in b} w_j g_{t,j}}{\sum_{j \in b} w_j},
+$$
+and the radius of the bin is the weighted arithmetic mean
+$R_b = \sum_{j \in b} w_j R_j / \sum_{j \in b} w_j$.
+
+The variance of the bin is selected by
+[[numcosmo|NcGalaxyWLBinnedEstimatorGt:error-type]], and the covariance is diagonal:
+
+- `std-err`: the standard error of the weighted mean,
+  $$
+  \sigma^2(R_b) = \left[\frac{\sum_{j \in b} w_j g_{t,j}^2}{\sum_{j \in b} w_j} -
+  \hat g_t(R_b)^2\right] \frac{\sum_{j \in b} w_j^2}{\left(\sum_{j \in b} w_j\right)^2};
+  $$
+  a bin with one galaxy has no scatter, gets a NaN variance, and is dropped;
+- `shape-noise`: the propagated shape noise,
+  $$
+  \sigma^2(R_b) = \frac{\sum_{j \in b} w_j^2 \sigma_j^2}{\left(\sum_{j \in b} w_j\right)^2},
+  \qquad
+  \sigma_j^2 \equiv \frac{e_{\mathrm{rms},j}^2 + \sigma_{e,j}^2}{\left[s\,\mathcal{R}(1 + \hat m)\right]^2}.
+  $$
+
+The model uses the lensing efficiency of a source at redshift $z$ relative to a source at
+infinite redshift, $\beta(z) \equiv \Sigma_{\mathrm{cr},\infty}\Sigma^{-1}_{\mathrm{cr}}(z)$,
+where $\Sigma_{\mathrm{cr},\infty}$ is the critical surface density for a source at
+infinite redshift. The first and second moments of $\beta$ over the redshift density of
+galaxy $j$ are
+$$
+\beta_j \equiv \Sigma_{\mathrm{cr},\infty} \langle\Sigma^{-1}_{\mathrm{cr},j}\rangle,
+\qquad
+\beta^{(2)}_j \equiv \Sigma_{\mathrm{cr},\infty}^2 \langle\Sigma^{-2}_{\mathrm{cr},j}\rangle,
+$$
+where $\langle\Sigma^{-2}_{\mathrm{cr},j}\rangle$ is the average of $\Sigma^{-2}_{\mathrm{cr}}$
+over $P_j$, defined as $\langle\Sigma^{-1}_{\mathrm{cr},j}\rangle$.
+Galaxies in front of the cluster count with $\beta_j = 0$. The moments of the sample,
+$\langle\beta\rangle$ and $\langle\beta^2\rangle$, are the plain means of $\beta_j$ and
+$\beta^{(2)}_j$ over all galaxies of the profile, the same in every bin. With
+[[numcosmo|NcGalaxyWLBinnedEstimatorGt:beta-weighted]] they are the means weighted by
+$w_j$, as in @Schrabback2018 (Eq. 13). The model of the bin is the approximation of
+@Hoekstra2000 in the form of @Schrabback2018 (Eq. 12; see also @Seitz1997),
+$$
+\langle g_t\rangle(R_b) = \frac{\langle\beta\rangle\gamma_{t,\infty}}{1 - \langle\beta\rangle\kappa_\infty}
+\left[1 + \left(\frac{\langle\beta^2\rangle}{\langle\beta\rangle^2} - 1\right)
+\langle\beta\rangle\kappa_\infty\right],
+$$
+where $\gamma_{t,\infty} = \Delta\Sigma(R_b)/\Sigma_{\mathrm{cr},\infty}$ and
+$\kappa_\infty = \Sigma(R_b)/\Sigma_{\mathrm{cr},\infty}$. The moments of an external
+redshift distribution, for instance one cut at $z_l + \Delta z$, can be set with
+[[numcosmo|nc_galaxy_wl_obs_binned_set_column]] on the columns
+`NC_GALAXY_WL_BINNED_ESTIMATOR_GT_COL_BETA_S_MEAN` and
+`NC_GALAXY_WL_BINNED_ESTIMATOR_GT_COL_BETA_S2_MEAN`.
+
+The profile, its variance and its model agree with the CLMM library [@Aguena2021]
+(`make_radial_profile` with weights and the `order2` reduced tangential shear), which the
+tests use as a reference.
+
+## Expected Value of an Estimator
+
+The models above approximate the expected value of each estimator. The function
+[[numcosmo|nc_galaxy_wl_binned_estimator_eval_model_exact]] evaluates the expected value
+itself. Both estimators are linear in $e_{+,j}$. Assuming that the responsivity of the
+estimator equals the response of the sample, the expected value of
+$e_{+,j}/(s\,\mathcal{R})$ is $(1 + m_j)\,\bar g_j + c_{+,j}$, where
+$$
+\bar g_j \equiv \frac{\int P_j(z)\, g_+(R_j, z)\,\mathrm{d}z}{\int P_j(z)\,\mathrm{d}z}
+$$
+is the tangential reduced shear $g_+(R, z)$ of a source at radius $R$ and redshift $z$,
+zero for $z \le z_l$, averaged over the redshift density of galaxy $j$. The expected value
+of bin $b$ is therefore
+$$
+\langle\hat d_b\rangle = o_b + \sum_{j \in b} a_j\, \bar g_j,
+$$
+where $\hat d_b$ is the value of the estimator in bin $b$. The factors $a_j$ and the offsets $o_b$ are
+
+- for $\Delta\Sigma_+$:
+  $a_j = w_j (1 + m_j) / [\langle\Sigma^{-1}_{\mathrm{cr},j}\rangle \sum_{k \in b} w_k (1 + m_k)]$,
+  and $o_b = 0$ when the additive bias is subtracted, otherwise
+  $o_b = \sum_{j \in b} w_j c_{+,j} \langle\Sigma^{-1}_{\mathrm{cr},j}\rangle^{-1} / [(1 + K_b) \sum_{j \in b} w_j]$;
+- for $\hat g_t$: $a_j = w_j (1 + m_j) / [(1 + \hat m) \sum_{k \in b} w_k]$ and
+  $o_b = \sum_{j \in b} w_j [c_{+,j} - \mathrm{Re}(\hat c\, e^{-2i\phi_j})] / [(1 + \hat m) \sum_{j \in b} w_j]$.
+
+The profile stores $a_j$ for each galaxy of a bin and $o_b$ for each bin. A profile built
+from external arrays has no galaxies, and only the models of the previous sections are
+available for it. The expected value checks the approximations of those models.
+
+## Likelihood of a Binned Profile
+
+The measured profile $d$ is Gaussian about the model $f$ with the covariance $C$ of the
+profile ([[numcosmo|NcGalaxyWLObsBinned:cov]]) [@Umetsu2020, Eq. 21],
+$$
+-2\ln L = (d - f)^{\mathsf T} C^{-1} (d - f).
+$$
+The normalization $\ln\det(2\pi C)$ does not depend on the parameters. It is added only
+when [[numcosmo|NcGalaxyWLBinnedScatterGauss:include-lnnorm]] is true. The class
+[[numcosmo|NcGalaxyWLBinnedScatterGauss]] implements this likelihood, and
+[[numcosmo|NcDataClusterWLBinned]] evaluates it for a cluster.
+
+## API Reference
+
+- estimators: [[numcosmo|NcGalaxyWLBinnedEstimator]],
+  [[numcosmo|NcGalaxyWLBinnedEstimatorDeltaSigma]],
+  [[numcosmo|NcGalaxyWLBinnedEstimatorGt]]
+- binned profile: [[numcosmo|NcGalaxyWLObsBinned]]
+- likelihood: [[numcosmo|NcGalaxyWLBinnedScatter]],
+  [[numcosmo|NcGalaxyWLBinnedScatterGauss]], [[numcosmo|NcDataClusterWLBinned]]

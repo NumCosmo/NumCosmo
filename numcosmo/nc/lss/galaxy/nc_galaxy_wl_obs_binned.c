@@ -43,11 +43,13 @@
  *
  * A profile built from a #NcGalaxyWLObs by a #NcGalaxyWLBinnedEstimator also holds the
  * source catalog and a members catalog, with one row per galaxy that entered a bin: its row
- * in the source catalog, its bin, its projected radius and the factor $f_i$ such that the
+ * in the source catalog, its bin, its projected radius and the factor $a_j$ such that the
  * expected value of the estimator in bin $b$ is
- * $$\langle\hat d_b\rangle = o_b + \sum_{i \in b} f_i\, \bar g_i,$$
- * where $\bar g_i$ is the reduced shear of galaxy $i$ averaged over its redshift density and
- * $o_b$ the offset column. A profile built from external arrays has neither.
+ * $$\langle\hat d_b\rangle = o_b + \sum_{j \in b} a_j\, \bar g_j,$$
+ * where $\bar g_j$ is the reduced shear of galaxy $j$ averaged over its redshift density and
+ * $o_b$ the offset column. A profile built from external arrays has neither. See the
+ * <a href="../../theory/nc/lss/galaxy/wl_binned_profile.html#expected-value-of-an-estimator">Binned Cluster Weak-Lensing Profiles</a>
+ * theory page.
  */
 
 #ifdef HAVE_CONFIG_H

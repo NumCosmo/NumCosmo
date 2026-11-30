@@ -28,42 +28,30 @@
  *
  * Binned reduced tangential shear.
  *
- * The weighted mean reduced tangential shear in radial bins and its model with the mean
- * lensing efficiency of the sources (Schrabback et al. 2018, Eq. 12). The profile, its
- * error and its model agree with the CLMM library (make_radial_profile() with weights and
- * the "order2" reduced tangential shear), which the tests use as a reference.
+ * The weighted mean reduced tangential shear in radial bins. A galaxy $j$ has the shape
+ * weight $w_j = 1 / (\sigma_\mathrm{pop}^2 + 2\sigma_{e,j}^2)$, with $\sigma_\mathrm{pop}$ =
+ * #NcGalaxyWLBinnedEstimatorGt:sigma-pop and $\sigma_{e,j}$ the column "std_noise". The
+ * multiplicative bias, the additive bias and the responsivity are weighted means over the
+ * whole sample, not per bin. The radius of a bin is the weighted mean radius of its galaxies.
+ * The error of a bin is set by #NcGalaxyWLBinnedEstimatorGt:error-type, and the covariance is
+ * diagonal; with %NC_GALAXY_WL_BINNED_ESTIMATOR_GT_ERROR_STD_ERR a bin with one galaxy has a
+ * NaN variance and is dropped. For a catalog in the ellipticity convention
+ * (%NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET) the responsivity is one.
  *
- * Every galaxy has the shape weight of Sheldon et al. 2004
- * $$w_i = \frac{1}{\sigma_\mathrm{pop}^2 + \sigma_{e_1,i}^2 + \sigma_{e_2,i}^2}
- *   = \frac{1}{\sigma_\mathrm{pop}^2 + 2\sigma_{e,i}^2},$$
- * with $\sigma_\mathrm{pop}$ = #NcGalaxyWLBinnedEstimatorGt:sigma-pop, the shape noise, and
- * $\sigma_{e,i}$ the per-component measurement noise, the column "std_noise". The
- * calibration follows Mandelbaum et al. 2018a (Appendix A), taken over the whole sample:
- * the estimator computes the weighted means of the multiplicative bias $\hat m$ and of the
- * additive bias $\hat c$, and the responsivity
- * $\mathcal{R} = 1 - \sum w_i e_{\mathrm{rms},i}^2 / \sum w_i$. The shear of each galaxy is
- * $$g_i = \frac{1}{1 + \hat m}\left(\frac{e_i}{2\mathcal{R}} - \hat c\right),$$
- * and its tangential component $g_{t,i}$ is averaged with the weights $w_i$ in each bin; the
- * bin radius is the weighted mean radius of its galaxies. For a catalog in the ellipticity convention
- * (%NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET), $2\mathcal{R}$ is replaced by one. The error of
- * a bin is set by #NcGalaxyWLBinnedEstimatorGt:error-type, and the covariance is diagonal.
+ * The model of a bin is the mean reduced tangential shear of the #NcHaloDensityProfile of
+ * the #NcmMSet at the bin radius, approximated with the moments $\langle\beta\rangle$ and
+ * $\langle\beta^2\rangle$ of the lensing efficiency of the sources, the same in every bin
+ * (see #NcGalaxyWLBinnedEstimatorGt:beta-weighted). The moments of an external $N(z)$, for
+ * instance one cut at $z_l + \Delta z$, can be set with nc_galaxy_wl_obs_binned_set_column()
+ * on the columns #NC_GALAXY_WL_BINNED_ESTIMATOR_GT_COL_BETA_S_MEAN and
+ * #NC_GALAXY_WL_BINNED_ESTIMATOR_GT_COL_BETA_S2_MEAN. Evaluating the model aborts when the
+ * profile lacks either column. The profile, its error and its model agree with the CLMM
+ * library (make_radial_profile() with weights and the "order2" reduced tangential shear),
+ * which the tests use as a reference.
  *
- * The model (Schrabback et al. 2018, Eq. 12; see also Seitz & Schneider 1997) is
- * $$\langle g_t\rangle = \frac{\langle\beta_s\rangle\gamma_{t,\infty}}{1 -
- *   \langle\beta_s\rangle\kappa_\infty}\left[1 + \left(\frac{\langle\beta_s^2\rangle}
- *   {\langle\beta_s\rangle^2} - 1\right)\langle\beta_s\rangle\kappa_\infty\right],$$
- * with $\gamma_{t,\infty} = \Delta\Sigma / \Sigma_\mathrm{cr,\infty}$ and
- * $\kappa_\infty = \Sigma / \Sigma_\mathrm{cr,\infty}$ at the bin radius, and the lensing
- * efficiency $\beta_s = \Sigma_\mathrm{cr,\infty} / \Sigma_\mathrm{cr}(z_s)$ (zero in front
- * of the cluster). The moments $\langle\beta_s\rangle$ and $\langle\beta_s^2\rangle$
- * are the means over the galaxies of the profile of their averages over their own redshift
- * densities, the same in every bin, that is, the moments of the stacked redshift
- * distribution of the sources (or the means weighted by $w_i$, see
- * #NcGalaxyWLBinnedEstimatorGt:beta-weighted). Sources in front of the cluster count with
- * $\beta_s = 0$. The moments of an external $N(z)$, for instance one cut at $z_l + \Delta z$,
- * can be set directly with nc_galaxy_wl_obs_binned_set_column() on the columns
- * #NC_GALAXY_WL_BINNED_ESTIMATOR_GT_COL_BETA_S_MEAN and
- * #NC_GALAXY_WL_BINNED_ESTIMATOR_GT_COL_BETA_S2_MEAN.
+ * The estimator, its variances and its model are defined on the
+ * <a href="../../theory/nc/lss/galaxy/wl_binned_profile.html#reduced-tangential-shear">Binned Cluster Weak-Lensing Profiles</a>
+ * theory page.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -372,7 +360,7 @@ nc_galaxy_wl_binned_estimator_gt_class_init (NcGalaxyWLBinnedEstimatorGtClass *k
   /**
    * NcGalaxyWLBinnedEstimatorGt:beta-weighted:
    *
-   * Whether $\langle\beta_s\rangle$ and $\langle\beta_s^2\rangle$ are means weighted by
+   * Whether $\langle\beta\rangle$ and $\langle\beta^2\rangle$ are means weighted by
    * the shape weights $w_i$ instead of plain
    * means over the galaxies.
    */
