@@ -30,10 +30,11 @@
  *
  * The measured profile $d$ is Gaussian around the model $f$ with the covariance $C$ of the
  * profile (#NcGalaxyWLObsBinned:cov),
- * $$-2\ln L = (d - f)^T C^{-1} (d - f),$$
- * as in Umetsu et al. 2020 (Eq. 21). The normalization
- * $\ln\det(2\pi C)$ does not depend on the parameters and is left out unless
- * #NcGalaxyWLBinnedScatterGauss:include-lnnorm is %TRUE. The model has no parameters.
+ * $-2\ln L = (d - f)^T C^{-1} (d - f)$. The normalization $\ln\det(2\pi C)$ does not
+ * depend on the parameters and is left out unless
+ * #NcGalaxyWLBinnedScatterGauss:include-lnnorm is %TRUE. The model has no parameters. See
+ * the <a href="../../theory/nc/lss/galaxy/wl_binned_profile.html#likelihood-of-a-binned-profile">Binned Cluster Weak-Lensing Profiles</a>
+ * theory page.
  */
 
 #ifdef HAVE_CONFIG_H

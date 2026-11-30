@@ -29,6 +29,7 @@ classes and methods.
 - [Galaxy Shapes and Ellipticity Frames](nc/lss/galaxy/wl_ellipticity.qmd) --- the shape forward model, ellipticity conventions, and the celestial/Euclidean handedness frames.
 - [Shape Marginalization by Spectral Panels](nc/lss/galaxy/wl_shape_marginalization_spectral.qmd) --- the intrinsic-ellipticity marginal in polar coordinates with the population's end power laws as the weight, panels placed from a scan of one ray, and the accuracy measured against the Arb reference.
 - [The Redshift Integral of a Galaxy](nc/lss/galaxy/wl_redshift_integral.qmd) --- the marginal over the source redshift by nested Chebyshev-Lobatto levels whose weights integrate $p(z)$ exactly.
+- [Binned Cluster Weak-Lensing Profiles](nc/lss/galaxy/wl_binned_profile.qmd) --- the excess surface mass density and reduced tangential shear estimators in radial bins, their variances, models and expected values, and the Gaussian likelihood of the binned profile.
 
 ## Angular Power Spectra
 
