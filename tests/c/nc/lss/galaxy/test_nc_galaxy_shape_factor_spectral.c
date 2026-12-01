@@ -762,7 +762,12 @@ test_nc_galaxy_shape_factor_spectral_hooks (TestNcGalaxyShapeFactorSpectral *tes
  * galaxies: one with the center g_c of the interpolant inside |g| <= interp-g-max, one
  * with it outside, and one with |eps_obs| > 1. At shears of the disk the two agree within
  * TEST_SPECTRAL_INTERP_TOL and the value does not change under the reflection of g on
- * the direction of eps_obs; outside the disk the value is the one of the integral.
+ * the direction of eps_obs. Outside the disk, at |g| = 0.32 and 0.45 and at the shears
+ * |g| = 1 / 0.29 and 1 / 0.05, whose duals g / |g|^2 are in the disk, the value, from the
+ * interpolant where the shear or its dual is in the region on which it was built and from
+ * the integral elsewhere, agrees with the integral within the same tolerance; the dual of a
+ * shear in the disk gives the value at that shear. At |g| = 0.99, outside that region for
+ * the first galaxy, the value is the one of the integral.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
@@ -817,8 +822,36 @@ test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *te
         }
       }
 
-      g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, 0.25, 0.2, e1, e2), ==,
-                         nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), 0.25, 0.2, e1, e2, s));
+      {
+        const gdouble abs_g_out[] = {0.32, 0.45, 1.0 / 0.29, 1.0 / 0.05};
+
+        for (l = 0; l < G_N_ELEMENTS (abs_g_out); l++)
+        {
+          for (m = 0; m < 8; m++)
+          {
+            const gdouble angle  = 0.1 + 2.0 * M_PI * m / 8.0;
+            const gdouble g1     = abs_g_out[l] * cos (angle);
+            const gdouble g2     = abs_g_out[l] * sin (angle);
+            const gdouble ln_int = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s);
+            const gdouble ln_P   = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
+
+            g_assert_cmpfloat_with_epsilon (ln_P, ln_int, TEST_SPECTRAL_INTERP_TOL);
+
+            if (abs_g_out[l] > 1.0)
+            {
+              const gdouble a2 = g1 * g1 + g2 * g2;
+
+              g_assert_cmpfloat_with_epsilon (ln_P,
+                                              nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1 / a2, g2 / a2, e1, e2),
+                                              1.0e-12);
+            }
+          }
+        }
+      }
+
+      if (k == 0)
+        g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, 0.99 * 0.6, -0.99 * 0.8, e1, e2), ==,
+                           nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), 0.99 * 0.6, -0.99 * 0.8, e1, e2, s));
 
       g_ptr_array_unref (data_array);
       nc_galaxy_shape_factor_data_unref (data);
@@ -2045,7 +2078,8 @@ test_nc_galaxy_shape_factor_spectral_eval_line (TestNcGalaxyShapeFactorSpectral 
 /*
  * The eval_nodes of the class gives, for one galaxy, what eval_ln_marginal and eval_marginal
  * give shear by shear, at 40 shears on a line and around it, inside and outside
- * interp-g-max (0.3). ln P by integration is the same value. ln P from the interpolant agrees
+ * interp-g-max (0.3). ln P by integration is the same value. ln P from the interpolant, which
+ * also takes the shears outside the disk inside the region on which it was built, agrees
  * to rounding (the array evaluation of NcmSpectralTensor sums in another order): measured
  * 4.4e-16, bound 1e-14. P from eval_nodes is the exponential of ln P in a loop that calls the
  * vector exp of libmvec, within 4 ulp of exp (): measured 4.4e-16 of P, bound 1e-14 of P.
@@ -2090,7 +2124,7 @@ test_nc_galaxy_shape_factor_spectral_eval_nodes (TestNcGalaxyShapeFactorSpectral
 
       g_assert_true (gsl_finite (ln_P));
 
-      if ((j == 0) || (g_1[i] * g_1[i] + g_2[i] * g_2[i] > 0.09))
+      if (j == 0)
       {
         g_assert_cmpfloat (ln_out[i], ==, ln_P);
         g_assert_cmpfloat (fabs (lin_out[i] / P - 1.0), <=, 1.0e-14);

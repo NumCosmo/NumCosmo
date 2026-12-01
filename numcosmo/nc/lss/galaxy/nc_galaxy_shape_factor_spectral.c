@@ -81,7 +81,9 @@
  * galaxy. nc_galaxy_shape_factor_intrinsic_eval_marginal() and
  * nc_galaxy_shape_factor_intrinsic_eval_ln_marginal() take $\ln P$ from it for every shear in its
  * range, $|g| \le$ #NcGalaxyShapeFactorSpectral:interp-g-max or less with
- * #NcGalaxyShapeFactorSpectral:restrict-range, and from the integral otherwise. The
+ * #NcGalaxyShapeFactorSpectral:restrict-range, for every other shear inside the region on
+ * which it was built, which reaches $|g|$ up to $2 g_c +$ interp-g-max, $g_c$ its center,
+ * and for $|g| > 1$ when $g / |g|^2$ is in that region, and from the integral otherwise. The
  * interpolant is built only by nc_galaxy_shape_factor_spectral_build_interp(), which
  * nc_data_cluster_wl_factor_write_shape_interp() calls for every galaxy of a catalog, or
  * read from a catalog that carries one; the evaluations never build it. Each free parameter
@@ -295,7 +297,10 @@ typedef struct _NcGalaxyShapeFactorSpectralData
   gdouble g_target; /* the |g| range data_prepare() asks of the interpolant; 0: interp-g-max */
   gdouble cos_e;    /* direction of eps_obs */
   gdouble sin_e;
-  gdouble g_c; /* center of the coordinates of the interpolant */
+  gdouble g_c;    /* center of the coordinates of the interpolant */
+  gdouble rho_lo; /* the domain of st in (rho, psi), shrunk by a few ulps (_nc_galaxy_shape_factor_spectral_interp_point()) */
+  gdouble rho_hi;
+  gdouble psi_lo;
 } NcGalaxyShapeFactorSpectralData;
 
 /*
@@ -1089,9 +1094,48 @@ _nc_galaxy_shape_factor_spectral_eval_marginal (NcGalaxyShapeFactorIntrinsic *gs
 }
 
 /*
+ * Whether a shear g outside the disk |g| <= g_max of the interpolant of ldata is still in its
+ * domain. The domain is a rectangle in (rho, psi) about g_c that holds the disk and, unless
+ * restrict-range shrank it to the disk's edge, a region beyond it, up to |g| = 2 g_c + g_max.
+ * For |g| > 1 the shear tested is g / |g|^2, which has the same ln P
+ * (_nc_galaxy_shape_factor_spectral_eval_ln()): a shear well above 1, close to the center of
+ * a cluster, then falls in the disk. On TRUE, (h_1, h_2) is the shear at which to evaluate
+ * the interpolant; |g| = 1 is never in the domain.
+ */
+static inline gboolean
+_nc_galaxy_shape_factor_spectral_interp_point (const NcGalaxyShapeFactorSpectralData *ldata, const gdouble g_1, const gdouble g_2,
+                                               gdouble *h_1, gdouble *h_2)
+{
+  const gdouble a2 = g_1 * g_1 + g_2 * g_2;
+  gdouble gf_1, gf_2, rho;
+
+  if (a2 > 1.0)
+  {
+    *h_1 = g_1 / a2;
+    *h_2 = g_2 / a2;
+  }
+  else if (a2 < 1.0)
+  {
+    *h_1 = g_1;
+    *h_2 = g_2;
+  }
+  else
+  {
+    return FALSE;
+  }
+
+  gf_1 = *h_1 * ldata->cos_e + *h_2 * ldata->sin_e - ldata->g_c;
+  gf_2 = *h_2 * ldata->cos_e - *h_1 * ldata->sin_e;
+  rho  = hypot (gf_1, gf_2);
+
+  return (rho >= ldata->rho_lo) && (rho <= ldata->rho_hi) && (atan2 (fabs (gf_2), gf_1) >= ldata->psi_lo);
+}
+
+/*
  * ln P (eps_obs | g) for the galaxy of data. When the galaxy holds an interpolant, checked by
- * _nc_galaxy_shape_factor_spectral_interp_check(), and |g| is in its range, it is the value
- * of the interpolant. Otherwise it is the value of
+ * _nc_galaxy_shape_factor_spectral_interp_check(), and |g| is in its range, or g, or g / |g|^2
+ * for |g| > 1, is in its domain (_nc_galaxy_shape_factor_spectral_interp_point()), it is the
+ * value of the interpolant. Otherwise it is the value of
  * _nc_galaxy_shape_factor_spectral_eval_ln(). The interpolant is evaluated at
  * (rho, psi), g = g_c + rho exp (i psi) in the frame where eps_obs is on the positive
  * real axis, with the sign of the imaginary part of g dropped: ln P is even under that
@@ -1109,13 +1153,16 @@ _nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic 
 
   _nc_galaxy_shape_factor_spectral_interp_check (gsfs, pop, data, epsilon_obs_1, epsilon_obs_2);
 
-  if (g_1 * g_1 + g_2 * g_2 > gsl_pow_2 (ldata->g_max))
-    return _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, g_1, g_2, epsilon_obs_1, epsilon_obs_2, NULL, NULL);
-
   {
+    gdouble h_1 = g_1;
+    gdouble h_2 = g_2;
+
+    if ((g_1 * g_1 + g_2 * g_2 > gsl_pow_2 (ldata->g_max)) && !_nc_galaxy_shape_factor_spectral_interp_point (ldata, g_1, g_2, &h_1, &h_2))
+      return _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, g_1, g_2, epsilon_obs_1, epsilon_obs_2, NULL, NULL);
+
     {
-      const gdouble gf_1 = g_1 * ldata->cos_e + g_2 * ldata->sin_e - ldata->g_c;
-      const gdouble gf_2 = g_2 * ldata->cos_e - g_1 * ldata->sin_e;
+      const gdouble gf_1 = h_1 * ldata->cos_e + h_2 * ldata->sin_e - ldata->g_c;
+      const gdouble gf_2 = h_2 * ldata->cos_e - h_1 * ldata->sin_e;
 
       gdouble *x = &g_array_index (ldata->x, gdouble, 0);
 
@@ -1129,7 +1176,8 @@ _nc_galaxy_shape_factor_spectral_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic 
 
 /*
  * eval_nodes of the class: for a galaxy that holds an interpolant, checked once per call, the
- * shears with |g| in its range are evaluated in one call of
+ * shears with |g| in its range, or in its domain (_nc_galaxy_shape_factor_spectral_interp_point(),
+ * at g / |g|^2 for |g| > 1), are evaluated in one call of
  * ncm_spectral_tensor_eval_slice_array(), with the population variables fixed.
  * Their points are those of _nc_galaxy_shape_factor_spectral_eval_ln_marginal(), computed in
  * one loop that vectorizes: rho by sqrt in place of hypot (rho < 2 here) and psi by the
@@ -1180,15 +1228,18 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
 
   for (j = 0; j < n; j++)
   {
-    if (g_1[j] * g_1[j] + g_2[j] * g_2[j] > g_max2)
+    gdouble h_1 = g_1[j];
+    gdouble h_2 = g_2[j];
+
+    if ((g_1[j] * g_1[j] + g_2[j] * g_2[j] > g_max2) && !_nc_galaxy_shape_factor_spectral_interp_point (ldata, g_1[j], g_2[j], &h_1, &h_2))
     {
       out[j] = _nc_galaxy_shape_factor_spectral_eval_ln (gsfs, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), data->std_noise, g_1[j], g_2[j],
                                                          epsilon_obs_1, epsilon_obs_2, work, NULL);
       continue;
     }
 
-    g_buf[2 * m_in]     = g_1[j];
-    g_buf[2 * m_in + 1] = g_2[j];
+    g_buf[2 * m_in]     = h_1;
+    g_buf[2 * m_in + 1] = h_2;
     j_buf[m_in]         = j;
     m_in++;
   }
@@ -2447,6 +2498,12 @@ _nc_galaxy_shape_factor_spectral_interp_record (NcGalaxyShapeFactorSpectral *gsf
 
     ncm_spectral_tensor_get_range (ldata->st, 0, &rho_lo, &rho_hi);
     ldata->g_max = rho_hi - ldata->g_c;
+
+    /* A point inside by a few ulps, so that the rounding of its coordinates stays in the domain */
+    ldata->rho_lo = rho_lo + 1.0e-12 * rho_hi;
+    ldata->rho_hi = rho_hi * (1.0 - 1.0e-12);
+    ncm_spectral_tensor_get_range (ldata->st, 1, &rho_lo, &rho_hi);
+    ldata->psi_lo = (rho_lo > 0.0) ? rho_lo * (1.0 + 1.0e-12) : rho_lo;
   }
 
   _nc_galaxy_shape_factor_spectral_pop_point (pop, ldata);
