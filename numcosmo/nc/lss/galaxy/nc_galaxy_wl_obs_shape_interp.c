@@ -1087,6 +1087,14 @@ nc_galaxy_wl_obs_shape_interp_set_interp_outer (NcGalaxyWLObsShapeInterp *si, co
   _nc_galaxy_wl_obs_shape_interp_set_kind (si, NC_GALAXY_WL_OBS_SHAPE_INTERP_KIND_OUTER, i, st, "nc_galaxy_wl_obs_shape_interp_set_interp_outer", error);
 }
 
+/* Releases a reference of an object, or nothing for NULL */
+static void
+_nc_galaxy_wl_obs_shape_interp_unref_or_null (gpointer obj)
+{
+  if (obj != NULL)
+    g_object_unref (obj);
+}
+
 /*
  * Opens filename and takes an exclusive lock (flock()) on the file it names, opening it again
  * when another writer replaced it in between, so that the lock is on the current file: a
@@ -1137,7 +1145,11 @@ _nc_galaxy_wl_obs_shape_interp_lock_file (const gchar *filename)
  * has the file mapped keeps reading the former one. The update holds an exclusive lock
  * (flock()) on the file from its read to its rename, so that the calls of several objects or
  * processes on the same file run one after the other, each on the file the former one wrote,
- * and none loses the outer interpolants of another; when the object
+ * and none loses the outer interpolants of another. A row whose outer interpolant in the file
+ * covers $t = \min(|g|, 1/|g|)$ at least as far toward 1, with the same variables, keeps it,
+ * so that a narrower update never shrinks what another one wrote. The file must hold the
+ * record of @si: an object that read a file written again since, by another build, fails
+ * with #NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_SOURCE. When the object
  * already read the file, its interpolants in memory get them too. Only the outer
  * interpolants of @rows are serialized: a catalog whose interpolants are in a file gets its
  * outer interpolants without holding the others in memory.
@@ -1200,6 +1212,7 @@ nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GA
     GMappedFile *mfile  = (lock_fd >= 0) ? g_mapped_file_new (si->filename, FALSE, &local_error) : NULL;
     NcmSerialize *ser   = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
     GHashTable *new_row = g_hash_table_new (g_direct_hash, g_direct_equal);
+    GPtrArray *kept     = g_ptr_array_new_full (rows->len, &_nc_galaxy_wl_obs_shape_interp_unref_or_null);
     GVariant *file_var  = NULL;
     GVariant *props     = NULL;
     GVariant *final     = NULL;
@@ -1258,10 +1271,59 @@ nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GA
       goto out;
     }
 
-    for (k = 0; k < rows->len; k++)
-      g_hash_table_add (new_row, GINT_TO_POINTER ((gint) g_array_index (rows, guint, k)));
+    /* The record of the interpolants the outer ones were built on: another build of the file holds another */
+    {
+      GVariant *file_source = g_variant_lookup_value (props, "source", NULL);
+      GVariant *source      = NULL;
+      gboolean same;
 
-    /* The outer interpolants: those of the file whose row is not in rows, then the new ones */
+      /* Both serialized by the same serializer: the file may have been written with other options */
+      if (si->source != NULL)
+      {
+        NcmSerialize *ser_src = ncm_serialize_new (NCM_SERIALIZE_OPT_CLEAN_DUP);
+
+        source = ncm_serialize_dict_str_to_variant (ser_src, si->source);
+        ncm_serialize_free (ser_src);
+      }
+
+      if (file_source != NULL)
+      {
+        NcmSerialize *ser_src = ncm_serialize_new (NCM_SERIALIZE_OPT_CLEAN_DUP);
+        NcmObjDictStr *dict   = ncm_serialize_dict_str_from_variant (ser_src, file_source);
+
+        ncm_serialize_reset (ser_src, TRUE);
+        g_variant_unref (file_source);
+        file_source = ncm_serialize_dict_str_to_variant (ser_src, dict);
+        ncm_obj_dict_str_unref (dict);
+        ncm_serialize_free (ser_src);
+      }
+
+      same = ((file_source == NULL) && (source == NULL)) ||
+             ((file_source != NULL) && (source != NULL) && g_variant_equal (file_source, source));
+
+      g_clear_pointer (&file_source, g_variant_unref);
+      g_clear_pointer (&source, g_variant_unref);
+
+      if (!same)
+      {
+        ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_SOURCE,
+                                    "%s: the file %s holds interpolants of another record than the one of the object: "
+                                    "it was written again since the object read it.", func, si->filename);
+        goto out;
+      }
+    }
+
+    for (k = 0; k < rows->len; k++)
+    {
+      g_hash_table_insert (new_row, GINT_TO_POINTER ((gint) g_array_index (rows, guint, k)), GUINT_TO_POINTER (k + 1));
+      g_ptr_array_add (kept, NULL);
+    }
+
+    /*
+     * The outer interpolants: those of the file whose row is not in rows; of a row in rows, the
+     * one of the file when it covers t at least as far toward 1 (its radial range starts at a v
+     * not above the one of the new one) with the same variables, otherwise the new one
+     */
     g_variant_builder_init (&outer_b, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_DICT_INT_TYPE));
     g_variant_builder_init (&props_b, G_VARIANT_TYPE (NCM_SERIALIZE_PROPERTIES_TYPE));
     g_variant_iter_init (&iter, props);
@@ -1282,7 +1344,35 @@ nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GA
           g_variant_get_child (entry, 0, "i", &row);
 
           if (!g_hash_table_contains (new_row, GINT_TO_POINTER (row)))
+          {
             g_variant_builder_add_value (&outer_b, entry);
+          }
+          else
+          {
+            const guint kk            = GPOINTER_TO_UINT (g_hash_table_lookup (new_row, GINT_TO_POINTER (row))) - 1;
+            NcmSpectralTensor *st_new = g_ptr_array_index (sts, kk);
+            GVariant *child           = g_variant_get_child_value (entry, 1);
+            GObject *obj              = ncm_serialize_from_variant (ser, child);
+            gdouble lo_old, hi_old, lo_new, hi_new;
+
+            ncm_serialize_reset (ser, FALSE);
+            g_variant_unref (child);
+
+            if (NCM_IS_SPECTRAL_TENSOR (obj) &&
+                (ncm_spectral_tensor_get_n_vars (NCM_SPECTRAL_TENSOR (obj)) == ncm_spectral_tensor_get_n_vars (st_new)))
+            {
+              ncm_spectral_tensor_get_range (NCM_SPECTRAL_TENSOR (obj), 0, &lo_old, &hi_old);
+              ncm_spectral_tensor_get_range (st_new, 0, &lo_new, &hi_new);
+
+              if (lo_old <= lo_new)
+              {
+                g_variant_builder_add_value (&outer_b, entry);
+                g_ptr_array_index (kept, kk) = ncm_spectral_tensor_ref (NCM_SPECTRAL_TENSOR (obj));
+              }
+            }
+
+            g_object_unref (obj);
+          }
 
           g_variant_unref (entry);
         }
@@ -1297,7 +1387,12 @@ nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GA
 
     for (k = 0; k < rows->len; k++)
     {
-      GVariant *child = ncm_serialize_to_variant (ser, G_OBJECT (g_ptr_array_index (sts, k)));
+      GVariant *child;
+
+      if (g_ptr_array_index (kept, k) != NULL)
+        continue;
+
+      child = ncm_serialize_to_variant (ser, G_OBJECT (g_ptr_array_index (sts, k)));
 
       ncm_serialize_reset (ser, FALSE);
       g_variant_builder_add_value (&outer_b, g_variant_new_dict_entry (g_variant_new_int32 ((gint32) g_array_index (rows, guint, k)), child));
@@ -1316,7 +1411,8 @@ nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GA
         si->interp_outer = ncm_obj_dict_int_new ();
 
       for (k = 0; k < rows->len; k++)
-        ncm_obj_dict_int_set (si->interp_outer, g_array_index (rows, guint, k), G_OBJECT (g_ptr_array_index (sts, k)));
+        ncm_obj_dict_int_set (si->interp_outer, g_array_index (rows, guint, k),
+                              G_OBJECT ((g_ptr_array_index (kept, k) != NULL) ? g_ptr_array_index (kept, k) : g_ptr_array_index (sts, k)));
     }
 
 out:
@@ -1327,6 +1423,7 @@ out:
     g_free (type_name);
     g_free (data_hash);
     g_hash_table_unref (new_row);
+    g_ptr_array_unref (kept);
     ncm_serialize_free (ser);
 
     if (lock_fd >= 0)

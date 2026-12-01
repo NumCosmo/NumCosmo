@@ -2293,8 +2293,9 @@ _restrict_range_build_at (TestNcGalaxyShapeFactorSpectral *test, const gboolean 
  * takes the integral. A shear at |g| = 0.9999, above t_max, still takes the integral, exactly,
  * and a second call, whose range is then above t_max, builds nothing. Without any shear that
  * took the integral nothing is built, and shears at |g| = 1 and within 2e-5 of it alone build
- * nothing either. An extension of the range builds a new tensor and leaves the outer
- * interpolant held before unchanged.
+ * nothing either; a band of the count qualifies only when one of its shears is at most t_max.
+ * A build, of the interpolant or of an extension of the outer one, makes a new tensor and
+ * leaves the one held before unchanged.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp_outer (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
@@ -2395,9 +2396,54 @@ test_nc_galaxy_shape_factor_spectral_interp_outer (TestNcGalaxyShapeFactorSpectr
         g_assert_nonnull (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
       }
 
-      /* A new build of the interpolant drops the outer one */
-      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
-      g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+      /* A new build of the interpolant drops the outer one, and is a new tensor: the former stays as it was */
+      {
+        NcmSpectralTensor *st_in = ncm_spectral_tensor_ref (nc_galaxy_shape_factor_spectral_data_peek_interp (data));
+        GVariant *tree_in, *tree_in_after;
+
+        g_object_get (st_in, "tree", &tree_in, NULL);
+        nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+        g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+        g_assert_true (nc_galaxy_shape_factor_spectral_data_peek_interp (data) != st_in);
+        g_object_get (st_in, "tree", &tree_in_after, NULL);
+        g_assert_true (g_variant_equal (tree_in, tree_in_after));
+        g_variant_unref (tree_in);
+        g_variant_unref (tree_in_after);
+        ncm_spectral_tensor_free (st_in);
+      }
+
+      /*
+       * A band of the count qualifies when one of its shears is at most t_max: t = 0.991 alone,
+       * in the band (0.969, 0.992], builds nothing with t_max = 0.99, and with 0.989 the outer
+       * interpolant reaches 0.99
+       */
+      {
+        gdouble t_direct;
+
+        for (m = 0; m < n_ang; m++)
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.991 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.991 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+
+        g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, &t_direct), >, 0);
+        g_assert_cmpfloat_with_epsilon (t_direct, 0.991, 1.0e-12);
+        g_assert_false (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+        g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+
+        for (m = 0; m < n_ang; m++)
+        {
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.989 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.989 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.991 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.991 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+        }
+
+        g_assert_true (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+        {
+          gdouble lo, hi;
+
+          ncm_spectral_tensor_get_range (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data), 0, &lo, &hi);
+          g_assert_cmpfloat_with_epsilon (lo, log (0.01 / 1.99), 1.0e-12);
+        }
+
+        nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+      }
 
       /* Shears at |g| = 1 and within 2e-5 of it, which no outer interpolant takes, alone build nothing */
       nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.6, 0.8, e1, e2);

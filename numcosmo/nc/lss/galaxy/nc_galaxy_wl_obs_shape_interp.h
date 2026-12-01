@@ -44,6 +44,7 @@ G_DECLARE_FINAL_TYPE (NcGalaxyWLObsShapeInterp, nc_galaxy_wl_obs_shape_interp, N
  * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT: A file does not hold what it should: it is empty, holds another type of object, refers to another file, or its records are truncated.
  * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_DATA_HASH: The file holds the interpolants of another data hash.
  * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE: The call is not valid in the state of the object.
+ * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_SOURCE: The file holds the interpolants of another record than the object.
  *
  * Error codes returned by the #NcGalaxyWLObsShapeInterp class.
  *
@@ -54,6 +55,7 @@ typedef enum _NcGalaxyWLObsShapeInterpError /*< enum,prefix=NC_GALAXY_WL_OBS_SHA
   NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT,
   NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_DATA_HASH,
   NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE,
+  NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_SOURCE,
 } NcGalaxyWLObsShapeInterpError;
 
 GQuark nc_galaxy_wl_obs_shape_interp_error_quark (void);
