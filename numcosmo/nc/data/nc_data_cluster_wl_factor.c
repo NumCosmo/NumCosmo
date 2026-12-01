@@ -123,6 +123,8 @@ typedef struct _NcDataClusterWLFactorGalaxy
   NcGalaxyRedshiftFactorData *z_data;
   NcGalaxyHaloWLData *h_data;
   NcGalaxyShapeFactorData *s_data;
+  gdouble z_lo; /* the redshift limits of z_data, set by _step_z: reading them through the */
+  gdouble z_hi; /* redshift factor misses the cache several times per galaxy */
 } NcDataClusterWLFactorGalaxy;
 
 typedef struct _NcDataClusterWLFactorIntArg
@@ -370,6 +372,7 @@ static void
 _step_z (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal, guint gal_i)
 {
   nc_galaxy_redshift_factor_update_data (self->redshift_factor, gal->z_data);
+  nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &gal->z_lo, &gal->z_hi);
 }
 
 static void
@@ -470,7 +473,8 @@ _step_cheb_grid (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataCluste
 
   _cheb_layout_init ();
 
-  nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
+  z_lo = gal->z_lo;
+  z_hi = gal->z_hi;
   norm = nc_galaxy_redshift_factor_norm (self->redshift_factor, mset, gal->z_data);
 
   if (z_hi > self->z_cl)
@@ -557,12 +561,9 @@ _step_shape_data_prepare (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcD
 {
   NcHICosmo *cosmo            = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
   NcWLSurfaceMassDensity *smd = NC_WL_SURFACE_MASS_DENSITY (ncm_mset_peek (mset, nc_wl_surface_mass_density_id ()));
-  gdouble z_lo, z_hi;
 
-  nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
-
-  nc_galaxy_halo_wl_set_shape_bound (self->halo_wl, smd, cosmo, gal->h_data, z_hi, gal->s_data);
-  nc_galaxy_shape_factor_data_prepare (self->shape_factor, mset, gal->s_data, z_hi);
+  nc_galaxy_halo_wl_set_shape_bound (self->halo_wl, smd, cosmo, gal->h_data, gal->z_hi, gal->s_data);
+  nc_galaxy_shape_factor_data_prepare (self->shape_factor, mset, gal->s_data, gal->z_hi);
 }
 
 /* Creates the parts of a galaxy with the factors of the dataset and the models of @mset */
@@ -573,6 +574,8 @@ _galaxy_init (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWL
   gal->z_data   = nc_galaxy_redshift_factor_data_new (self->redshift_factor, mset);
   gal->h_data   = nc_galaxy_halo_wl_data_new ();
   gal->s_data   = nc_galaxy_shape_factor_data_new (self->shape_factor, mset);
+  gal->z_lo     = 0.0;
+  gal->z_hi     = 0.0;
 }
 
 /* Reads row @row of @obs into the position, redshift and shape parts of a galaxy */
