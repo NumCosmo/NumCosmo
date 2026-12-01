@@ -1455,7 +1455,6 @@ _compute_inv_hypot (gdouble a, gdouble b)
  *
  */
 static inline __attribute__ ((hot)) void
-
 _ncm_sbessel_apply_givens (const NcmSBesselOdeOperator *op, glong pivot_col, NcmSBesselOdeSolverRow * restrict r1, NcmSBesselOdeSolverRow * restrict r2, gdouble * restrict c1, gdouble * restrict c2, gdouble * restrict rot_ptr)
 {
   const gdouble a_val    = r1->data[0] + _ncm_sbessel_bc_row (op, r1, pivot_col);
@@ -1789,7 +1788,6 @@ _ncm_sbessel_apply_all_stored_rotations (NcmSBesselOdeOperator *op, GArray *rhs,
  * Returns: column where converged, or -1 if needs extension
  */
 static inline __attribute__ ((always_inline)) glong
-
 _ncm_sbessel_apply_all_stored_rotations_batched (NcmSBesselOdeOperator *op, GArray *rhs, glong max_col, guint n_ell, gdouble *max_c_A, guint *quiet_cols)
 {
   const gdouble *rhs_data = (gdouble *) rhs->data;
@@ -2308,7 +2306,6 @@ _ncm_sbessel_ode_operator_setup_initial_rows_batched (NcmSBesselOdeOperator *op,
  * the resolution and tau floors can put beyond the RHS length
  */
 static inline __attribute__ ((always_inline)) glong
-
 _ncm_sbessel_ode_operator_factorize_batched (NcmSBesselOdeOperator *op, const guint n_ell, GArray *rhs)
 {
   const guint rhs_len = rhs->len;
@@ -2471,7 +2468,6 @@ _ncm_sbessel_ode_operator_factorize_batched (NcmSBesselOdeOperator *op, const gu
  * called first.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_build_solution_batched (NcmSBesselOdeOperator *op, glong n_cols, guint n_ell, GArray *solutions)
 {
   gdouble * restrict sol_data;
@@ -2563,7 +2559,6 @@ _ncm_sbessel_ode_operator_build_solution_batched (NcmSBesselOdeOperator *op, glo
  * Assumes _ncm_sbessel_ode_operator_factorize_batched has been called first.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_compute_endpoints_batched (NcmSBesselOdeOperator *op, glong n_cols, const guint n_ell, GArray *endpoints)
 {
   const gdouble h = op->half_len;
@@ -2683,7 +2678,6 @@ _ncm_sbessel_ode_operator_compute_endpoints_batched (NcmSBesselOdeOperator *op, 
 }
 
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_compute_values_batched (NcmSBesselOdeOperator *op,
                                                   glong n_cols, const guint n_ell,
                                                   gdouble s0, gdouble s1,
@@ -2824,7 +2818,6 @@ _ncm_sbessel_ode_operator_compute_values_batched (NcmSBesselOdeOperator *op,
  * Always inlined, so a caller with a constant n_ell gets a specialized copy.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_batched_internal (NcmSBesselOdeOperator *op, GArray *rhs, const guint n_ell, GArray *solutions)
 {
   /* Step 1: Factorize the operator using QR decomposition */
@@ -2847,7 +2840,6 @@ _ncm_sbessel_ode_operator_solve_batched_internal (NcmSBesselOdeOperator *op, GAr
  * solution.
  */
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_endpoints_batched_internal (NcmSBesselOdeOperator *op, GArray *rhs, const guint n_ell, GArray *solutions)
 {
   /* Step 1: Factorize the operator using QR decomposition */
@@ -2858,7 +2850,6 @@ _ncm_sbessel_ode_operator_solve_endpoints_batched_internal (NcmSBesselOdeOperato
 }
 
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_values_batched_internal (NcmSBesselOdeOperator *op,
                                                          GArray *rhs, const guint n_ell,
                                                          gdouble s0, gdouble s1,
@@ -2872,35 +2863,30 @@ _ncm_sbessel_ode_operator_solve_values_batched_internal (NcmSBesselOdeOperator *
 /* Specialized batched solvers for common sizes - enables better compiler optimizations */
 
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_batched_2 (NcmSBesselOdeOperator *op, GArray *rhs, GArray *solutions)
 {
   _ncm_sbessel_ode_operator_solve_batched_internal (op, rhs, 2, solutions);
 }
 
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_batched_4 (NcmSBesselOdeOperator *op, GArray *rhs, GArray *solutions)
 {
   _ncm_sbessel_ode_operator_solve_batched_internal (op, rhs, 4, solutions);
 }
 
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_batched_8 (NcmSBesselOdeOperator *op, GArray *rhs, GArray *solutions)
 {
   _ncm_sbessel_ode_operator_solve_batched_internal (op, rhs, 8, solutions);
 }
 
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_batched_16 (NcmSBesselOdeOperator *op, GArray *rhs, GArray *solutions)
 {
   _ncm_sbessel_ode_operator_solve_batched_internal (op, rhs, 16, solutions);
 }
 
 static inline __attribute__ ((always_inline)) void
-
 _ncm_sbessel_ode_operator_solve_batched_32 (NcmSBesselOdeOperator *op, GArray *rhs, GArray *solutions)
 {
   _ncm_sbessel_ode_operator_solve_batched_internal (op, rhs, 32, solutions);

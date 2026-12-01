@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_cluster_mass_selection.py
 #

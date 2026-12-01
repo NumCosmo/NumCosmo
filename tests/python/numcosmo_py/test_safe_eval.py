@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_safe_eval.py
 #

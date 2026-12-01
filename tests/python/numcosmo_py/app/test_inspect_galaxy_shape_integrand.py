@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_inspect_galaxy_shape_integrand.py
 #

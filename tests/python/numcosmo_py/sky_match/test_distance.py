@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_sky_match.py
 #

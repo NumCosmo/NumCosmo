@@ -450,8 +450,8 @@ _nc_wl_cluster_lens_sigma_crit_inv_F (gpointer user_data, guint i, gdouble z_s, 
  * @z_max: the largest source redshift of the table, above $z_\mathrm{cl}$
  *
  * Builds the table of $\Sigma_\mathrm{cr}^{-1}(z_s)$ (nc_wl_cluster_lens_sigma_crit_inv())
- * on $[z_\mathrm{cl}, z_\mathrm{max}]$ that nc_wl_cluster_lens_peek_sigma_crit_inv()
- * returns: uniform Chebyshev panels (ncm_spectral_panels_builder_build_uniform()) with the
+ * on $[z_\mathrm{cl}, z_\mathrm{max}]$ that nc_wl_cluster_lens_peek_sigma_crit_inv() returns:
+ * uniform Chebyshev panels (ncm_spectral_panels_builder_build_uniform()) with the
  * relative tolerance #NcWLClusterLens:sigma-crit-inv-reltol and the absolute tolerance
  * that tolerance times $\Sigma_\mathrm{cr}^{-1}(z_\mathrm{max})$. The table is built again
  * only when the geometry (nc_wl_cluster_lens_get_geometry_hash()), @z_max or the tolerance

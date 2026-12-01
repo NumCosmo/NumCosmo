@@ -107,7 +107,7 @@
 
 struct _NcGalaxyShapeFactorMomentsGauss
 {
-  NcGalaxyShapeFactor parent_instance;
+  NcGalaxyShapeFactorIntrinsic parent_instance;
 };
 
 typedef struct _NcGalaxyShapeFactorMomentsGaussPrivate
@@ -145,7 +145,7 @@ enum
   PROP_LEN,
 };
 
-G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorMomentsGauss, nc_galaxy_shape_factor_moments_gauss, NC_TYPE_GALAXY_SHAPE_FACTOR)
+G_DEFINE_TYPE_WITH_PRIVATE (NcGalaxyShapeFactorMomentsGauss, nc_galaxy_shape_factor_moments_gauss, NC_TYPE_GALAXY_SHAPE_FACTOR_INTRINSIC)
 
 /*
  * ---- The table build ----
@@ -339,6 +339,9 @@ _nc_galaxy_shape_factor_moments_gauss_data_init (NcGalaxyShapeFactor *gsf, NcmMS
 {
   NcGalaxyShapeFactorMomentsGaussLData *ldata = g_new0 (NcGalaxyShapeFactorMomentsGaussLData, 1);
 
+  /* Chain up: start */
+  NC_GALAXY_SHAPE_FACTOR_CLASS (nc_galaxy_shape_factor_moments_gauss_parent_class)->data_init (gsf, mset, data);
+
   data->ldata                  = ldata;
   data->ldata_destroy          = &_nc_galaxy_shape_factor_moments_gauss_ldata_destroy;
   data->ldata_read_row         = &_nc_galaxy_shape_factor_moments_gauss_ldata_read_row;
@@ -355,7 +358,7 @@ _nc_galaxy_shape_factor_moments_gauss_prepare (NcGalaxyShapeFactor *gsf, NcmMSet
   /* Every NcGalaxyShapePop provides nc_galaxy_shape_pop_eval_p_array() and
    * nc_galaxy_shape_pop_moment_2k(), the only population methods used, so
    * there is no capability gate. */
-  self->pop_hash = nc_galaxy_shape_factor_get_pop_hash (gsf);
+  self->pop_hash = nc_galaxy_shape_factor_get_model_hash (gsf);
 
   if (self->tab_cache_hash != self->pop_hash)
   {
@@ -373,7 +376,7 @@ _nc_galaxy_shape_factor_moments_gauss_refresh_table (NcGalaxyShapeFactorMomentsG
 {
   NcGalaxyShapeFactorMomentsGaussLData *ldata = (NcGalaxyShapeFactorMomentsGaussLData *) data->ldata;
 
-  const NcGalaxyShapeFactorMomentsKey key = { 0.0, data->pop_data->e_rms, NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_PANELS };
+  const NcGalaxyShapeFactorMomentsKey key = { 0.0, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data)->e_rms, NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_PANELS };
   NcGalaxyShapeFactorMomentsTable *table;
 
   /* Lookup and insertion under the lock, the build outside it; the
@@ -390,7 +393,7 @@ _nc_galaxy_shape_factor_moments_gauss_refresh_table (NcGalaxyShapeFactorMomentsG
   if (table == NULL)
   {
     NcmSpectral **sp                       = ncm_memory_pool_get (self->spectral_pool);
-    NcGalaxyShapeFactorMomentsTable *built = _moments_gauss_build_table (self, *sp, pop, data->pop_data);
+    NcGalaxyShapeFactorMomentsTable *built = _moments_gauss_build_table (self, *sp, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data));
 
     ncm_memory_pool_return (sp);
     g_atomic_int_inc (&self->table_build_count);
@@ -521,8 +524,9 @@ _nc_galaxy_shape_factor_moments_gauss_data_prefetch (NcGalaxyShapeFactor *gsf, N
 }
 
 static gdouble
-_nc_galaxy_shape_factor_moments_gauss_eval_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_moments_gauss_eval_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
+  NcGalaxyShapeFactor *gsf                            = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorMomentsGaussPrivate * const self =
     nc_galaxy_shape_factor_moments_gauss_get_instance_private (NC_GALAXY_SHAPE_FACTOR_MOMENTS_GAUSS (gsf));
   const NcGalaxyShapeFactorMomentsTable *table = _nc_galaxy_shape_factor_moments_gauss_peek_table (self, pop, data);
@@ -531,8 +535,9 @@ _nc_galaxy_shape_factor_moments_gauss_eval_marginal (NcGalaxyShapeFactor *gsf, N
 }
 
 static gdouble
-_nc_galaxy_shape_factor_moments_gauss_eval_ln_marginal (NcGalaxyShapeFactor *gsf, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
+_nc_galaxy_shape_factor_moments_gauss_eval_ln_marginal (NcGalaxyShapeFactorIntrinsic *gsfi, NcGalaxyShapePop *pop, NcGalaxyShapeFactorData *data, const gdouble g_1, const gdouble g_2, const gdouble epsilon_obs_1, const gdouble epsilon_obs_2)
 {
+  NcGalaxyShapeFactor *gsf                            = NC_GALAXY_SHAPE_FACTOR (gsfi);
   NcGalaxyShapeFactorMomentsGaussPrivate * const self =
     nc_galaxy_shape_factor_moments_gauss_get_instance_private (NC_GALAXY_SHAPE_FACTOR_MOMENTS_GAUSS (gsf));
   const NcGalaxyShapeFactorMomentsTable *table = _nc_galaxy_shape_factor_moments_gauss_peek_table (self, pop, data);
@@ -586,8 +591,9 @@ _nc_galaxy_shape_factor_moments_gauss_finalize (GObject *object)
 static void
 nc_galaxy_shape_factor_moments_gauss_class_init (NcGalaxyShapeFactorMomentsGaussClass *klass)
 {
-  NcGalaxyShapeFactorClass *gsf_class = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
-  GObjectClass *object_class          = G_OBJECT_CLASS (klass);
+  NcGalaxyShapeFactorClass *gsf_class           = NC_GALAXY_SHAPE_FACTOR_CLASS (klass);
+  NcGalaxyShapeFactorIntrinsicClass *gsfi_class = NC_GALAXY_SHAPE_FACTOR_INTRINSIC_CLASS (klass);
+  GObjectClass *object_class                    = G_OBJECT_CLASS (klass);
 
   object_class->set_property = &_nc_galaxy_shape_factor_moments_gauss_set_property;
   object_class->get_property = &_nc_galaxy_shape_factor_moments_gauss_get_property;
@@ -632,11 +638,11 @@ nc_galaxy_shape_factor_moments_gauss_class_init (NcGalaxyShapeFactorMomentsGauss
 
   /* Concurrent evaluations: the table cache is protected by cache_lock, and
    * every other field an evaluation writes is in its galaxy's ldata. */
-  gsf_class->prepare          = &_nc_galaxy_shape_factor_moments_gauss_prepare;
-  gsf_class->eval_marginal    = &_nc_galaxy_shape_factor_moments_gauss_eval_marginal;
-  gsf_class->data_prefetch    = &_nc_galaxy_shape_factor_moments_gauss_data_prefetch;
-  gsf_class->eval_ln_marginal = &_nc_galaxy_shape_factor_moments_gauss_eval_ln_marginal;
-  gsf_class->get_desc         = &_nc_galaxy_shape_factor_moments_gauss_get_desc;
+  gsf_class->prepare           = &_nc_galaxy_shape_factor_moments_gauss_prepare;
+  gsfi_class->eval_marginal    = &_nc_galaxy_shape_factor_moments_gauss_eval_marginal;
+  gsf_class->data_prefetch     = &_nc_galaxy_shape_factor_moments_gauss_data_prefetch;
+  gsfi_class->eval_ln_marginal = &_nc_galaxy_shape_factor_moments_gauss_eval_ln_marginal;
+  gsf_class->get_desc          = &_nc_galaxy_shape_factor_moments_gauss_get_desc;
 }
 
 /**
@@ -755,7 +761,7 @@ nc_galaxy_shape_factor_moments_gauss_exact_moments (NcGalaxyShapeFactorMomentsGa
   gdouble t[3];
 
   g_array_set_size (r_arr, NC_GALAXY_SHAPE_FACTOR_MOMENTS_MOMENT_NNODES);
-  _nc_galaxy_shape_factor_moments_exact_t (self->ellip_conv, pop, data->pop_data, ghat, 0.0, r_arr, &p_arr, t);
+  _nc_galaxy_shape_factor_moments_exact_t (self->ellip_conv, pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), ghat, 0.0, r_arr, &p_arr, t);
 
   *mu    = t[0];
   *var_x = t[1] - t[0] * t[0] + sn2;

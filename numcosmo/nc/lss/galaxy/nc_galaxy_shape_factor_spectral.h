@@ -28,14 +28,14 @@
 #include <glib.h>
 #include <glib-object.h>
 #include <numcosmo/build_cfg.h>
-#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_intrinsic.h>
 #include <numcosmo/ncm/algebra/ncm_matrix.h>
 
 G_BEGIN_DECLS
 
 #define NC_TYPE_GALAXY_SHAPE_FACTOR_SPECTRAL (nc_galaxy_shape_factor_spectral_get_type ())
 
-G_DECLARE_FINAL_TYPE (NcGalaxyShapeFactorSpectral, nc_galaxy_shape_factor_spectral, NC, GALAXY_SHAPE_FACTOR_SPECTRAL, NcGalaxyShapeFactor)
+G_DECLARE_FINAL_TYPE (NcGalaxyShapeFactorSpectral, nc_galaxy_shape_factor_spectral, NC, GALAXY_SHAPE_FACTOR_SPECTRAL, NcGalaxyShapeFactorIntrinsic)
 
 NcGalaxyShapeFactorSpectral *nc_galaxy_shape_factor_spectral_new (NcGalaxyWLObsEllipConv ellip_conv);
 NcGalaxyShapeFactorSpectral *nc_galaxy_shape_factor_spectral_ref (NcGalaxyShapeFactorSpectral *gsfs);

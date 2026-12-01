@@ -38,10 +38,17 @@
  * b(\nu) &= 1 - A \frac{\nu^a}{\nu^a + \delta_c^a} + B \nu^b + C \nu^c
  * , \end{align}
  * where $b(\nu)$ is the Tinker bias, $\delta_c$ is the
- * critical threshold, $\nu = \frac{\delta_c}{\sigma}$ and the free parameters
- * $(A,a,B,b,C,c)$ depend on the value of the overdensity chosen.
+ * critical threshold, $\nu = \frac{\delta_c}{\sigma}$, $(A, a, C)$ are functions of
+ * $\Delta_m$, the overdensity of the mass definition relative to the mean matter
+ * density, and $(B, b, c)$ are free parameters.
  *
- * The user must provide input the values: @NcHaloMassFunction, @delta_c, @B, @b and @c @delta_c  - nc_halo_bias_ps_new_full().
+ * The mass function must use a MEAN or a CRITICAL mass definition, with
+ * $\Delta_m = \Delta$ or $\Delta_m = \Delta / \Omega_m(z)$, respectively (see
+ * nc_multiplicity_func_get_matter_Delta()). Evaluating the bias on a VIRIAL or FoF
+ * mass definition stops with g_error().
+ *
+ * The function nc_halo_bias_tinker_new_full() sets the mass function and the
+ * parameters $\delta_c$, $B$, $b$ and $c$.
  *
  */
 
@@ -243,18 +250,13 @@ nc_halo_bias_tinker_new_full (NcHaloMassFunction *mfp, gdouble delta_c, gdouble 
                        NULL);
 }
 
-/* TODO: Here we are using the Delta definition of in terms of the matter density.
- * Instead of calling nc_multiplicity_func_get_matter_Delta which would use the
- * appropriate matter density definition. This needs a better justification.
- */
+/* Tinker et al. (2010) fit Delta relative to the mean matter density. */
 static gdouble
 _nc_halo_bias_tinker_eval (NcHaloBias *biasf, NcHICosmo *cosmo, gdouble sigma, gdouble lnM, gdouble z)
 {
   NcHaloBiasTinker *bias_tinker = NC_HALO_BIAS_TINKER (biasf);
   NcMultiplicityFunc *mulf      = nc_halo_mass_function_peek_multiplicity_function (nc_halo_bias_peek_mass_function (biasf));
-  const gdouble E2              = nc_hicosmo_E2 (cosmo, z);
-  const gdouble Omega_m         = nc_hicosmo_E2Omega_m (cosmo, z) / E2;
-  const gdouble Delta           = nc_multiplicity_func_get_Delta (mulf) / Omega_m;
+  const gdouble Delta           = nc_multiplicity_func_get_matter_Delta (mulf, cosmo, z);
   const gdouble y               = log10 (Delta);
   const gdouble u               = exp (-pow (4.0 / y, 4.0));
   const gdouble A               = 1.0 + 0.24 * y * u;

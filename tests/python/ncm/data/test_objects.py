@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_test_data_objects.py
 #

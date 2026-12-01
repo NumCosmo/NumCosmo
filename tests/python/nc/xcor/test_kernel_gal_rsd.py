@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_kernel_gal_rsd.py
 #

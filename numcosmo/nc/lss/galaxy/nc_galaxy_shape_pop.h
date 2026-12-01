@@ -79,7 +79,7 @@ struct _NcGalaxyShapePopClass
    * Beta-function ratio) overrides it. Reads the resolved parameters from
    * @data as eval_p() does, so nc_galaxy_shape_pop_prepare() must have run
    * on @data since the population's parameters last changed;
-   * nc_galaxy_shape_factor_update_data_pop() and the array-prepare paths
+   * nc_galaxy_shape_factor_update_data() and the array-prepare paths
    * that call it do so on every pass.
    */
   gdouble (*moment_2k) (NcGalaxyShapePop *gsp, NcGalaxyShapePopData *data, const guint k);

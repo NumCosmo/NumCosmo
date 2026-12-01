@@ -20,6 +20,7 @@ project:
     - theory/nc/lss/galaxy/galaxy_wl_framework.qmd
     - theory/nc/lss/galaxy/wl_shape_marginalization_spectral.qmd
     - theory/nc/lss/galaxy/wl_redshift_integral.qmd
+    - theory/nc/lss/galaxy/wl_binned_profile.qmd
     - theory/nc/lss/wl/wl_surface_mass_density.qmd
     - theory/nc/lss/halo/halo_density_profile.qmd
     - theory/ncm/fftlog/fftlog.qmd
@@ -39,6 +40,7 @@ project:
     - theory/ncm/spline/spline_func.qmd
     - theory/ncm/spline/hermite.qmd
     - benchmarks/ccl_background.qmd
+    - benchmarks/ccl_mass_function.qmd
     - benchmarks/ccl_power_spectrum.qmd
     - benchmarks/ccl_two_point.qmd
     - benchmarks/xcor_certified_projection.qmd
@@ -167,6 +169,8 @@ website:
                 text: "Shape Marginalization by Spectral Panels"
               - href: theory/nc/lss/galaxy/wl_redshift_integral.qmd
                 text: "The Redshift Integral of a Galaxy"
+              - href: theory/nc/lss/galaxy/wl_binned_profile.qmd
+                text: "Binned Cluster WL Profiles"
           - section: "Clusters & Weak Lensing"
             contents:
               - href: theory/nc/lss/halo/halo_density_profile.qmd
@@ -256,6 +260,8 @@ website:
         contents:
           - href: benchmarks/ccl_background.qmd
             text: "CCL Background"
+          - href: benchmarks/ccl_mass_function.qmd
+            text: "CCL Halo Mass Function"
           - href: benchmarks/ccl_power_spectrum.qmd
             text: "CCL Power Spectrum"
           - href: benchmarks/ccl_two_point.qmd

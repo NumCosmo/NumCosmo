@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_inspect_app.py
 #

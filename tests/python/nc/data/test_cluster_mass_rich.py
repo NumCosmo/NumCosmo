@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_data_cluster_mass_rich.py
 #

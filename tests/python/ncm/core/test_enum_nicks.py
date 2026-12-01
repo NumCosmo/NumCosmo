@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_enum_nicks.py
 #

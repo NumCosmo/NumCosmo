@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_kernel_weak_lensing_ia.py
 #

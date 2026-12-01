@@ -42,6 +42,7 @@ struct _NcReducedShearCalibClass
 {
   /*< private >*/
   NcmModelClass parent_class;
+
   gdouble (*eval) (NcReducedShearCalib *rs_calib, const gdouble g_th, const gdouble psf_size, const gdouble gal_size);
 
   /* Padding to allow adding up to 17 more virtual functions without breaking ABI. */

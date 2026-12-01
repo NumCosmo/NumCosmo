@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_ssc_sij.py
 #

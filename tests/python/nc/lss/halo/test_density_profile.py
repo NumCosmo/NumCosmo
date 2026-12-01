@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_py_halo_density_profile.py
 #

@@ -31,13 +31,13 @@
 #include <glib.h>
 #include <glib-object.h>
 #include <numcosmo/build_cfg.h>
-#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor_intrinsic.h>
 
 G_BEGIN_DECLS
 
 #define NC_TYPE_GALAXY_SHAPE_FACTOR_MOMENTS_GAUSS (nc_galaxy_shape_factor_moments_gauss_get_type ())
 
-G_DECLARE_FINAL_TYPE (NcGalaxyShapeFactorMomentsGauss, nc_galaxy_shape_factor_moments_gauss, NC, GALAXY_SHAPE_FACTOR_MOMENTS_GAUSS, NcGalaxyShapeFactor)
+G_DECLARE_FINAL_TYPE (NcGalaxyShapeFactorMomentsGauss, nc_galaxy_shape_factor_moments_gauss, NC, GALAXY_SHAPE_FACTOR_MOMENTS_GAUSS, NcGalaxyShapeFactorIntrinsic)
 
 NcGalaxyShapeFactorMomentsGauss *nc_galaxy_shape_factor_moments_gauss_new (NcGalaxyWLObsEllipConv ellip_conv);
 NcGalaxyShapeFactorMomentsGauss *nc_galaxy_shape_factor_moments_gauss_ref (NcGalaxyShapeFactorMomentsGauss *gsfmg);

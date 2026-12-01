@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 #
 # test_powspec_analytic.py
 #
