@@ -308,24 +308,22 @@ typedef struct _NcHIReionCambTauToZ
   gdouble tau;
 } NcHIReionCambTauToZ;
 
+/*
+ * tau / tau_target - 1 at the trial redshift @z_re. The trial value is written to the
+ * original parameters without ncm_model_orig_param_set(): the pkey increment makes the
+ * reionization model compute its state again, and no other model is updated for a
+ * value that is not final.
+ */
 static gdouble
 _nc_hireion_camb_set_tau_m_tau (gdouble z_re, gpointer data)
 {
   NcHIReionCambTauToZ *params = (NcHIReionCambTauToZ *) data;
+  NcmModel *model             = NCM_MODEL (params->reion_camb);
 
-  ncm_model_orig_param_set (NCM_MODEL (params->reion_camb), NC_HIREION_CAMB_HII_HEII_Z, z_re);
+  ncm_vector_set (ncm_model_orig_params_peek_vector (model), NC_HIREION_CAMB_HII_HEII_Z, z_re);
+  ncm_model_state_mark_outdated (model);
 
   return nc_hireion_get_tau (NC_HIREION (params->reion_camb), params->cosmo) / params->tau - 1.0;
-}
-
-static gdouble
-_nc_hireion_camb_with_reparam_set_tau_m_tau (gdouble z_re, gpointer data)
-{
-  NcHIReionCambTauToZ *params = (NcHIReionCambTauToZ *) data;
-
-  ncm_model_orig_param_set (NCM_MODEL (params->reion_camb), NC_HIREION_CAMB_HII_HEII_Z, z_re);
-
-  return ncm_model_param_get (NCM_MODEL (params->reion_camb), NC_HIREION_CAMB_HII_HEII_Z) / params->tau - 1.0;
 }
 
 /**
@@ -335,7 +333,8 @@ _nc_hireion_camb_with_reparam_set_tau_m_tau (gdouble z_re, gpointer data)
  * @tau: reionization optical depth
  *
  * Calculates the reionization redshift from the value of the reionization
- * optical depth and the cosmological model @cosmo.
+ * optical depth and the cosmological model @cosmo. The parameters of @reion_camb are
+ * the same after the call.
  *
  * Returns: $z_\mathrm{reion}$.
  */
@@ -349,13 +348,11 @@ nc_hireion_camb_calc_z_from_tau (NcHIReionCamb *reion_camb, NcHICosmo *cosmo, co
   const gdouble prec = GSL_MIN (NC_HIREION (reion_camb)->prec, 1e-1);
   gsl_function F;
   NcHIReionCambTauToZ params = {reion_camb, cosmo, tau};
+  NcmModel *model            = NCM_MODEL (reion_camb);
+  const gdouble z_reion_orig = ncm_model_orig_param_get (model, NC_HIREION_CAMB_HII_HEII_Z);
 
-  if (NC_IS_HIREION_CAMB_REPARAM_TAU (ncm_model_peek_reparam (NCM_MODEL (reion_camb))))
-    F.function = &_nc_hireion_camb_with_reparam_set_tau_m_tau;
-  else
-    F.function = &_nc_hireion_camb_set_tau_m_tau;
-
-  F.params = &params;
+  F.function = &_nc_hireion_camb_set_tau_m_tau;
+  F.params   = &params;
 
   if (F.function (0.0, &params) < 0.0)
   {
@@ -379,6 +376,10 @@ nc_hireion_camb_calc_z_from_tau (NcHIReionCamb *reion_camb, NcHICosmo *cosmo, co
       status = gsl_root_test_interval (z_reion_l, z_reion_u, 0, prec);
     } while (status == GSL_CONTINUE && iter < max_iter);
   }
+
+  /* The trial redshifts are not left in the model. */
+  ncm_vector_set (ncm_model_orig_params_peek_vector (model), NC_HIREION_CAMB_HII_HEII_Z, z_reion_orig);
+  ncm_model_state_mark_outdated (model);
 
   return z_reion;
 }

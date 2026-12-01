@@ -180,6 +180,8 @@ static void test_ncm_model_update_set0_scope (TestNcmModelUpdate *test, gconstpo
 static void test_ncm_model_update_once_fparams (TestNcmModelUpdate *test, gconstpointer pdata);
 static void test_ncm_model_update_once_param_set_vector (TestNcmModelUpdate *test, gconstpointer pdata);
 static void test_ncm_model_update_once_param_set_pi (TestNcmModelUpdate *test, gconstpointer pdata);
+static void test_ncm_model_update_reion_set_z_from_tau (TestNcmModelUpdate *test, gconstpointer pdata);
+static void test_ncm_model_update_reion_calc_z_from_tau (TestNcmModelUpdate *test, gconstpointer pdata);
 static void test_ncm_model_update_absent_input (void);
 static void test_ncm_model_update_cycle (void);
 static void test_ncm_model_update_cycle_subprocess (void);
@@ -220,6 +222,11 @@ main (gint argc, gchar *argv[])
               &test_ncm_model_update_new, &test_ncm_model_update_once_param_set_vector, &test_ncm_model_update_free);
   g_test_add ("/ncm/model/update/once/param_set_pi", TestNcmModelUpdate, NULL,
               &test_ncm_model_update_new, &test_ncm_model_update_once_param_set_pi, &test_ncm_model_update_free);
+
+  g_test_add ("/ncm/model/update/reion/set_z_from_tau", TestNcmModelUpdate, NULL,
+              &test_ncm_model_update_new, &test_ncm_model_update_reion_set_z_from_tau, &test_ncm_model_update_free);
+  g_test_add ("/ncm/model/update/reion/calc_z_from_tau", TestNcmModelUpdate, NULL,
+              &test_ncm_model_update_new, &test_ncm_model_update_reion_calc_z_from_tau, &test_ncm_model_update_free);
 
   g_test_add_func ("/ncm/model/update/absent_input", &test_ncm_model_update_absent_input);
   g_test_add_func ("/ncm/model/update/cycle", &test_ncm_model_update_cycle);
@@ -560,6 +567,54 @@ test_ncm_model_update_once_param_set_pi (TestNcmModelUpdate *test, gconstpointer
 
   for (i = 0; i < 3; i++)
     ncm_assert_cmpdouble (ncm_mset_orig_param_get (test->mset, pi[i].mid, pi[i].pid), ==, val[i]);
+
+  ncm_reparam_free (NCM_REPARAM (rc));
+}
+
+/*
+ * nc_hireion_camb_set_z_from_tau() on the reionization submodel, an input model of the
+ * reparametrization of prim, runs one conversion: the trial redshifts of its root
+ * search run none.
+ */
+static void
+test_ncm_model_update_reion_set_z_from_tau (TestNcmModelUpdate *test, gconstpointer pdata)
+{
+  TestReparamCount *rc = _test_reparam_count_new (test->prim, nc_hireion_id (), -1);
+
+  _test_reparam_count_attach (rc, test->prim);
+
+  nc_hireion_camb_set_z_from_tau (NC_HIREION_CAMB (test->reion), 0.07, NULL);
+
+  g_assert_cmpuint (rc->n_new2old, ==, 1);
+  ncm_assert_cmpdouble_e (nc_hireion_get_tau (NC_HIREION (test->reion), NC_HICOSMO (test->cosmo)), ==, 0.07, 1.0e-6, 0.0);
+
+  ncm_reparam_free (NCM_REPARAM (rc));
+}
+
+/*
+ * nc_hireion_camb_calc_z_from_tau() changes no model: the redshift of reionization and
+ * the pkey of prim are the same after it, and no conversion runs.
+ */
+static void
+test_ncm_model_update_reion_calc_z_from_tau (TestNcmModelUpdate *test, gconstpointer pdata)
+{
+  TestReparamCount *rc = _test_reparam_count_new (test->prim, nc_hireion_id (), -1);
+  gdouble z_re, z_calc;
+  guint64 pkey;
+
+  _test_reparam_count_attach (rc, test->prim);
+
+  z_re   = ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z);
+  pkey   = ncm_model_state_get_pkey (test->prim);
+  z_calc = nc_hireion_camb_calc_z_from_tau (NC_HIREION_CAMB (test->reion), NC_HICOSMO (test->cosmo), 0.07);
+
+  g_assert_cmpuint (rc->n_new2old, ==, 0);
+  g_assert_cmpuint (ncm_model_state_get_pkey (test->prim), ==, pkey);
+  ncm_assert_cmpdouble (ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z), ==, z_re);
+  ncm_assert_cmpdouble (z_calc, !=, z_re);
+
+  nc_hireion_camb_set_z_from_tau (NC_HIREION_CAMB (test->reion), 0.07, NULL);
+  ncm_assert_cmpdouble (ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z), ==, z_calc);
 
   ncm_reparam_free (NCM_REPARAM (rc));
 }

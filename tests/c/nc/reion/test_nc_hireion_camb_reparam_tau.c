@@ -75,6 +75,7 @@ static void test_nc_hireion_camb_reparam_tau_joint_param_set_pi (TestTau *test, 
 static void test_nc_hireion_camb_reparam_tau_copy (TestTau *test, gconstpointer pdata);
 static void test_nc_hireion_camb_reparam_tau_construct_property (void);
 static void test_nc_hireion_camb_reparam_tau_no_host (void);
+static void test_nc_hireion_camb_reparam_tau_calc_z_from_tau (TestTau *test, gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -115,6 +116,8 @@ main (gint argc, gchar *argv[])
 
   g_test_add_func ("/nc/hireion_camb_reparam_tau/construct_property", &test_nc_hireion_camb_reparam_tau_construct_property);
   g_test_add_func ("/nc/hireion_camb_reparam_tau/no_host", &test_nc_hireion_camb_reparam_tau_no_host);
+  g_test_add ("/nc/hireion_camb_reparam_tau/calc_z_from_tau", TestTau, NULL,
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_calc_z_from_tau, &test_nc_hireion_camb_reparam_tau_free);
 
   g_test_run ();
 }
@@ -433,5 +436,24 @@ test_nc_hireion_camb_reparam_tau_no_host (void)
   g_clear_error (&error);
   ncm_reparam_free (NCM_REPARAM (reparam_tau));
   ncm_model_free (reion);
+}
+
+/*
+ * nc_hireion_camb_calc_z_from_tau() changes no model: tau_reion and the redshift of
+ * reionization are the same after it, and it returns the redshift a tau_reion of that
+ * value gives.
+ */
+static void
+test_nc_hireion_camb_reparam_tau_calc_z_from_tau (TestTau *test, gconstpointer pdata)
+{
+  const gdouble z_re   = ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z);
+  const gdouble z_calc = nc_hireion_camb_calc_z_from_tau (NC_HIREION_CAMB (test->reion), test->cosmo, 0.07);
+
+  ncm_assert_cmpdouble (ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z), ==, z_re);
+  ncm_assert_cmpdouble (ncm_model_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z), ==, TEST_TAU_INITIAL);
+  ncm_assert_cmpdouble_e (nc_hireion_get_tau (NC_HIREION (test->reion), test->cosmo), ==, TEST_TAU_INITIAL, TEST_TAU_RELTOL, 0.0);
+
+  ncm_model_param_set (test->reion, NC_HIREION_CAMB_HII_HEII_Z, 0.07);
+  ncm_assert_cmpdouble (ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z), ==, z_calc);
 }
 
