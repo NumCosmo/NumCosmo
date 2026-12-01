@@ -2820,10 +2820,13 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
  * galaxies and the range, nc_galaxy_shape_factor_spectral_build_interp_outer(). The outer
  * interpolants built are written into @obs (#NcGalaxyWLObs:shape-interp), so that the copies
  * of the dataset made from @obs afterwards (the threads of a sampler) load them; the record of
- * @obs is kept. The galaxies must hold interpolants (nc_data_cluster_wl_factor_write_shape_interp(),
- * or loaded from @obs), @obs must hold them in memory, not in a file
- * (nc_data_cluster_wl_factor_write_shape_interp_file()), and the shape factor must be a
- * #NcGalaxyShapeFactorSpectral; otherwise the call aborts.
+ * @obs is kept. When the interpolants of @obs are in a file
+ * (nc_data_cluster_wl_factor_write_shape_interp_file()), the file is written again with the
+ * outer interpolants and stays the one @obs refers to
+ * (nc_galaxy_wl_obs_shape_interp_add_interp_outer()). The galaxies must hold interpolants
+ * (nc_data_cluster_wl_factor_write_shape_interp(), or loaded from @obs) and the shape factor
+ * must be a #NcGalaxyShapeFactorSpectral; otherwise, or when the file cannot be written, the
+ * call aborts.
  *
  * Returns: the number of outer interpolants built.
  */
@@ -2860,16 +2863,41 @@ nc_data_cluster_wl_factor_write_shape_interp_outer (NcDataClusterWLFactor *dcwlf
     g_array_index (built, gboolean, gal_s) = nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, mset, gal->s_data, t_max);
   }
 
-  for (gal_i = 0; gal_i < self->galaxies->len; gal_i++)
   {
-    if (g_array_index (built, gboolean, gal_i))
-    {
-      NcGalaxyShapeFactorData *s_data = _galaxy_at (self, gal_i)->s_data;
+    GArray *rows   = g_array_new (FALSE, FALSE, sizeof (guint));
+    GPtrArray *sts = g_ptr_array_new ();
+    NcGalaxyWLObsShapeInterp *si;
 
-      nc_galaxy_wl_obs_set_shape_interp_outer (obs, _nc_data_cluster_wl_factor_row (self, gal_i),
-                                               nc_galaxy_shape_factor_spectral_data_peek_interp_outer (s_data));
-      n_built++;
+    for (gal_i = 0; gal_i < self->galaxies->len; gal_i++)
+    {
+      if (g_array_index (built, gboolean, gal_i))
+      {
+        const guint row = _nc_data_cluster_wl_factor_row (self, gal_i);
+
+        g_array_append_val (rows, row);
+        g_ptr_array_add (sts, nc_galaxy_shape_factor_spectral_data_peek_interp_outer (_galaxy_at (self, gal_i)->s_data));
+        n_built++;
+      }
     }
+
+    /* The interpolants of obs, in memory or in a file, which then gets the outer ones */
+    g_object_get (obs, "shape-interp", &si, NULL);
+
+    if (si != NULL)
+    {
+      if (n_built > 0)
+        nc_galaxy_wl_obs_shape_interp_add_interp_outer (si, rows, sts, NULL);
+
+      nc_galaxy_wl_obs_shape_interp_free (si);
+    }
+    else
+    {
+      for (gal_i = 0; gal_i < rows->len; gal_i++)
+        nc_galaxy_wl_obs_set_shape_interp_outer (obs, g_array_index (rows, guint, gal_i), g_ptr_array_index (sts, gal_i));
+    }
+
+    g_array_unref (rows);
+    g_ptr_array_unref (sts);
   }
 
   g_array_unref (built);

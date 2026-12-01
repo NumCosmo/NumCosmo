@@ -1085,6 +1085,207 @@ nc_galaxy_wl_obs_shape_interp_set_interp_outer (NcGalaxyWLObsShapeInterp *si, co
 }
 
 /**
+ * nc_galaxy_wl_obs_shape_interp_add_interp_outer:
+ * @si: a #NcGalaxyWLObsShapeInterp
+ * @rows: (element-type guint): the rows
+ * @sts: (element-type NcmSpectralTensor): the outer interpolant of each row of @rows
+ * @error: a #GError
+ *
+ * Sets the outer interpolant of each row of @rows (nc_galaxy_shape_factor_spectral_build_interp_outer()),
+ * replacing the one it had. An object in memory references them, as
+ * nc_galaxy_wl_obs_shape_interp_set_interp_outer() does. An object backed by a file stays
+ * backed by it: the file is written again with them, its other entries (the interpolants, the
+ * other outer interpolants, the record and the data hash) copied from the mapped file without
+ * being parsed, through the file name with the suffix `.part` renamed to the file name, so
+ * that an object that has the file mapped keeps reading the former one; when the object
+ * already read the file, its interpolants in memory get them too. Only the outer
+ * interpolants of @rows are serialized: a catalog whose interpolants are in a file gets its
+ * outer interpolants without holding the others in memory.
+ *
+ * An object being written (nc_galaxy_wl_obs_shape_interp_create_empty()) fails with
+ * #NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE, a file that cannot be read or does not hold an
+ * object of this type in memory with the data hash of @si with
+ * #NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FILE, #NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT or
+ * #NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_DATA_HASH, and a file that cannot be written with
+ * #NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FILE; the object and its file then stay as they were.
+ */
+void
+nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GArray *rows, GPtrArray *sts, GError **error)
+{
+  const gchar *func = "nc_galaxy_wl_obs_shape_interp_add_interp_outer";
+  guint k;
+
+  g_return_if_fail (NC_IS_GALAXY_WL_OBS_SHAPE_INTERP (si));
+  g_return_if_fail (rows->len == sts->len);
+
+  for (k = 0; k < rows->len; k++)
+  {
+    if (g_array_index (rows, guint, k) > G_MAXINT32)
+    {
+      ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE,
+                                  "%s: the row %u is above %d.", func, g_array_index (rows, guint, k), G_MAXINT32);
+
+      return;
+    }
+
+    g_return_if_fail (NCM_IS_SPECTRAL_TENSOR (g_ptr_array_index (sts, k)));
+  }
+
+  if (si->records != NULL)
+  {
+    ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE,
+                                "%s: the file %s is being written; nc_galaxy_wl_obs_shape_interp_close() must run first.",
+                                func, si->filename);
+
+    return;
+  }
+
+  if (si->filename == NULL)
+  {
+    for (k = 0; k < rows->len; k++)
+    {
+      _nc_galaxy_wl_obs_shape_interp_set_kind (si, NC_GALAXY_WL_OBS_SHAPE_INTERP_KIND_OUTER, g_array_index (rows, guint, k),
+                                               g_ptr_array_index (sts, k), func, error);
+      NCM_UTIL_ON_ERROR_RETURN (error, , );
+    }
+
+    return;
+  }
+
+  g_mutex_lock (&si->lock);
+
+  {
+    GError *local_error = NULL;
+    GMappedFile *mfile  = g_mapped_file_new (si->filename, FALSE, &local_error);
+    NcmSerialize *ser   = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+    GHashTable *new_row = g_hash_table_new (g_direct_hash, g_direct_equal);
+    GVariant *file_var  = NULL;
+    GVariant *props     = NULL;
+    GVariant *final     = NULL;
+    GVariantBuilder props_b, outer_b;
+    GVariantIter iter;
+    const gchar *key;
+    GVariant *value;
+    gchar *type_name = NULL;
+    gchar *data_hash = NULL;
+
+    if (mfile == NULL)
+    {
+      ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FILE,
+                                  "%s: cannot read %s: %s.", func, si->filename, local_error->message);
+      g_error_free (local_error);
+      goto out;
+    }
+
+    if (g_mapped_file_get_length (mfile) == 0)
+    {
+      ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT,
+                                  "%s: the file %s is empty.", func, si->filename);
+      goto out;
+    }
+
+    {
+      GBytes *bytes = g_mapped_file_get_bytes (mfile);
+
+      file_var = g_variant_ref_sink (g_variant_new_from_bytes (G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_TYPE), bytes, FALSE));
+      g_bytes_unref (bytes);
+    }
+
+    g_variant_get (file_var, "(s@" NCM_SERIALIZE_PROPERTIES_TYPE ")", &type_name, &props);
+
+    if (!g_str_equal (type_name, G_OBJECT_TYPE_NAME (si)))
+    {
+      ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT,
+                                  "%s: the file %s holds a %s, not a %s.", func, si->filename, type_name, G_OBJECT_TYPE_NAME (si));
+      goto out;
+    }
+
+    g_variant_lookup (props, "data-hash", "s", &data_hash);
+
+    if (g_strcmp0 (data_hash, si->data_hash) != 0)
+    {
+      ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_DATA_HASH,
+                                  "%s: the file %s holds the interpolants of the data hash %s, not %s.",
+                                  func, si->filename, data_hash, si->data_hash);
+      goto out;
+    }
+
+    for (k = 0; k < rows->len; k++)
+      g_hash_table_add (new_row, GINT_TO_POINTER ((gint) g_array_index (rows, guint, k)));
+
+    /* The outer interpolants: those of the file whose row is not in rows, then the new ones */
+    g_variant_builder_init (&outer_b, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_DICT_INT_TYPE));
+    g_variant_builder_init (&props_b, G_VARIANT_TYPE (NCM_SERIALIZE_PROPERTIES_TYPE));
+    g_variant_iter_init (&iter, props);
+
+    while (g_variant_iter_next (&iter, "{&sv}", &key, &value))
+    {
+      if (g_str_equal (key, "interp-outer"))
+      {
+        GVariantIter dict_iter;
+        GVariant *entry;
+
+        g_variant_iter_init (&dict_iter, value);
+
+        while ((entry = g_variant_iter_next_value (&dict_iter)) != NULL)
+        {
+          gint32 row;
+
+          g_variant_get_child (entry, 0, "i", &row);
+
+          if (!g_hash_table_contains (new_row, GINT_TO_POINTER (row)))
+            g_variant_builder_add_value (&outer_b, entry);
+
+          g_variant_unref (entry);
+        }
+      }
+      else
+      {
+        g_variant_builder_add (&props_b, "{sv}", key, value);
+      }
+
+      g_variant_unref (value);
+    }
+
+    for (k = 0; k < rows->len; k++)
+    {
+      GVariant *child = ncm_serialize_to_variant (ser, G_OBJECT (g_ptr_array_index (sts, k)));
+
+      ncm_serialize_reset (ser, FALSE);
+      g_variant_builder_add_value (&outer_b, g_variant_new_dict_entry (g_variant_new_int32 ((gint32) g_array_index (rows, guint, k)), child));
+      g_variant_unref (child);
+    }
+
+    g_variant_builder_add (&props_b, "{sv}", "interp-outer", g_variant_builder_end (&outer_b));
+    final = g_variant_ref_sink (g_variant_new (NCM_SERIALIZE_OBJECT_FORMAT, type_name, g_variant_builder_end (&props_b)));
+
+    _nc_galaxy_wl_obs_shape_interp_store (final, si->filename, error);
+    NCM_UTIL_ON_ERROR_FORWARD (error, goto out, , "%s: ", func);
+
+    if (g_atomic_int_get (&si->loaded))
+    {
+      if (si->interp_outer == NULL)
+        si->interp_outer = ncm_obj_dict_int_new ();
+
+      for (k = 0; k < rows->len; k++)
+        ncm_obj_dict_int_set (si->interp_outer, g_array_index (rows, guint, k), G_OBJECT (g_ptr_array_index (sts, k)));
+    }
+
+out:
+    g_clear_pointer (&final, g_variant_unref);
+    g_clear_pointer (&props, g_variant_unref);
+    g_clear_pointer (&file_var, g_variant_unref);
+    g_clear_pointer (&mfile, g_mapped_file_unref);
+    g_free (type_name);
+    g_free (data_hash);
+    g_hash_table_unref (new_row);
+    ncm_serialize_free (ser);
+  }
+
+  g_mutex_unlock (&si->lock);
+}
+
+/**
  * nc_galaxy_wl_obs_shape_interp_peek_interp:
  * @si: a #NcGalaxyWLObsShapeInterp
  * @i: row index
