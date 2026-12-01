@@ -432,6 +432,19 @@ _ncm_model_set_reparam_property (NcmModel *model, NcmReparam *reparam)
   }
 }
 
+/*
+ * Aborts when @model keeps a reparametrization that requires a host (NcmModel:reparam):
+ * its current parameters are not defined until that reparametrization is set.
+ */
+static inline void
+_ncm_model_check_no_kept_reparam (NcmModel *model, NcmModelPrivate * const self, const gchar *func)
+{
+  if (G_UNLIKELY (self->pending_reparam != NULL))
+    g_error ("%s: `%s' keeps the reparametrization `%s', which requires a host, and is not "
+             "attached to a constructed host: its current parameters are not defined.",
+             func, G_OBJECT_TYPE_NAME (model), G_OBJECT_TYPE_NAME (self->pending_reparam));
+}
+
 void
 _ncm_model_check_ready (NcmModel *model)
 {
@@ -752,8 +765,10 @@ ncm_model_class_init (NcmModelClass *klass)
    * requires a host (ncm_reparam_requires_host()), given to a model without a
    * constructed host, is kept and read back by this property, while
    * ncm_model_peek_reparam() returns %NULL. It is set when the host is constructed, at
-   * the end of g_object_new() for the host, after all its properties; a model never
-   * attached keeps it unset.
+   * the end of g_object_new() for the host, after all its properties. Until then the
+   * current parameters of the model are not defined, and the ncm_model_param_*()
+   * functions that read or write them abort. The properties, and so serialization, and
+   * the ncm_model_orig_param_*() functions keep working.
    */
   g_object_class_install_property (object_class,
                                    PROP_REPARAM,
@@ -1943,6 +1958,8 @@ ncm_model_params_copyto (NcmModel *model, NcmModel *model_dest)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
 
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
+
   g_assert (ncm_model_is_equal (model, model_dest));
   ncm_model_params_set_vector (model_dest, self->p);
 }
@@ -1963,6 +1980,8 @@ ncm_model_params_set_all (NcmModel *model, ...)
 
   guint i;
   va_list ap;
+
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
 
   va_start (ap, model);
 
@@ -1992,6 +2011,8 @@ ncm_model_params_set_all_data (NcmModel *model, gdouble *data)
 
   guint i;
 
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
+
   for (i = 0; i < self->total_len; i++)
     ncm_vector_set (self->p, i, data[i]);
 
@@ -2013,6 +2034,8 @@ void
 ncm_model_params_set_vector (NcmModel *model, NcmVector *v)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
+
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
 
   ncm_vector_memcpy (self->p, v);
   ncm_model_params_update (model);
@@ -2114,6 +2137,8 @@ NcmVector *
 ncm_model_params_get_all (NcmModel *model)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
+
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
 
   return ncm_vector_dup (self->p);
 }
@@ -2469,6 +2494,8 @@ ncm_model_param_finite (NcmModel *model, guint i)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
 
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
+
   return gsl_finite (ncm_vector_get (self->p, i));
 }
 
@@ -2483,6 +2510,8 @@ ncm_model_params_finite (NcmModel *model)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
   guint i;
+
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
 
   for (i = 0; i < self->total_len; i++)
   {
@@ -2883,6 +2912,8 @@ ncm_model_param_set (NcmModel *model, guint n, gdouble val)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
 
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
+
   ncm_vector_set (self->p, n, val);
   ncm_model_params_update (model);
 
@@ -2953,6 +2984,8 @@ gdouble
 ncm_model_param_get (NcmModel *model, guint n)
 {
   NcmModelPrivate * const self = ncm_model_get_instance_private (model);
+
+  _ncm_model_check_no_kept_reparam (model, self, G_STRFUNC);
 
   return ncm_vector_get (self->p, n);
 }

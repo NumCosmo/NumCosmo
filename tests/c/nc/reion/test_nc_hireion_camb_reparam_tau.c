@@ -32,6 +32,7 @@
 #include <math.h>
 #include <glib.h>
 #include <glib-object.h>
+#include <glib/gstdio.h>
 
 #define TEST_TAU_INITIAL 0.06
 #define TEST_TAU_RELTOL 1.0e-6
@@ -51,6 +52,16 @@ typedef enum _TestTauCopy
   TEST_TAU_COPY_YAML,
   TEST_TAU_COPY_MSET_DUP,
 } TestTauCopy;
+
+/* A copy flag: the copy uses NCM_SERIALIZE_OPT_NONE instead of NCM_SERIALIZE_OPT_KEEP_SHARED. */
+#define TEST_TAU_COPY_OPT_NONE (1 << 8)
+
+/* The order of the properties given to g_object_new() for the reionization model and the host. */
+typedef enum _TestTauOrder
+{
+  TEST_TAU_ORDER_REPARAM_FIRST = 0,
+  TEST_TAU_ORDER_REPARAM_LAST,
+} TestTauOrder;
 
 /*
  * A cosmology with NcHIReionCamb under NcHIReionCambReparamTau and NcBBNParametrized,
@@ -75,6 +86,11 @@ static void test_nc_hireion_camb_reparam_tau_joint_param_set_pi (TestTau *test, 
 static void test_nc_hireion_camb_reparam_tau_copy (TestTau *test, gconstpointer pdata);
 static void test_nc_hireion_camb_reparam_tau_construct_property (void);
 static void test_nc_hireion_camb_reparam_tau_no_host (void);
+static void test_nc_hireion_camb_reparam_tau_order (void);
+static void test_nc_hireion_camb_reparam_tau_standalone_copy (void);
+static void test_nc_hireion_camb_reparam_tau_kept_abort (void);
+static void test_nc_hireion_camb_reparam_tau_kept_abort_subprocess (void);
+static void test_nc_hireion_camb_reparam_tau_catalog (TestTau *test, gconstpointer pdata);
 static void test_nc_hireion_camb_reparam_tau_calc_z_from_tau (TestTau *test, gconstpointer pdata);
 
 gint
@@ -113,9 +129,21 @@ main (gint argc, gchar *argv[])
               &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
   g_test_add ("/nc/hireion_camb_reparam_tau/copy/mset_dup", TestTau, GINT_TO_POINTER (TEST_TAU_COPY_MSET_DUP),
               &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
+  g_test_add ("/nc/hireion_camb_reparam_tau/copy/dup_obj/none", TestTau, GINT_TO_POINTER (TEST_TAU_COPY_DUP_OBJ | TEST_TAU_COPY_OPT_NONE),
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
+  g_test_add ("/nc/hireion_camb_reparam_tau/copy/yaml/none", TestTau, GINT_TO_POINTER (TEST_TAU_COPY_YAML | TEST_TAU_COPY_OPT_NONE),
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
+  g_test_add ("/nc/hireion_camb_reparam_tau/copy/mset_dup/none", TestTau, GINT_TO_POINTER (TEST_TAU_COPY_MSET_DUP | TEST_TAU_COPY_OPT_NONE),
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
+  g_test_add ("/nc/hireion_camb_reparam_tau/copy/catalog", TestTau, NULL,
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_catalog, &test_nc_hireion_camb_reparam_tau_free);
 
   g_test_add_func ("/nc/hireion_camb_reparam_tau/construct_property", &test_nc_hireion_camb_reparam_tau_construct_property);
   g_test_add_func ("/nc/hireion_camb_reparam_tau/no_host", &test_nc_hireion_camb_reparam_tau_no_host);
+  g_test_add_func ("/nc/hireion_camb_reparam_tau/order", &test_nc_hireion_camb_reparam_tau_order);
+  g_test_add_func ("/nc/hireion_camb_reparam_tau/standalone_copy", &test_nc_hireion_camb_reparam_tau_standalone_copy);
+  g_test_add_func ("/nc/hireion_camb_reparam_tau/kept/abort", &test_nc_hireion_camb_reparam_tau_kept_abort);
+  g_test_add_func ("/nc/hireion_camb_reparam_tau/kept/abort/subprocess", &test_nc_hireion_camb_reparam_tau_kept_abort_subprocess);
   g_test_add ("/nc/hireion_camb_reparam_tau/calc_z_from_tau", TestTau, NULL,
               &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_calc_z_from_tau, &test_nc_hireion_camb_reparam_tau_free);
 
@@ -179,6 +207,38 @@ _test_tau_one_conversion (const gdouble Yp, const gdouble tau)
   test_nc_hireion_camb_reparam_tau_free (&ref, NULL);
 
   return n;
+}
+
+/*
+ * The cosmology of the order test: H0 = 60, Omegab = 0.045 and a reionization model with
+ * z_re = 9 under NcHIReionCambReparamTau, both given with the reparametrization first
+ * or last among the properties of g_object_new(). Returns the reionization model.
+ */
+static NcmModel *
+_test_tau_order_build (TestTauOrder order_reion, TestTauOrder order_host, NcHICosmo **cosmo)
+{
+  NcHIReionCamb *reion0 = nc_hireion_camb_new ();
+  NcmReparam *reparam   = NCM_REPARAM (nc_hireion_camb_reparam_tau_new (ncm_model_len (NCM_MODEL (reion0))));
+  NcmModel *bbn         = NCM_MODEL (nc_bbn_parametrized_new ());
+  NcmModel *reion;
+
+  ncm_model_free (NCM_MODEL (reion0));
+
+  if (order_reion == TEST_TAU_ORDER_REPARAM_FIRST)
+    reion = g_object_new (NC_TYPE_HIREION_CAMB, "reparam", reparam, "z_re", 9.0, NULL);
+  else
+    reion = g_object_new (NC_TYPE_HIREION_CAMB, "z_re", 9.0, "reparam", reparam, NULL);
+
+  if (order_host == TEST_TAU_ORDER_REPARAM_FIRST)
+    *cosmo = g_object_new (NC_TYPE_HICOSMO_DE_XCDM, "reion", reion, "bbn", bbn, "H0", 60.0, "Omegab", 0.045, NULL);
+  else
+    *cosmo = g_object_new (NC_TYPE_HICOSMO_DE_XCDM, "H0", 60.0, "Omegab", 0.045, "reion", reion, "bbn", bbn, NULL);
+
+  ncm_reparam_free (reparam);
+  ncm_model_free (bbn);
+  ncm_model_free (reion);
+
+  return ncm_model_peek_submodel_by_mid (NCM_MODEL (*cosmo), nc_hireion_id ());
 }
 
 static void
@@ -326,8 +386,9 @@ test_nc_hireion_camb_reparam_tau_joint_param_set_pi (TestTau *test, gconstpointe
 static void
 test_nc_hireion_camb_reparam_tau_copy (TestTau *test, gconstpointer pdata)
 {
-  const TestTauCopy copy = GPOINTER_TO_INT (pdata);
-  NcmSerialize *ser      = ncm_serialize_new (NCM_SERIALIZE_OPT_KEEP_SHARED);
+  const gint flags       = GPOINTER_TO_INT (pdata);
+  const TestTauCopy copy = flags & ~TEST_TAU_COPY_OPT_NONE;
+  NcmSerialize *ser      = ncm_serialize_new ((flags & TEST_TAU_COPY_OPT_NONE) ? NCM_SERIALIZE_OPT_NONE : NCM_SERIALIZE_OPT_KEEP_SHARED);
   const gdouble z_re     = ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z);
   NcmMSet *mset_dup      = NULL;
   NcHICosmo *cosmo_dup   = NULL;
@@ -455,5 +516,160 @@ test_nc_hireion_camb_reparam_tau_calc_z_from_tau (TestTau *test, gconstpointer p
 
   ncm_model_param_set (test->reion, NC_HIREION_CAMB_HII_HEII_Z, 0.07);
   ncm_assert_cmpdouble (ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z), ==, z_calc);
+}
+
+/*
+ * The order of the properties, in the reionization model and in the host, changes
+ * nothing: z_re = 9 and tau_reion is the one of the final H0 and Omegab in every order.
+ */
+static void
+test_nc_hireion_camb_reparam_tau_order (void)
+{
+  gdouble tau_ref = 0.0;
+  guint i;
+
+  for (i = 0; i < 4; i++)
+  {
+    NcHICosmo *cosmo;
+    NcmModel *reion = _test_tau_order_build (i / 2, i % 2, &cosmo);
+    gdouble tau;
+
+    g_assert_true (NC_IS_HIREION_CAMB_REPARAM_TAU (ncm_model_peek_reparam (reion)));
+    ncm_assert_cmpdouble (ncm_model_orig_param_get (reion, NC_HIREION_CAMB_HII_HEII_Z), ==, 9.0);
+    ncm_assert_cmpdouble (ncm_model_orig_param_get (NCM_MODEL (cosmo), NC_HICOSMO_DE_H0), ==, 60.0);
+
+    tau = nc_hireion_get_tau (NC_HIREION (reion), cosmo);
+    ncm_assert_cmpdouble_e (ncm_model_param_get (reion, NC_HIREION_CAMB_HII_HEII_Z), ==, tau, TEST_TAU_RELTOL, 0.0);
+
+    if (i == 0)
+      tau_ref = ncm_model_param_get (reion, NC_HIREION_CAMB_HII_HEII_Z);
+    else
+      ncm_assert_cmpdouble (ncm_model_param_get (reion, NC_HIREION_CAMB_HII_HEII_Z), ==, tau_ref);
+
+    nc_hicosmo_free (cosmo);
+  }
+}
+
+/*
+ * A reionization model without a host that keeps the reparametrization is copied with
+ * it, still kept, through YAML with both serializer options, and the copy sets it once
+ * attached.
+ */
+static void
+test_nc_hireion_camb_reparam_tau_standalone_copy (void)
+{
+  NcHIReionCamb *reion0 = nc_hireion_camb_new ();
+  NcmReparam *reparam   = NCM_REPARAM (nc_hireion_camb_reparam_tau_new (ncm_model_len (NCM_MODEL (reion0))));
+  NcmModel *reion       = g_object_new (NC_TYPE_HIREION_CAMB, "reparam", reparam, "z_re", 9.0, NULL);
+  guint i;
+
+  ncm_model_free (NCM_MODEL (reion0));
+
+  for (i = 0; i < 2; i++)
+  {
+    NcmSerialize *ser   = ncm_serialize_new ((i == 0) ? NCM_SERIALIZE_OPT_KEEP_SHARED : NCM_SERIALIZE_OPT_NONE);
+    gchar *yaml         = ncm_serialize_to_yaml (ser, G_OBJECT (reion));
+    NcmModel *reion_dup = NULL;
+    NcmModel *bbn       = NCM_MODEL (nc_bbn_parametrized_new ());
+    NcmReparam *kept    = NULL;
+    NcHICosmo *cosmo;
+
+    ncm_serialize_reset (ser, TRUE);
+    reion_dup = NCM_MODEL (ncm_serialize_from_yaml (ser, yaml));
+
+    g_assert_null (ncm_model_peek_reparam (reion_dup));
+    g_object_get (reion_dup, "reparam", &kept, NULL);
+    g_assert_true (NC_IS_HIREION_CAMB_REPARAM_TAU (kept));
+    ncm_reparam_clear (&kept);
+    ncm_assert_cmpdouble (ncm_model_orig_param_get (reion_dup, NC_HIREION_CAMB_HII_HEII_Z), ==, 9.0);
+
+    cosmo = g_object_new (NC_TYPE_HICOSMO_DE_XCDM, "reion", reion_dup, "bbn", bbn, NULL);
+
+    g_assert_true (NC_IS_HIREION_CAMB_REPARAM_TAU (ncm_model_peek_reparam (reion_dup)));
+    ncm_assert_cmpdouble_e (ncm_model_param_get (reion_dup, NC_HIREION_CAMB_HII_HEII_Z), ==,
+                            nc_hireion_get_tau (NC_HIREION (reion_dup), cosmo), TEST_TAU_RELTOL, 0.0);
+
+    nc_hicosmo_free (cosmo);
+    ncm_model_free (reion_dup);
+    ncm_model_free (bbn);
+    g_free (yaml);
+    ncm_serialize_free (ser);
+  }
+
+  ncm_model_free (reion);
+  ncm_reparam_free (reparam);
+}
+
+static void
+test_nc_hireion_camb_reparam_tau_kept_abort (void)
+{
+  g_test_trap_subprocess ("/nc/hireion_camb_reparam_tau/kept/abort/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*ncm_model_param_get*keeps the reparametrization*NcHIReionCambReparamTau*");
+}
+
+/* The current parameters of a model that keeps the reparametrization are not defined. */
+static void
+test_nc_hireion_camb_reparam_tau_kept_abort_subprocess (void)
+{
+  NcHIReionCamb *reion0 = nc_hireion_camb_new ();
+  NcmReparam *reparam   = NCM_REPARAM (nc_hireion_camb_reparam_tau_new (ncm_model_len (NCM_MODEL (reion0))));
+  NcmModel *reion       = g_object_new (NC_TYPE_HIREION_CAMB, "reparam", reparam, NULL);
+
+  ncm_model_param_get (reion, NC_HIREION_CAMB_HII_HEII_Z);
+}
+
+/*
+ * A catalog of the model set, written to a FITS file and opened again, holds the
+ * reparametrization with the same z_re and tau_reion: NcmMSetCatalogDesc copies the
+ * model set, and the FITS storage writes it with NCM_SERIALIZE_OPT_NONE.
+ */
+static void
+test_nc_hireion_camb_reparam_tau_catalog (TestTau *test, gconstpointer pdata)
+{
+  const gchar *names[]   = { "m2lnL", NULL };
+  const gchar *symbols[] = { "-2\\ln(L)", NULL };
+  GError *error          = NULL;
+  gchar *tmpdir          = g_dir_make_tmp ("test_nc_hireion_camb_reparam_tau_XXXXXX", &error);
+  gchar *filename        = g_build_filename (tmpdir, "catalog.fits", NULL);
+  const gdouble z_re     = ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z);
+  NcmMSetCatalogDesc *desc;
+  NcmMSetCatalogStorageFits *storage_fits;
+  NcmMSetCatalogDesc *desc_read;
+  NcmModel *cosmo_read, *reion_read;
+
+  g_assert_no_error (error);
+
+  ncm_mset_param_set_ftype (test->mset, nc_hireion_id (), NC_HIREION_CAMB_HII_HEII_Z, NCM_PARAM_TYPE_FREE);
+  ncm_mset_prepare_fparam_map (test->mset);
+
+  desc = ncm_mset_catalog_desc_new (test->mset, 1, FALSE, names, symbols, 0, NCM_MSET_CATALOG_RTYPE_ESMCMC, &error);
+  g_assert_no_error (error);
+
+  storage_fits = ncm_mset_catalog_storage_fits_new (filename, FALSE, &error);
+  g_assert_no_error (error);
+  ncm_mset_catalog_storage_set_desc (NCM_MSET_CATALOG_STORAGE (storage_fits), desc, &error);
+  g_assert_no_error (error);
+  g_object_unref (storage_fits);
+
+  storage_fits = ncm_mset_catalog_storage_fits_new (filename, TRUE, &error);
+  g_assert_no_error (error);
+  desc_read = ncm_mset_catalog_storage_peek_desc (NCM_MSET_CATALOG_STORAGE (storage_fits), &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (desc_read);
+
+  cosmo_read = ncm_mset_peek (ncm_mset_catalog_desc_peek_mset (desc_read), nc_hicosmo_id ());
+  reion_read = ncm_model_peek_submodel_by_mid (cosmo_read, nc_hireion_id ());
+
+  g_assert_true (NC_IS_HIREION_CAMB_REPARAM_TAU (ncm_model_peek_reparam (reion_read)));
+  ncm_assert_cmpdouble (ncm_model_orig_param_get (reion_read, NC_HIREION_CAMB_HII_HEII_Z), ==, z_re);
+  ncm_assert_cmpdouble_e (ncm_model_param_get (reion_read, NC_HIREION_CAMB_HII_HEII_Z), ==, TEST_TAU_INITIAL, TEST_TAU_RELTOL, 0.0);
+
+  g_object_unref (storage_fits);
+  ncm_mset_catalog_desc_free (desc);
+  g_unlink (filename);
+  g_rmdir (tmpdir);
+  g_free (filename);
+  g_free (tmpdir);
 }
 
