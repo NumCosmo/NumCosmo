@@ -2292,7 +2292,9 @@ _restrict_range_build_at (TestNcGalaxyShapeFactorSpectral *test, const gboolean 
  * integral within TEST_SPECTRAL_INTERP_TOL, the dual of a shear gives its value, and none
  * takes the integral. A shear at |g| = 0.9999, above t_max, still takes the integral, exactly,
  * and a second call, whose range is then above t_max, builds nothing. Without any shear that
- * took the integral nothing is built.
+ * took the integral nothing is built, and shears at |g| = 1 and within 2e-5 of it alone build
+ * nothing either. An extension of the range builds a new tensor and leaves the outer
+ * interpolant held before unchanged.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp_outer (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
@@ -2396,6 +2398,41 @@ test_nc_galaxy_shape_factor_spectral_interp_outer (TestNcGalaxyShapeFactorSpectr
       /* A new build of the interpolant drops the outer one */
       nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
       g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+
+      /* Shears at |g| = 1 and within 2e-5 of it, which no outer interpolant takes, alone build nothing */
+      nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.6, 0.8, e1, e2);
+      nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.999995 * 0.6, -0.999995 * 0.8, e1, e2);
+      g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, NULL), ==, 2);
+      g_assert_false (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 1.0));
+      g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+
+      /*
+       * An extension is a new tensor: the outer interpolant held before, which a catalog may
+       * reference, stays as it was
+       */
+      {
+        NcmSpectralTensor *st_0;
+        GVariant *tree_0, *tree_0_after;
+
+        for (m = 0; m < n_ang; m++)
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.75 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.75 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+
+        g_assert_true (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.8));
+        st_0 = ncm_spectral_tensor_ref (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+        g_object_get (st_0, "tree", &tree_0, NULL);
+
+        for (m = 0; m < n_ang; m++)
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.97 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.97 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+
+        g_assert_true (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+        g_assert_true (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data) != st_0);
+
+        g_object_get (st_0, "tree", &tree_0_after, NULL);
+        g_assert_true (g_variant_equal (tree_0, tree_0_after));
+        g_variant_unref (tree_0);
+        g_variant_unref (tree_0_after);
+        ncm_spectral_tensor_free (st_0);
+      }
 
       g_ptr_array_unref (data_array);
       nc_galaxy_shape_factor_data_unref (data);

@@ -2825,8 +2825,10 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
  * outer interpolants and stays the one @obs refers to
  * (nc_galaxy_wl_obs_shape_interp_add_interp_outer()). The galaxies must hold interpolants
  * (nc_data_cluster_wl_factor_write_shape_interp(), or loaded from @obs) and the shape factor
- * must be a #NcGalaxyShapeFactorSpectral; otherwise, or when the file cannot be written, the
- * call aborts.
+ * must be a #NcGalaxyShapeFactorSpectral. @obs must hold the rows of the catalog of the dataset
+ * (the same data hash) and, for each galaxy that gets an outer interpolant, the interpolant
+ * the galaxy holds (the catalog it was written into or loaded from). Otherwise, or when the
+ * file cannot be written, the call aborts.
  *
  * Returns: the number of outer interpolants built.
  */
@@ -2851,6 +2853,20 @@ nc_data_cluster_wl_factor_write_shape_interp_outer (NcDataClusterWLFactor *dcwlf
     g_error ("nc_data_cluster_wl_factor_write_shape_interp_outer: the catalog has %u rows, that of the dataset %u.",
              ncm_catalog_len (NCM_CATALOG (obs)), ncm_catalog_len (NCM_CATALOG (self->obs)));
 
+  /* The outer interpolants are those of the galaxies of the dataset: obs must hold the same rows */
+  if (obs != self->obs)
+  {
+    gchar *hash     = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
+    gchar *hash_own = ncm_catalog_get_data_hash (NCM_CATALOG (self->obs));
+
+    if (!g_str_equal (hash, hash_own))
+      g_error ("nc_data_cluster_wl_factor_write_shape_interp_outer: the catalog holds other rows than the one of the "
+               "dataset (data hash %s, the dataset %s).", hash, hash_own);
+
+    g_free (hash);
+    g_free (hash_own);
+  }
+
   built = g_array_sized_new (FALSE, TRUE, sizeof (gboolean), self->galaxies->len);
   g_array_set_size (built, self->galaxies->len);
 
@@ -2873,6 +2889,11 @@ nc_data_cluster_wl_factor_write_shape_interp_outer (NcDataClusterWLFactor *dcwlf
       if (g_array_index (built, gboolean, gal_i))
       {
         const guint row = _nc_data_cluster_wl_factor_row (self, gal_i);
+
+        /* The outer interpolant goes with the interpolant it was built on */
+        if (nc_galaxy_wl_obs_peek_shape_interp (obs, row) != nc_galaxy_shape_factor_spectral_data_peek_interp (_galaxy_at (self, gal_i)->s_data))
+          g_error ("nc_data_cluster_wl_factor_write_shape_interp_outer: the interpolant of row %u of the catalog is not the one "
+                   "the galaxy holds; write the outer interpolants into the catalog its interpolants come from.", row);
 
         g_array_append_val (rows, row);
         g_ptr_array_add (sts, nc_galaxy_shape_factor_spectral_data_peek_interp_outer (_galaxy_at (self, gal_i)->s_data));

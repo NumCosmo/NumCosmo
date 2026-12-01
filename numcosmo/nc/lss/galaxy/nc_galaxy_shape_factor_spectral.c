@@ -203,6 +203,13 @@
 #define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_DELTA (2.0 * NC_GALAXY_SHAPE_FACTOR_SPECTRAL_NEAR_UNIT_DELTA)
 #define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_OVERLAP (1.0e-2)
 
+/*
+ * The bands of the count of the shears that took the integral (_nc_galaxy_shape_factor_spectral_record_direct()):
+ * band j holds t with v = ln ((1 - t) / (1 + t)) in (-(j + 1) s, -j s], s = ln 4, the step of
+ * the radial edges of the outer interpolant. 1 - OUTER_DELTA is in band 8.
+ */
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_BANDS (12)
+
 /* Steps of the golden-section search of the maximum of the scan */
 #define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_GOLDEN_STEPS (40)
 
@@ -358,8 +365,9 @@ typedef struct _NcGalaxyShapeFactorSpectralData
   NcmSpectralTensor *st_outer; /* the outer interpolant, NULL for none */
   gdouble outer_v_lo;          /* the range of its radial variable v = ln ((1 - t) / (1 + t)) */
   gdouble outer_v_hi;
-  guint n_direct;   /* the shears of the galaxy that took the integral since the last reset */
-  gdouble t_direct; /* the largest t = min (|g|, 1 / |g|) among them */
+  guint n_direct;                                                 /* the shears of the galaxy that took the integral since the last reset */
+  gdouble t_direct;                                               /* the largest t = min (|g|, 1 / |g|) among them */
+  guint band_direct[NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_BANDS]; /* those an outer interpolant could take, by band of t */
 } NcGalaxyShapeFactorSpectralData;
 
 /*
@@ -1158,9 +1166,11 @@ _nc_galaxy_shape_factor_spectral_outer_point (const NcGalaxyShapeFactorSpectralD
 
 /*
  * Records that a shear g of the galaxy of ldata, which holds an interpolant, took the
- * integral: the count of such shears and the largest t = min (|g|, 1 / |g|) among them,
- * which nc_galaxy_shape_factor_spectral_build_interp_outer() reads. A galaxy is evaluated by
- * one thread at a time, so the fields need no lock.
+ * integral: the count of such shears and the largest t = min (|g|, 1 / |g|) among them
+ * (nc_galaxy_shape_factor_spectral_data_get_direct()), and, for a shear an outer interpolant
+ * could take (t below 1 - OUTER_DELTA, so not |g| = 1, whose value is closed form), its band
+ * (OUTER_BANDS), which nc_galaxy_shape_factor_spectral_build_interp_outer() reads. A galaxy is
+ * evaluated by one thread at a time, so the fields need no lock.
  */
 static inline void
 _nc_galaxy_shape_factor_spectral_record_direct (NcGalaxyShapeFactorSpectralData *ldata, const gdouble g_1, const gdouble g_2)
@@ -1170,6 +1180,23 @@ _nc_galaxy_shape_factor_spectral_record_direct (NcGalaxyShapeFactorSpectralData 
 
   ldata->n_direct++;
   ldata->t_direct = GSL_MAX (ldata->t_direct, t);
+
+  if (t < 1.0 - NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_DELTA)
+  {
+    const gdouble v = log ((1.0 - t) / (1.0 + t));
+    const guint j   = (guint) GSL_MIN (floor (-v / log (NC_GALAXY_SHAPE_FACTOR_SPECTRAL_INTERP_EDGE_RATIO)), NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_BANDS - 1.0);
+
+    ldata->band_direct[j]++;
+  }
+}
+
+/* Restarts the count of _nc_galaxy_shape_factor_spectral_record_direct() */
+static void
+_nc_galaxy_shape_factor_spectral_reset_direct (NcGalaxyShapeFactorSpectralData *ldata)
+{
+  ldata->n_direct = 0;
+  ldata->t_direct = 0.0;
+  memset (ldata->band_direct, 0, sizeof (ldata->band_direct));
 }
 
 /*
@@ -1369,12 +1396,19 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
 
   g_array_set_size (work->g_arr, 2 * n);
   g_array_set_size (work->j_arr, n);
-  g_array_set_size (work->x_out, 2 * n);
-  g_array_set_size (work->j_out, n);
   g_buf = &g_array_index (work->g_arr, gdouble, 0);
   j_buf = &g_array_index (work->j_arr, guint, 0);
-  x_out = &g_array_index (work->x_out, gdouble, 0);
-  j_out = &g_array_index (work->j_out, guint, 0);
+  x_out = NULL;
+  j_out = NULL;
+
+  /* The scratch of the outer interpolant only for a galaxy that holds one */
+  if (ldata->st_outer != NULL)
+  {
+    g_array_set_size (work->x_out, 2 * n);
+    g_array_set_size (work->j_out, n);
+    x_out = &g_array_index (work->x_out, gdouble, 0);
+    j_out = &g_array_index (work->j_out, guint, 0);
+  }
 
   for (j = 0; j < n; j++)
   {
@@ -1383,7 +1417,7 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
 
     if ((g_1[j] * g_1[j] + g_2[j] * g_2[j] > g_max2) && !_nc_galaxy_shape_factor_spectral_interp_point (ldata, g_1[j], g_2[j], &h_1, &h_2))
     {
-      if (_nc_galaxy_shape_factor_spectral_outer_point (ldata, g_1[j], g_2[j], &x_out[2 * m_out], &x_out[2 * m_out + 1]))
+      if ((x_out != NULL) && _nc_galaxy_shape_factor_spectral_outer_point (ldata, g_1[j], g_2[j], &x_out[2 * m_out], &x_out[2 * m_out + 1]))
       {
         j_out[m_out] = j;
         m_out++;
@@ -1402,13 +1436,23 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
     m_in++;
   }
 
+  /* The population variables, the same for every point of both interpolants */
+  if ((m_in > 0) || (m_out > 0))
+  {
+    const guint d = ldata->x->len;
+
+    g_array_set_size (work->x_pop, d - 2);
+
+    if (d > 2)
+      memcpy (&g_array_index (work->x_pop, gdouble, 0), &g_array_index (ldata->x, gdouble, 2), sizeof (gdouble) * (d - 2));
+  }
+
   if (m_in > 0)
   {
     const guint m       = m_in;
     const gdouble cos_e = ldata->cos_e;
     const gdouble sin_e = ldata->sin_e;
     const gdouble g_c   = ldata->g_c;
-    const guint d       = ldata->x->len;
     const gdouble *g    = &g_array_index (work->g_arr, gdouble, 0);
     gdouble *x;
 
@@ -1426,11 +1470,6 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
       x[2 * q + 1] = atan2 (fabs (gf_2), gf_1);
     }
 
-    g_array_set_size (work->x_pop, d - 2);
-
-    if (d > 2)
-      memcpy (&g_array_index (work->x_pop, gdouble, 0), &g_array_index (ldata->x, gdouble, 2), sizeof (gdouble) * (d - 2));
-
     ncm_spectral_tensor_eval_slice_array (ldata->st, work->x_pop, work->x_arr, &work->f_arr);
 
     for (q = 0; q < m; q++)
@@ -1439,13 +1478,7 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
 
   if (m_out > 0)
   {
-    const guint d = ldata->x->len;
-
     g_array_set_size (work->x_out, 2 * m_out);
-    g_array_set_size (work->x_pop, d - 2);
-
-    if (d > 2)
-      memcpy (&g_array_index (work->x_pop, gdouble, 0), &g_array_index (ldata->x, gdouble, 2), sizeof (gdouble) * (d - 2));
 
     ncm_spectral_tensor_eval_slice_array (ldata->st_outer, work->x_pop, work->x_out, &work->f_out);
 
@@ -2602,8 +2635,7 @@ _nc_galaxy_shape_factor_spectral_interp_build (NcGalaxyShapeFactorSpectral *gsfs
 
   /* An outer interpolant was built on the former one: it goes with it */
   ncm_spectral_tensor_clear (&ldata->st_outer);
-  ldata->n_direct = 0;
-  ldata->t_direct = 0.0;
+  _nc_galaxy_shape_factor_spectral_reset_direct (ldata);
 
   _nc_galaxy_shape_factor_spectral_interp_ctx_clear (&interp, n_pop);
   ncm_memory_pool_return (ptr);
@@ -2741,9 +2773,11 @@ _nc_galaxy_shape_factor_spectral_outer_v_edges (const gdouble v_lo, const gdoubl
  * 2 L / (1 - t_c^2) in v; the angular panels span pi / 2. On the real axis the structure is
  * at an end of the angular range, where it is even in phi. The values are the adaptive
  * integrals: the fixed grid of interp-fixed-tol places its test shears in a region about g_c.
- * A build that reaches the maximum depth leaves the galaxy without an outer interpolant, with
- * a warning, and FALSE, so that its shears above the region of the interpolant take the
- * integral. On TRUE the range in v of the outer interpolant is recorded in ldata.
+ * The table is built into a new tensor, which replaces the outer interpolant of the galaxy only
+ * on success: the former one, which the catalog and the copies of the dataset may reference,
+ * is never changed. A build that reaches the maximum depth leaves the galaxy with the outer
+ * interpolant it held, if any, with a warning, and FALSE. On TRUE the range in v of the outer
+ * interpolant is recorded in ldata.
  */
 static gboolean
 _nc_galaxy_shape_factor_spectral_interp_build_outer (NcGalaxyShapeFactorSpectralPrivate * const self, NcGalaxyShapeFactorSpectralInterp *interp,
@@ -2760,19 +2794,16 @@ _nc_galaxy_shape_factor_spectral_interp_build_outer (NcGalaxyShapeFactorSpectral
   const gdouble psi_mid                  = 0.5 * M_PI;
   const gdouble psi_max                  = M_PI;
   GError *error                          = NULL;
+  NcmSpectralTensor *st_new;
   gdouble rho_lo, rho_hi, g_in, t_lo, v_lo, v_hi, v_c, L_v;
 
   ncm_spectral_tensor_get_range (ldata->st, 0, &rho_lo, &rho_hi);
   g_in = rho_hi - g_c;
   t_lo = (1.0 - NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_OVERLAP) * g_in;
 
-  /* Nothing above the disk of the interpolant about g_c: no outer interpolant */
+  /* Nothing above the disk of the interpolant about g_c: nothing to build */
   if (!(t_top > g_in))
-  {
-    ncm_spectral_tensor_clear (&ldata->st_outer);
-
     return FALSE;
-  }
 
   v_lo = log ((1.0 - t_top) / (1.0 + t_top));
   v_hi = log ((1.0 - t_lo) / (1.0 + t_lo));
@@ -2795,20 +2826,21 @@ _nc_galaxy_shape_factor_spectral_interp_build_outer (NcGalaxyShapeFactorSpectral
   g_array_append_val (work->theta_edges, psi_mid);
   g_array_append_val (work->theta_edges, psi_max);
 
-  if ((ldata->st_outer != NULL) && (ncm_spectral_tensor_get_n_vars (ldata->st_outer) != n_vars))
-    ncm_spectral_tensor_clear (&ldata->st_outer);
-
-  if (ldata->st_outer == NULL)
-    ldata->st_outer = ncm_spectral_tensor_new (n_vars);
+  /*
+   * Always a new tensor: the outer interpolant the galaxy holds may be referenced by the
+   * catalog and by the copies of the dataset that loaded it, and stays as it is until the new
+   * one is built
+   */
+  st_new = ncm_spectral_tensor_new (n_vars);
 
   g_array_index (work->lower, gdouble, 0) = v_lo;
   g_array_index (work->lower, gdouble, 1) = psi_min;
   g_array_index (work->upper, gdouble, 0) = v_hi;
   g_array_index (work->upper, gdouble, 1) = psi_max;
 
-  ncm_spectral_tensor_set_domain (ldata->st_outer, n_vars, &g_array_index (work->lower, gdouble, 0), n_vars, &g_array_index (work->upper, gdouble, 0));
-  ncm_spectral_tensor_split_empty (ldata->st_outer, 0, work->r_edges->len, &g_array_index (work->r_edges, gdouble, 0));
-  ncm_spectral_tensor_split_empty (ldata->st_outer, 1, work->theta_edges->len, &g_array_index (work->theta_edges, gdouble, 0));
+  ncm_spectral_tensor_set_domain (st_new, n_vars, &g_array_index (work->lower, gdouble, 0), n_vars, &g_array_index (work->upper, gdouble, 0));
+  ncm_spectral_tensor_split_empty (st_new, 0, work->r_edges->len, &g_array_index (work->r_edges, gdouble, 0));
+  ncm_spectral_tensor_split_empty (st_new, 1, work->theta_edges->len, &g_array_index (work->theta_edges, gdouble, 0));
 
   interp->g_c     = 0.0;
   interp->outer   = TRUE;
@@ -2816,12 +2848,12 @@ _nc_galaxy_shape_factor_spectral_interp_build_outer (NcGalaxyShapeFactorSpectral
 
   ncm_spectral_tensor_builder_build (self->builder_interp,
                                      (n_pop == 0) ? &_nc_galaxy_shape_factor_spectral_interp_kernel : &_nc_galaxy_shape_factor_spectral_interp_pop_kernel,
-                                     ldata->st_outer,
+                                     st_new,
                                      &g_array_index (work->level_min, guint, 0), &g_array_index (work->level_cap, guint, 0),
                                      0.0, self->interp_abstol, interp, NULL, &error);
 
   if ((error == NULL) && (n_pop > 0) && (self->interp_compress_frac > 0.0))
-    ncm_spectral_tensor_compress (ldata->st_outer, self->interp_compress_frac * self->interp_abstol);
+    ncm_spectral_tensor_compress (st_new, self->interp_compress_frac * self->interp_abstol);
 
   interp->g_c   = g_c;
   interp->outer = FALSE;
@@ -2830,15 +2862,17 @@ _nc_galaxy_shape_factor_spectral_interp_build_outer (NcGalaxyShapeFactorSpectral
   if (error != NULL)
   {
     g_warning ("nc_galaxy_shape_factor_spectral: the outer interpolant in g: %s for the population %s, std_noise = % 22.15g, "
-               "eps_obs = (% 22.15g, % 22.15g), t in [% 22.15g, % 22.15g]; the galaxy has no outer interpolant and its shears "
-               "above |g| = % 22.15g take the integral.",
+               "eps_obs = (% 22.15g, % 22.15g), t in [% 22.15g, % 22.15g]; the galaxy keeps the outer interpolant it held, if "
+               "any, and its other shears above |g| = % 22.15g take the integral.",
                error->message, G_OBJECT_TYPE_NAME (interp->pop), data->std_noise, epsilon_obs_1, epsilon_obs_2, t_lo, t_top, g_in);
     g_error_free (error);
-    ncm_spectral_tensor_clear (&ldata->st_outer);
+    ncm_spectral_tensor_free (st_new);
 
     return FALSE;
   }
 
+  ncm_spectral_tensor_clear (&ldata->st_outer);
+  ldata->st_outer = st_new;
   ncm_spectral_tensor_get_range (ldata->st_outer, 0, &ldata->outer_v_lo, &ldata->outer_v_hi);
 
   return TRUE;
@@ -4433,15 +4467,18 @@ nc_galaxy_shape_factor_spectral_build_interp (NcGalaxyShapeFactorSpectral *gsfs,
  * @t_max: the largest $t = \min(|g|, 1/|g|)$ the outer interpolant may cover
  *
  * Builds the outer interpolant of the galaxy of @data (see the description of the class) for
- * the shears that took the integral since the interpolant was built or since the last call:
- * up to the largest $t$ among them, raised to the next edge of the radial panels of the outer
- * interpolant (a factor of 4 in $(1 - t) / (1 + t)$), and at most @t_max and
- * $1 - 2 \times 10^{-5}$. Nothing is built when no shear took the integral, or when the outer
- * interpolant the galaxy holds already covers that range. The count of those shears restarts
- * from zero (nc_galaxy_shape_factor_spectral_data_get_direct()). The interpolant must hold
- * for the current population (it is checked as in an evaluation), and the population
- * variables and settings of the outer interpolant are those of the interpolant. A build that
- * reaches the maximum depth leaves the galaxy without an outer interpolant, with a warning.
+ * the shears that took the integral since the interpolant was built or since the last call,
+ * counted by bands of $t$ one radial panel of the outer interpolant wide (a factor of 4 in
+ * $(1 - t) / (1 + t)$): up to the upper edge of the highest band with such a shear whose lower
+ * edge is below the cap, the smaller of @t_max and $1 - 2 \times 10^{-5}$, and at most the cap.
+ * A shear above the cap, or at $|g| = 1$, alone builds nothing. Nothing is built either when the
+ * outer interpolant the galaxy holds already covers that range. The count restarts from zero
+ * (nc_galaxy_shape_factor_spectral_data_get_direct()). The interpolant must hold for the current
+ * population (it is checked as in an evaluation), and the population variables and settings
+ * of the outer interpolant are those of the interpolant. The new outer interpolant is a new
+ * tensor: the one the galaxy held, which the catalog may reference, is never changed. A build
+ * that reaches the maximum depth leaves the galaxy with the outer interpolant it held, with a
+ * warning.
  *
  * Returns: whether an outer interpolant was built.
  */
@@ -4464,26 +4501,33 @@ nc_galaxy_shape_factor_spectral_build_interp_outer (NcGalaxyShapeFactorSpectral 
 
   _nc_galaxy_shape_factor_spectral_interp_check (gsfs, pop, data, data->epsilon_obs_1, data->epsilon_obs_2);
 
-  if ((ldata->n_direct == 0) || !(t_max > 0.0))
+  /*
+   * The upper edge of the highest band with a shear the outer interpolant can take: band j,
+   * t in (tanh (j s / 2), tanh ((j + 1) s / 2)], can when its lower edge is below the cap
+   */
   {
-    ldata->n_direct = 0;
-    ldata->t_direct = 0.0;
+    const gdouble t_cap = GSL_MIN (t_max, 1.0 - NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_DELTA);
+    gint j;
 
+    t_top = 0.0;
+
+    for (j = NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_BANDS - 1; j >= 0; j--)
+    {
+      if ((ldata->band_direct[j] > 0) && (tanh (0.5 * step * j) < t_cap))
+      {
+        t_top = GSL_MIN (tanh (0.5 * step * (j + 1)), t_cap);
+        break;
+      }
+    }
+  }
+
+  _nc_galaxy_shape_factor_spectral_reset_direct (ldata);
+
+  if (!(t_top > 0.0))
     return FALSE;
-  }
 
-  /* The next radial edge of the outer interpolant above t_direct: v = ln ((1 - t) / (1 + t)) down to a multiple of step */
-  {
-    const gdouble t_d = GSL_MIN (ldata->t_direct, 1.0 - NC_GALAXY_SHAPE_FACTOR_SPECTRAL_OUTER_DELTA);
-    const gdouble v_d = log ((1.0 - t_d) / (1.0 + t_d));
-
-    t_top = GSL_MIN (-tanh (0.5 * step * floor (v_d / step)), t_max);
-  }
-
-  ldata->n_direct = 0;
-  ldata->t_direct = 0.0;
-
-  if ((ldata->st_outer != NULL) && (log ((1.0 - t_top) / (1.0 + t_top)) >= ldata->outer_v_lo))
+  /* Already covered: the range of the outer interpolant is computed from the same capped t_top */
+  if ((ldata->st_outer != NULL) && (log ((1.0 - t_top) / (1.0 + t_top)) >= ldata->outer_v_lo - 1.0e-12 * fabs (ldata->outer_v_lo)))
     return FALSE;
 
   {
@@ -4562,8 +4606,22 @@ nc_galaxy_shape_factor_spectral_data_reset_direct (NcGalaxyShapeFactorData *data
 {
   NcGalaxyShapeFactorSpectralData *ldata = data->ldata;
 
-  ldata->n_direct = 0;
-  ldata->t_direct = 0.0;
+  _nc_galaxy_shape_factor_spectral_reset_direct (ldata);
+}
+
+/**
+ * nc_galaxy_shape_factor_spectral_data_peek_interp:
+ * @data: a #NcGalaxyShapeFactorData of a #NcGalaxyShapeFactorSpectral
+ *
+ * Returns: (transfer none) (nullable): the interpolant the galaxy of @data holds, built or
+ * loaded from its row, or %NULL.
+ */
+NcmSpectralTensor *
+nc_galaxy_shape_factor_spectral_data_peek_interp (NcGalaxyShapeFactorData *data)
+{
+  NcGalaxyShapeFactorSpectralData *ldata = data->ldata;
+
+  return _nc_galaxy_shape_factor_spectral_has_interp (ldata) ? ldata->st : NULL;
 }
 
 /**

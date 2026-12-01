@@ -60,6 +60,7 @@ static void test_nc_galaxy_wl_obs_shape_interp_write (TestNcGalaxyWLObsShapeInte
 static void test_nc_galaxy_wl_obs_shape_interp_read_errors (TestNcGalaxyWLObsShapeInterp *test, gconstpointer pdata);
 static void test_nc_galaxy_wl_obs_shape_interp_write_errors (TestNcGalaxyWLObsShapeInterp *test, gconstpointer pdata);
 static void test_nc_galaxy_wl_obs_shape_interp_traps (TestNcGalaxyWLObsShapeInterp *test, gconstpointer pdata);
+static void test_nc_galaxy_wl_obs_shape_interp_add_outer (TestNcGalaxyWLObsShapeInterp *test, gconstpointer pdata);
 static void test_nc_galaxy_wl_obs_shape_interp_other_dir_subprocess (void);
 static void test_nc_galaxy_wl_obs_shape_interp_both_subprocess (void);
 static void test_nc_galaxy_wl_obs_shape_interp_no_hash_subprocess (void);
@@ -99,6 +100,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/galaxy_wl_obs_shape_interp/traps", TestNcGalaxyWLObsShapeInterp, NULL,
               &test_nc_galaxy_wl_obs_shape_interp_new,
               &test_nc_galaxy_wl_obs_shape_interp_traps,
+              &test_nc_galaxy_wl_obs_shape_interp_free);
+  g_test_add ("/nc/galaxy_wl_obs_shape_interp/add_outer", TestNcGalaxyWLObsShapeInterp, NULL,
+              &test_nc_galaxy_wl_obs_shape_interp_new,
+              &test_nc_galaxy_wl_obs_shape_interp_add_outer,
               &test_nc_galaxy_wl_obs_shape_interp_free);
   g_test_add_func ("/nc/galaxy_wl_obs_shape_interp/other_dir/subprocess", &test_nc_galaxy_wl_obs_shape_interp_other_dir_subprocess);
   g_test_add_func ("/nc/galaxy_wl_obs_shape_interp/both/subprocess", &test_nc_galaxy_wl_obs_shape_interp_both_subprocess);
@@ -543,6 +548,114 @@ test_nc_galaxy_wl_obs_shape_interp_traps (TestNcGalaxyWLObsShapeInterp *test, gc
   g_free (writing_name);
   g_free (out);
   g_free (other_dir);
+}
+
+typedef struct _TestAddOuter
+{
+  NcGalaxyWLObsShapeInterp *si;
+  guint row;
+  NcmSpectralTensor *st;
+} TestAddOuter;
+
+static gpointer
+_test_add_outer_thread (gpointer user_data)
+{
+  TestAddOuter *a = user_data;
+  GArray *rows    = g_array_new (FALSE, FALSE, sizeof (guint));
+  GPtrArray *sts  = g_ptr_array_new ();
+  GError *error   = NULL;
+
+  g_array_append_val (rows, a->row);
+  g_ptr_array_add (sts, a->st);
+  nc_galaxy_wl_obs_shape_interp_add_interp_outer (a->si, rows, sts, &error);
+  g_assert_no_error (error);
+
+  g_array_unref (rows);
+  g_ptr_array_unref (sts);
+
+  return NULL;
+}
+
+/*
+ * nc_galaxy_wl_obs_shape_interp_add_interp_outer(): two objects backed by the file of the
+ * fixture, neither of which read it, add the outer interpolant of row 0 and of row 3 at the
+ * same time, from two threads; the file then holds both and the interpolants, the objects
+ * stay backed by it and no temporary file is left. An object that read the file gets the
+ * new outer interpolant in memory too, and an object in memory just holds it.
+ */
+static void
+test_nc_galaxy_wl_obs_shape_interp_add_outer (TestNcGalaxyWLObsShapeInterp *test, gconstpointer pdata)
+{
+  NcmSpectralTensor *st_a        = ncm_spectral_tensor_new (2);
+  NcmSpectralTensor *st_b        = ncm_spectral_tensor_new (3);
+  NcmSpectralTensor *st_c        = ncm_spectral_tensor_new (1);
+  NcGalaxyWLObsShapeInterp *si_a = nc_galaxy_wl_obs_shape_interp_new_from_file (test->filename, TEST_SHAPE_INTERP_HASH, test->source);
+  NcGalaxyWLObsShapeInterp *si_b = nc_galaxy_wl_obs_shape_interp_new_from_file (test->filename, TEST_SHAPE_INTERP_HASH, test->source);
+  NcGalaxyWLObsShapeInterp *si_c;
+  TestAddOuter a = {si_a, 0, st_a};
+  TestAddOuter b = {si_b, 3, st_b};
+  GThread *th_a  = g_thread_new ("add_outer_a", &_test_add_outer_thread, &a);
+  GThread *th_b  = g_thread_new ("add_outer_b", &_test_add_outer_thread, &b);
+  GError *error  = NULL;
+  GDir *dir;
+  const gchar *entry;
+  guint n_entries = 0;
+
+  g_thread_join (th_a);
+  g_thread_join (th_b);
+
+  g_assert_cmpstr (nc_galaxy_wl_obs_shape_interp_peek_filename (si_a), ==, test->filename);
+  g_assert_cmpstr (nc_galaxy_wl_obs_shape_interp_peek_filename (si_b), ==, test->filename);
+
+  si_c = nc_galaxy_wl_obs_shape_interp_new_from_file (test->filename, TEST_SHAPE_INTERP_HASH, test->source);
+  g_assert_cmpuint (ncm_spectral_tensor_get_n_vars (nc_galaxy_wl_obs_shape_interp_peek_interp_outer (si_c, 0, NULL)), ==, 2);
+  g_assert_cmpuint (ncm_spectral_tensor_get_n_vars (nc_galaxy_wl_obs_shape_interp_peek_interp_outer (si_c, 3, NULL)), ==, 3);
+  g_assert_cmpuint (ncm_spectral_tensor_get_n_vars (nc_galaxy_wl_obs_shape_interp_peek_interp (si_c, 0, NULL)), ==, 2);
+  g_assert_cmpuint (ncm_spectral_tensor_get_n_vars (nc_galaxy_wl_obs_shape_interp_peek_interp (si_c, 3, NULL)), ==, 3);
+  g_assert_null (nc_galaxy_wl_obs_shape_interp_peek_interp_outer (si_c, 1, NULL));
+
+  /* si_c read the file: a new outer interpolant of row 0 replaces the one in memory */
+  {
+    GArray *rows   = g_array_new (FALSE, FALSE, sizeof (guint));
+    GPtrArray *sts = g_ptr_array_new ();
+    const guint r0 = 0;
+
+    g_array_append_val (rows, r0);
+    g_ptr_array_add (sts, st_c);
+    nc_galaxy_wl_obs_shape_interp_add_interp_outer (si_c, rows, sts, &error);
+    g_assert_no_error (error);
+    g_assert_true (nc_galaxy_wl_obs_shape_interp_peek_interp_outer (si_c, 0, NULL) == st_c);
+    g_assert_cmpstr (nc_galaxy_wl_obs_shape_interp_peek_filename (si_c), ==, test->filename);
+
+    /* In memory */
+    nc_galaxy_wl_obs_shape_interp_add_interp_outer (test->si, rows, sts, &error);
+    g_assert_no_error (error);
+    g_assert_true (nc_galaxy_wl_obs_shape_interp_peek_interp_outer (test->si, 0, NULL) == st_c);
+    g_assert_null (nc_galaxy_wl_obs_shape_interp_peek_filename (test->si));
+
+    g_array_unref (rows);
+    g_ptr_array_unref (sts);
+  }
+
+  /* Only the file of the fixture in the directory */
+  dir = g_dir_open (test->dir, 0, &error);
+  g_assert_no_error (error);
+
+  while ((entry = g_dir_read_name (dir)) != NULL)
+  {
+    g_assert_cmpstr (entry, ==, "tables.gvar");
+    n_entries++;
+  }
+
+  g_assert_cmpuint (n_entries, ==, 1);
+  g_dir_close (dir);
+
+  nc_galaxy_wl_obs_shape_interp_free (si_a);
+  nc_galaxy_wl_obs_shape_interp_free (si_b);
+  nc_galaxy_wl_obs_shape_interp_free (si_c);
+  ncm_spectral_tensor_free (st_a);
+  ncm_spectral_tensor_free (st_b);
+  ncm_spectral_tensor_free (st_c);
 }
 
 static void

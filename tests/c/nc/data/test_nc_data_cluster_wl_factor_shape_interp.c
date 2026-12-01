@@ -352,7 +352,7 @@ _test_nc_data_cluster_wl_factor_shape_interp_move_halo (TestNcDataClusterWLFacto
  * The outer interpolants of a catalog whose interpolants are in a file
  * (nc_data_cluster_wl_factor_write_shape_interp_file()): after the evaluation that selects the
  * galaxies, nc_data_cluster_wl_factor_write_shape_interp_outer() writes them into the file,
- * which the catalog still refers to, without the temporary file; -2 ln L changes by at most 2
+ * which the catalog still refers to, leaving no other file; -2 ln L changes by at most 2
  * times the number of galaxies times interp-abstol; and the catalog read back from its file,
  * whose interpolants are then read from the file, has the same outer interpolants and gives
  * the same -2 ln L.
@@ -364,16 +364,15 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_file (TestNcDataClusterWLFacto
   NcmData *data     = NCM_DATA (test->dcwlf);
   GError *error     = NULL;
   gchar *dir        = g_dir_make_tmp ("nc_shape_interp_XXXXXX", &error);
-  gchar *tables, *catalog, *part_name;
+  gchar *tables, *catalog;
   NcGalaxyWLObs *obs_file;
   NcGalaxyWLObsShapeInterp *si;
   gdouble m2lnL_0, m2lnL_1, m2lnL_file;
   guint n_built, i;
 
   g_assert_no_error (error);
-  tables    = g_build_filename (dir, "catalog.shape_interp.gvar", NULL);
-  catalog   = g_build_filename (dir, "catalog.gvar", NULL);
-  part_name = g_strconcat (tables, ".part", NULL);
+  tables  = g_build_filename (dir, "catalog.shape_interp.gvar", NULL);
+  catalog = g_build_filename (dir, "catalog.gvar", NULL);
 
   nc_data_cluster_wl_factor_write_shape_interp_file (test->dcwlf, test->mset, test->obs, tables);
   nc_data_cluster_wl_factor_set_obs (test->dcwlf, test->obs);
@@ -384,7 +383,22 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_file (TestNcDataClusterWLFacto
 
   n_built = nc_data_cluster_wl_factor_write_shape_interp_outer (test->dcwlf, test->mset, test->obs, 0.99);
   g_assert_cmpuint (n_built, >, 0);
-  g_assert_false (g_file_test (part_name, G_FILE_TEST_EXISTS));
+  {
+    GDir *d = g_dir_open (dir, 0, &error);
+    const gchar *name;
+    guint n_entries = 0;
+
+    g_assert_no_error (error);
+
+    while ((name = g_dir_read_name (d)) != NULL)
+    {
+      g_assert_cmpstr (name, ==, "catalog.shape_interp.gvar");
+      n_entries++;
+    }
+
+    g_assert_cmpuint (n_entries, ==, 1);
+    g_dir_close (d);
+  }
 
   g_object_get (test->obs, "shape-interp", &si, NULL);
   g_assert_cmpstr (nc_galaxy_wl_obs_shape_interp_peek_filename (si), ==, tables);
@@ -428,7 +442,6 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_file (TestNcDataClusterWLFacto
 
   nc_galaxy_wl_obs_free (obs_file);
   ncm_serialize_free (ser);
-  g_free (part_name);
   g_free (catalog);
   g_free (tables);
   g_free (dir);

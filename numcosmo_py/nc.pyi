@@ -10529,6 +10529,10 @@ class GalaxyShapeFactorSpectral(GalaxyShapeFactorIntrinsic):
     @staticmethod
     def data_get_direct(data: GalaxyShapeFactorData) -> typing.Tuple[int, float]: ...
     @staticmethod
+    def data_peek_interp(
+        data: GalaxyShapeFactorData,
+    ) -> typing.Optional[NumCosmoMath.SpectralTensor]: ...
+    @staticmethod
     def data_peek_interp_outer(
         data: GalaxyShapeFactorData,
     ) -> typing.Optional[NumCosmoMath.SpectralTensor]: ...

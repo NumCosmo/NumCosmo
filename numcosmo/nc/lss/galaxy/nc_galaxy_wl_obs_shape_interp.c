@@ -76,6 +76,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #endif /* NUMCOSMO_GIR_SCAN */
 
 /* *INDENT-OFF* */
@@ -640,7 +642,7 @@ static void _nc_galaxy_wl_obs_shape_interp_store (GVariant *final, const gchar *
  * is written. @si is then backed by the file (nc_galaxy_wl_obs_shape_interp_new_from_file()).
  * The records are mapped and become the entries of the interpolants, in row order, without
  * being parsed, and the file is written through a second mapping, as the file name with the
- * suffix `.part` renamed to the file name: neither the interpolants nor the bytes of the file
+ * suffix `.part.` and six random characters renamed to the file name: neither the interpolants nor the bytes of the file
  * are allocated, and an existing file is replaced, never truncated. Every
  * nc_galaxy_wl_obs_shape_interp_set_interp() must have returned.
  *
@@ -846,17 +848,18 @@ _nc_galaxy_wl_obs_shape_interp_assemble (NcGalaxyWLObsShapeInterp *si, GBytes *a
 }
 
 /*
- * Writes final into filename through a file mapped at its final size, filename with the
- * suffix .part, renamed to filename: the bytes are copied from the mapped records to the
- * mapped output (g_variant_get_data() would allocate them all), and an existing filename is
- * replaced, never truncated, since another object may have it mapped.
+ * Writes final into filename through a file mapped at its final size, a new file next to it
+ * named filename with the suffix .part. and six random characters, renamed to filename: the
+ * bytes are copied from the mapped records to the mapped output (g_variant_get_data() would
+ * allocate them all), an existing filename is replaced, never truncated, since another object
+ * may have it mapped, and two calls for the same filename never write the same file.
  */
 static void
 _nc_galaxy_wl_obs_shape_interp_store (GVariant *final, const gchar *filename, GError **error)
 {
   const gsize out_size = g_variant_get_size (final);
-  gchar *part_name     = g_strconcat (filename, ".part", NULL);
-  const gint fd        = g_open (part_name, O_RDWR | O_CREAT | O_TRUNC, 0666);
+  gchar *part_name     = g_strconcat (filename, ".part.XXXXXX", NULL);
+  const gint fd        = g_mkstemp_full (part_name, O_RDWR, 0666);
   gpointer out;
 
   if (fd < 0)
@@ -1084,6 +1087,40 @@ nc_galaxy_wl_obs_shape_interp_set_interp_outer (NcGalaxyWLObsShapeInterp *si, co
   _nc_galaxy_wl_obs_shape_interp_set_kind (si, NC_GALAXY_WL_OBS_SHAPE_INTERP_KIND_OUTER, i, st, "nc_galaxy_wl_obs_shape_interp_set_interp_outer", error);
 }
 
+/*
+ * Opens filename and takes an exclusive lock (flock()) on the file it names, opening it again
+ * when another writer replaced it in between, so that the lock is on the current file: a
+ * writer holding it reads, merges and renames over the file before the next one reads it.
+ * Returns the descriptor, whose close releases the lock, or -1 with errno set.
+ */
+static gint
+_nc_galaxy_wl_obs_shape_interp_lock_file (const gchar *filename)
+{
+  while (TRUE)
+  {
+    struct stat st_fd, st_path;
+    const gint fd = g_open (filename, O_RDONLY, 0);
+
+    if (fd < 0)
+      return -1;
+
+    if (flock (fd, LOCK_EX) != 0)
+    {
+      const gint err = errno;
+
+      close (fd);
+      errno = err;
+
+      return -1;
+    }
+
+    if ((fstat (fd, &st_fd) == 0) && (stat (filename, &st_path) == 0) && (st_fd.st_dev == st_path.st_dev) && (st_fd.st_ino == st_path.st_ino))
+      return fd;
+
+    close (fd);
+  }
+}
+
 /**
  * nc_galaxy_wl_obs_shape_interp_add_interp_outer:
  * @si: a #NcGalaxyWLObsShapeInterp
@@ -1096,8 +1133,11 @@ nc_galaxy_wl_obs_shape_interp_set_interp_outer (NcGalaxyWLObsShapeInterp *si, co
  * nc_galaxy_wl_obs_shape_interp_set_interp_outer() does. An object backed by a file stays
  * backed by it: the file is written again with them, its other entries (the interpolants, the
  * other outer interpolants, the record and the data hash) copied from the mapped file without
- * being parsed, through the file name with the suffix `.part` renamed to the file name, so
- * that an object that has the file mapped keeps reading the former one; when the object
+ * being parsed, through a new file next to it renamed to the file name, so that an object that
+ * has the file mapped keeps reading the former one. The update holds an exclusive lock
+ * (flock()) on the file from its read to its rename, so that the calls of several objects or
+ * processes on the same file run one after the other, each on the file the former one wrote,
+ * and none loses the outer interpolants of another; when the object
  * already read the file, its interpolants in memory get them too. Only the outer
  * interpolants of @rows are serialized: a catalog whose interpolants are in a file gets its
  * outer interpolants without holding the others in memory.
@@ -1155,8 +1195,9 @@ nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GA
   g_mutex_lock (&si->lock);
 
   {
+    const gint lock_fd  = _nc_galaxy_wl_obs_shape_interp_lock_file (si->filename);
     GError *local_error = NULL;
-    GMappedFile *mfile  = g_mapped_file_new (si->filename, FALSE, &local_error);
+    GMappedFile *mfile  = (lock_fd >= 0) ? g_mapped_file_new (si->filename, FALSE, &local_error) : NULL;
     NcmSerialize *ser   = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
     GHashTable *new_row = g_hash_table_new (g_direct_hash, g_direct_equal);
     GVariant *file_var  = NULL;
@@ -1168,6 +1209,13 @@ nc_galaxy_wl_obs_shape_interp_add_interp_outer (NcGalaxyWLObsShapeInterp *si, GA
     GVariant *value;
     gchar *type_name = NULL;
     gchar *data_hash = NULL;
+
+    if (lock_fd < 0)
+    {
+      ncm_util_set_or_call_error (error, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR, NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FILE,
+                                  "%s: cannot lock %s: %s.", func, si->filename, g_strerror (errno));
+      goto out;
+    }
 
     if (mfile == NULL)
     {
@@ -1280,6 +1328,9 @@ out:
     g_free (data_hash);
     g_hash_table_unref (new_row);
     ncm_serialize_free (ser);
+
+    if (lock_fd >= 0)
+      close (lock_fd);
   }
 
   g_mutex_unlock (&si->lock);
