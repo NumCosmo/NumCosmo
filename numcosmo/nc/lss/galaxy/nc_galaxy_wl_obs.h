@@ -168,6 +168,8 @@ void nc_galaxy_wl_obs_pz_cdf_array (NcGalaxyWLObs *obs, const gdouble z, GArray 
 
 void nc_galaxy_wl_obs_set_shape_interp (NcGalaxyWLObs *obs, const guint i, NcmSpectralTensor *st);
 NcmSpectralTensor *nc_galaxy_wl_obs_peek_shape_interp (NcGalaxyWLObs *obs, const guint i);
+void nc_galaxy_wl_obs_set_shape_interp_outer (NcGalaxyWLObs *obs, const guint i, NcmSpectralTensor *st);
+NcmSpectralTensor *nc_galaxy_wl_obs_peek_shape_interp_outer (NcGalaxyWLObs *obs, const guint i);
 void nc_galaxy_wl_obs_set_shape_interp_source (NcGalaxyWLObs *obs, NcmObjDictStr *source);
 NcmObjDictStr *nc_galaxy_wl_obs_peek_shape_interp_source (NcGalaxyWLObs *obs);
 void nc_galaxy_wl_obs_set_cheb_grid (NcGalaxyWLObs *obs, NcGalaxyWLObsChebGrid *grid);

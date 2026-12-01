@@ -49,6 +49,10 @@ void nc_galaxy_shape_factor_spectral_set_obs_source (NcGalaxyShapeFactorSpectral
 
 void nc_galaxy_shape_factor_spectral_build_interp (NcGalaxyShapeFactorSpectral *gsfs, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max);
 NcmSpectralTensor *nc_galaxy_shape_factor_spectral_data_take_interp (NcGalaxyShapeFactorData *data);
+gboolean nc_galaxy_shape_factor_spectral_build_interp_outer (NcGalaxyShapeFactorSpectral *gsfs, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble t_max);
+guint nc_galaxy_shape_factor_spectral_data_get_direct (NcGalaxyShapeFactorData *data, gdouble *t_direct);
+void nc_galaxy_shape_factor_spectral_data_reset_direct (NcGalaxyShapeFactorData *data);
+NcmSpectralTensor *nc_galaxy_shape_factor_spectral_data_peek_interp_outer (NcGalaxyShapeFactorData *data);
 void nc_galaxy_shape_factor_spectral_set_interp_g_max (NcGalaxyShapeFactorSpectral *gsfs, const gdouble g_max);
 gdouble nc_galaxy_shape_factor_spectral_get_interp_g_max (NcGalaxyShapeFactorSpectral *gsfs);
 void nc_galaxy_shape_factor_spectral_set_interp_abstol (NcGalaxyShapeFactorSpectral *gsfs, const gdouble abstol);

@@ -69,6 +69,8 @@ void nc_galaxy_wl_obs_shape_interp_clear (NcGalaxyWLObsShapeInterp **si);
 
 void nc_galaxy_wl_obs_shape_interp_set_interp (NcGalaxyWLObsShapeInterp *si, const guint i, NcmSpectralTensor *st, GError **error);
 NcmSpectralTensor *nc_galaxy_wl_obs_shape_interp_peek_interp (NcGalaxyWLObsShapeInterp *si, const guint i, GError **error);
+void nc_galaxy_wl_obs_shape_interp_set_interp_outer (NcGalaxyWLObsShapeInterp *si, const guint i, NcmSpectralTensor *st, GError **error);
+NcmSpectralTensor *nc_galaxy_wl_obs_shape_interp_peek_interp_outer (NcGalaxyWLObsShapeInterp *si, const guint i, GError **error);
 void nc_galaxy_wl_obs_shape_interp_set_source (NcGalaxyWLObsShapeInterp *si, NcmObjDictStr *source, GError **error);
 NcmObjDictStr *nc_galaxy_wl_obs_shape_interp_peek_source (NcGalaxyWLObsShapeInterp *si);
 void nc_galaxy_wl_obs_shape_interp_set_data_hash (NcGalaxyWLObsShapeInterp *si, const gchar *data_hash, GError **error);
