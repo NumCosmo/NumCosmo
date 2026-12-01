@@ -43,6 +43,13 @@ G_BEGIN_DECLS
 void _ncm_model_batch_begin (NcmModel *model);
 void _ncm_model_batch_end (NcmModel *model);
 
+/*
+ * Aborts unless the construction of @model ended with the dispatch that sets the
+ * reparametrizations kept by its submodels (NcmModel:reparam): GObject must hold
+ * notifications until the end of g_object_new() and dispatch them then.
+ */
+void _ncm_model_check_ready (NcmModel *model);
+
 G_END_DECLS
 
 #endif /* _NCM_MODEL_PRIVATE_H_ */

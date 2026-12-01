@@ -44,6 +44,14 @@ typedef enum _TestTauPath
   TEST_TAU_PATH_MSET_FPARAMS,
 } TestTauPath;
 
+/* How a test copies the cosmology and its submodels. */
+typedef enum _TestTauCopy
+{
+  TEST_TAU_COPY_DUP_OBJ = 0,
+  TEST_TAU_COPY_YAML,
+  TEST_TAU_COPY_MSET_DUP,
+} TestTauCopy;
+
 /*
  * A cosmology with NcHIReionCamb under NcHIReionCambReparamTau and NcBBNParametrized,
  * with tau_reion = TEST_TAU_INITIAL, and the model set that holds them.
@@ -64,6 +72,9 @@ static void test_nc_hireion_camb_reparam_tau_sibling_edit (TestTau *test, gconst
 static void test_nc_hireion_camb_reparam_tau_joint_fparams (TestTau *test, gconstpointer pdata);
 static void test_nc_hireion_camb_reparam_tau_joint_param_set_vector (TestTau *test, gconstpointer pdata);
 static void test_nc_hireion_camb_reparam_tau_joint_param_set_pi (TestTau *test, gconstpointer pdata);
+static void test_nc_hireion_camb_reparam_tau_copy (TestTau *test, gconstpointer pdata);
+static void test_nc_hireion_camb_reparam_tau_construct_property (void);
+static void test_nc_hireion_camb_reparam_tau_no_host (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -94,6 +105,16 @@ main (gint argc, gchar *argv[])
               &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_joint_param_set_vector, &test_nc_hireion_camb_reparam_tau_free);
   g_test_add ("/nc/hireion_camb_reparam_tau/joint/param_set_pi", TestTau, NULL,
               &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_joint_param_set_pi, &test_nc_hireion_camb_reparam_tau_free);
+
+  g_test_add ("/nc/hireion_camb_reparam_tau/copy/dup_obj", TestTau, GINT_TO_POINTER (TEST_TAU_COPY_DUP_OBJ),
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
+  g_test_add ("/nc/hireion_camb_reparam_tau/copy/yaml", TestTau, GINT_TO_POINTER (TEST_TAU_COPY_YAML),
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
+  g_test_add ("/nc/hireion_camb_reparam_tau/copy/mset_dup", TestTau, GINT_TO_POINTER (TEST_TAU_COPY_MSET_DUP),
+              &test_nc_hireion_camb_reparam_tau_new, &test_nc_hireion_camb_reparam_tau_copy, &test_nc_hireion_camb_reparam_tau_free);
+
+  g_test_add_func ("/nc/hireion_camb_reparam_tau/construct_property", &test_nc_hireion_camb_reparam_tau_construct_property);
+  g_test_add_func ("/nc/hireion_camb_reparam_tau/no_host", &test_nc_hireion_camb_reparam_tau_no_host);
 
   g_test_run ();
 }
@@ -293,5 +314,124 @@ test_nc_hireion_camb_reparam_tau_joint_param_set_pi (TestTau *test, gconstpointe
   g_assert_cmpuint (ncm_model_state_get_pkey (test->reion) - pkey, ==, n_ref);
   ncm_assert_cmpdouble (ncm_model_param_get (test->bbn, NC_BBN_PARAMETRIZED_YP_4HE), ==, 0.30);
   ncm_assert_cmpdouble_e (nc_hireion_get_tau (NC_HIREION (test->reion), test->cosmo), ==, 0.07, TEST_TAU_RELTOL, 0.0);
+}
+
+/*
+ * A copy of the cosmology carries the reparametrization of its reionization model, with
+ * the same tau_reion and z_re, and keeps tau_reion fixed when its own H0 changes.
+ */
+static void
+test_nc_hireion_camb_reparam_tau_copy (TestTau *test, gconstpointer pdata)
+{
+  const TestTauCopy copy = GPOINTER_TO_INT (pdata);
+  NcmSerialize *ser      = ncm_serialize_new (NCM_SERIALIZE_OPT_KEEP_SHARED);
+  const gdouble z_re     = ncm_model_orig_param_get (test->reion, NC_HIREION_CAMB_HII_HEII_Z);
+  NcmMSet *mset_dup      = NULL;
+  NcHICosmo *cosmo_dup   = NULL;
+  NcmModel *reion_dup;
+
+  switch (copy)
+  {
+    case TEST_TAU_COPY_DUP_OBJ:
+      cosmo_dup = NC_HICOSMO (ncm_serialize_dup_obj (ser, G_OBJECT (test->cosmo)));
+      break;
+    case TEST_TAU_COPY_YAML:
+    {
+      gchar *yaml = ncm_serialize_to_yaml (ser, G_OBJECT (test->cosmo));
+
+      ncm_serialize_reset (ser, TRUE);
+      cosmo_dup = NC_HICOSMO (ncm_serialize_from_yaml (ser, yaml));
+      g_free (yaml);
+      break;
+    }
+    case TEST_TAU_COPY_MSET_DUP:
+      mset_dup  = ncm_mset_dup (test->mset, ser);
+      cosmo_dup = NC_HICOSMO (ncm_mset_get (mset_dup, nc_hicosmo_id ()));
+      break;
+    default:
+      g_assert_not_reached ();
+      break;
+  }
+
+  reion_dup = ncm_model_peek_submodel_by_mid (NCM_MODEL (cosmo_dup), nc_hireion_id ());
+
+  g_assert_nonnull (reion_dup);
+  g_assert_true (reion_dup != test->reion);
+  g_assert_true (NC_IS_HIREION_CAMB_REPARAM_TAU (ncm_model_peek_reparam (reion_dup)));
+  ncm_assert_cmpdouble (ncm_model_orig_param_get (reion_dup, NC_HIREION_CAMB_HII_HEII_Z), ==, z_re);
+  ncm_assert_cmpdouble_e (ncm_model_param_get (reion_dup, NC_HIREION_CAMB_HII_HEII_Z), ==, TEST_TAU_INITIAL, TEST_TAU_RELTOL, 0.0);
+
+  ncm_model_param_set (NCM_MODEL (cosmo_dup), NC_HICOSMO_DE_H0, 60.0);
+
+  ncm_assert_cmpdouble_e (nc_hireion_get_tau (NC_HIREION (reion_dup), cosmo_dup), ==, TEST_TAU_INITIAL, TEST_TAU_RELTOL, 0.0);
+  g_assert_cmpfloat (fabs (ncm_model_orig_param_get (reion_dup, NC_HIREION_CAMB_HII_HEII_Z) / z_re - 1.0), >, 1.0e-3);
+
+  ncm_mset_clear (&mset_dup);
+  nc_hicosmo_clear (&cosmo_dup);
+  ncm_serialize_free (ser);
+}
+
+/*
+ * A reparametrization that needs a host, given as a construction property of a model
+ * without one, is kept until that model is attached and its host is constructed.
+ */
+static void
+test_nc_hireion_camb_reparam_tau_construct_property (void)
+{
+  NcHIReionCamb *reion_camb = nc_hireion_camb_new ();
+  NcHIReionCambReparamTau *reparam_tau;
+  NcmModel *reion, *bbn;
+  NcHICosmo *cosmo;
+  NcmReparam *reparam_prop = NULL;
+  gdouble tau;
+
+  reparam_tau = nc_hireion_camb_reparam_tau_new (ncm_model_len (NCM_MODEL (reion_camb)));
+  ncm_model_free (NCM_MODEL (reion_camb));
+
+  reion = g_object_new (NC_TYPE_HIREION_CAMB, "reparam", reparam_tau, NULL);
+  bbn   = NCM_MODEL (nc_bbn_parametrized_new ());
+
+  g_assert_null (ncm_model_peek_reparam (reion));
+  g_object_get (reion, "reparam", &reparam_prop, NULL);
+  g_assert_true (reparam_prop == NCM_REPARAM (reparam_tau));
+  ncm_reparam_clear (&reparam_prop);
+
+  cosmo = g_object_new (NC_TYPE_HICOSMO_DE_XCDM,
+                        "reion", reion,
+                        "bbn", bbn,
+                        NULL);
+
+  g_assert_true (ncm_model_peek_reparam (reion) == NCM_REPARAM (reparam_tau));
+
+  tau = nc_hireion_get_tau (NC_HIREION (reion), cosmo);
+  ncm_assert_cmpdouble_e (ncm_model_param_get (reion, NC_HIREION_CAMB_HII_HEII_Z), ==, tau, TEST_TAU_RELTOL, 0.0);
+
+  ncm_model_param_set (reion, NC_HIREION_CAMB_HII_HEII_Z, TEST_TAU_INITIAL);
+  ncm_assert_cmpdouble_e (nc_hireion_get_tau (NC_HIREION (reion), cosmo), ==, TEST_TAU_INITIAL, TEST_TAU_RELTOL, 0.0);
+
+  nc_hicosmo_free (cosmo);
+  ncm_model_free (reion);
+  ncm_model_free (bbn);
+  ncm_reparam_free (NCM_REPARAM (reparam_tau));
+}
+
+/* ncm_model_set_reparam() on a model without a host reports an error and sets nothing. */
+static void
+test_nc_hireion_camb_reparam_tau_no_host (void)
+{
+  NcmModel *reion                      = NCM_MODEL (nc_hireion_camb_new ());
+  NcHIReionCambReparamTau *reparam_tau = nc_hireion_camb_reparam_tau_new (ncm_model_len (reion));
+  GError *error                        = NULL;
+
+  g_assert_true (ncm_reparam_requires_host (NCM_REPARAM (reparam_tau)));
+
+  ncm_model_set_reparam (reion, NCM_REPARAM (reparam_tau), &error);
+
+  g_assert_error (error, NCM_MODEL_ERROR, NCM_MODEL_ERROR_REPARAM_INCOMPATIBLE);
+  g_assert_null (ncm_model_peek_reparam (reion));
+
+  g_clear_error (&error);
+  ncm_reparam_free (NCM_REPARAM (reparam_tau));
+  ncm_model_free (reion);
 }
 

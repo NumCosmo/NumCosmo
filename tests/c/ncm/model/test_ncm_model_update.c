@@ -100,6 +100,63 @@ test_reparam_count_class_init (TestReparamCountClass *klass)
   reparam_class->old2new = &_test_reparam_count_old2new;
 }
 
+/*
+ * A cosmology whose constructed changes the notification queue of GObject, to reproduce
+ * a GObject that dispatches inside constructed (thaw before chaining up) or never at the
+ * end of g_object_new() (freeze after chaining up).
+ */
+typedef enum _TestCosmoQueueMode
+{
+  TEST_COSMO_QUEUE_KEEP = 0,
+  TEST_COSMO_QUEUE_THAW,
+  TEST_COSMO_QUEUE_FREEZE,
+} TestCosmoQueueMode;
+
+#define TEST_TYPE_COSMO_QUEUE (test_cosmo_queue_get_type ())
+
+/* NcHICosmoDEXcdm declares no autoptr cleanup, which G_DECLARE_FINAL_TYPE requires. */
+typedef struct _TestCosmoQueue
+{
+  NcHICosmoDEXcdm parent_instance;
+} TestCosmoQueue;
+
+typedef struct _TestCosmoQueueClass
+{
+  NcHICosmoDEXcdmClass parent_class;
+} TestCosmoQueueClass;
+
+GType test_cosmo_queue_get_type (void);
+
+G_DEFINE_TYPE (TestCosmoQueue, test_cosmo_queue, NC_TYPE_HICOSMO_DE_XCDM)
+
+static TestCosmoQueueMode test_cosmo_queue_mode = TEST_COSMO_QUEUE_KEEP;
+
+static void
+_test_cosmo_queue_constructed (GObject *object)
+{
+  if (test_cosmo_queue_mode == TEST_COSMO_QUEUE_THAW)
+    g_object_thaw_notify (object);
+
+  /* Chain up : start */
+  G_OBJECT_CLASS (test_cosmo_queue_parent_class)->constructed (object);
+
+  if (test_cosmo_queue_mode == TEST_COSMO_QUEUE_FREEZE)
+    g_object_freeze_notify (object);
+}
+
+static void
+test_cosmo_queue_init (TestCosmoQueue *cq)
+{
+}
+
+static void
+test_cosmo_queue_class_init (TestCosmoQueueClass *klass)
+{
+  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+  object_class->constructed = &_test_cosmo_queue_constructed;
+}
+
 /* A cosmology with its three submodels, and the model set that holds them. */
 typedef struct _TestNcmModelUpdate
 {
@@ -128,6 +185,11 @@ static void test_ncm_model_update_cycle (void);
 static void test_ncm_model_update_cycle_subprocess (void);
 static void test_ncm_model_update_add_input_after_read (void);
 static void test_ncm_model_update_add_input_after_read_subprocess (void);
+static void test_ncm_model_update_queue_keep (void);
+static void test_ncm_model_update_queue_thaw (void);
+static void test_ncm_model_update_queue_thaw_subprocess (void);
+static void test_ncm_model_update_queue_freeze (void);
+static void test_ncm_model_update_queue_freeze_subprocess (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -164,6 +226,11 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/model/update/cycle/subprocess", &test_ncm_model_update_cycle_subprocess);
   g_test_add_func ("/ncm/model/update/add_input_after_read", &test_ncm_model_update_add_input_after_read);
   g_test_add_func ("/ncm/model/update/add_input_after_read/subprocess", &test_ncm_model_update_add_input_after_read_subprocess);
+  g_test_add_func ("/ncm/model/update/queue/keep", &test_ncm_model_update_queue_keep);
+  g_test_add_func ("/ncm/model/update/queue/thaw", &test_ncm_model_update_queue_thaw);
+  g_test_add_func ("/ncm/model/update/queue/thaw/subprocess", &test_ncm_model_update_queue_thaw_subprocess);
+  g_test_add_func ("/ncm/model/update/queue/freeze", &test_ncm_model_update_queue_freeze);
+  g_test_add_func ("/ncm/model/update/queue/freeze/subprocess", &test_ncm_model_update_queue_freeze_subprocess);
 
   g_test_run ();
 }
@@ -556,5 +623,60 @@ test_ncm_model_update_add_input_after_read_subprocess (void)
 
   ncm_model_set_reparam (reion, NCM_REPARAM (rc), NULL);
   ncm_reparam_add_input_model (NCM_REPARAM (rc), nc_bbn_id ());
+}
+
+/* A model built by g_object_new() is added to a model set. */
+static void
+test_ncm_model_update_queue_keep (void)
+{
+  NcmModel *cosmo;
+  NcmMSet *mset;
+
+  test_cosmo_queue_mode = TEST_COSMO_QUEUE_KEEP;
+
+  cosmo = g_object_new (TEST_TYPE_COSMO_QUEUE, NULL);
+  mset  = ncm_mset_new (cosmo, NULL, NULL);
+
+  g_assert_true (ncm_mset_peek (mset, nc_hicosmo_id ()) == cosmo);
+
+  ncm_mset_free (mset);
+  ncm_model_free (cosmo);
+}
+
+static void
+test_ncm_model_update_queue_thaw (void)
+{
+  g_test_trap_subprocess ("/ncm/model/update/queue/thaw/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*dispatched a notification of `TestCosmoQueue' inside its constructed*");
+}
+
+/* Notifications not held during construction: the construction aborts. */
+static void
+test_ncm_model_update_queue_thaw_subprocess (void)
+{
+  test_cosmo_queue_mode = TEST_COSMO_QUEUE_THAW;
+
+  g_object_new (TEST_TYPE_COSMO_QUEUE, NULL);
+}
+
+static void
+test_ncm_model_update_queue_freeze (void)
+{
+  g_test_trap_subprocess ("/ncm/model/update/queue/freeze/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*construction of `TestCosmoQueue' ended without dispatching*");
+}
+
+/* Notifications never dispatched at the end of construction: adding the model aborts. */
+static void
+test_ncm_model_update_queue_freeze_subprocess (void)
+{
+  NcmModel *cosmo;
+
+  test_cosmo_queue_mode = TEST_COSMO_QUEUE_FREEZE;
+
+  cosmo = g_object_new (TEST_TYPE_COSMO_QUEUE, NULL);
+  ncm_mset_new (cosmo, NULL, NULL);
 }
 

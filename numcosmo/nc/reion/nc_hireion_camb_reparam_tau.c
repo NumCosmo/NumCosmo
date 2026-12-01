@@ -91,8 +91,9 @@ nc_hireion_camb_reparam_tau_class_init (NcHIReionCambReparamTauClass *klass)
   object_class->dispose     = &nc_hireion_camb_reparam_tau_dispose;
   object_class->finalize    = &nc_hireion_camb_reparam_tau_finalize;
 
-  reparam_class->old2new = &_nc_hireion_camb_reparam_tau_old2new;
-  reparam_class->new2old = &_nc_hireion_camb_reparam_tau_new2old;
+  reparam_class->old2new       = &_nc_hireion_camb_reparam_tau_old2new;
+  reparam_class->new2old       = &_nc_hireion_camb_reparam_tau_new2old;
+  reparam_class->requires_host = TRUE;
 }
 
 static gboolean

@@ -1157,6 +1157,8 @@ _ncm_mset_set_pos_intern (NcmMSet *mset, NcmModel *model, guint stackpos_id, GEr
     NcmMSetItem *item0;
     guint i;
 
+    _ncm_model_check_ready (model);
+
     if ((stackpos_id > 0) && !(NCM_MODEL_GET_CLASS (model)->can_stack))
     {
       ncm_util_set_or_call_error (error, NCM_MSET_ERROR, NCM_MSET_ERROR_MODEL_NOT_STACKABLE,

@@ -42,8 +42,11 @@
  * parameters increments the pkey (ncm_model_state_get_pkey()) that #NcmModelCtrl
  * compares. A reparametrization that reads the host or another submodel of the host
  * (ncm_reparam_add_input_model()) is converted again when that model changes, see
- * ncm_model_params_update(). Models are combined in an #NcmMSet by their registered
- * model id.
+ * ncm_model_params_update(). A reparametrization whose class requires a host
+ * (ncm_reparam_requires_host()), given as the NcmModel:reparam property of a model
+ * without a constructed host, is kept and set when the host is constructed: at the end
+ * of g_object_new(), after all its properties, see NcmModel:reparam. Models are combined
+ * in an #NcmMSet by their registered model id.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -105,6 +108,16 @@ typedef struct _NcmModelPrivate
   guint batch_depth;
   NcmModelEdit edit;
   gboolean changed;
+
+  /*
+   * Construction of a host, see _ncm_model_dispatch_properties_changed(): a
+   * reparametrization given as property and kept until the host is constructed, whether
+   * the end of construction is still to be dispatched, and whether the notification that
+   * marks it is being queued.
+   */
+  NcmReparam *pending_reparam;
+  gboolean ready_pending;
+  gboolean in_ready_notify;
 } NcmModelPrivate;
 
 enum
@@ -128,6 +141,9 @@ G_DEFINE_QUARK (ncm-model-error, ncm_model_error)
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (NcmModel, ncm_model, G_TYPE_OBJECT)
 
 static gboolean _ncm_model_class_param_was_removed (NcmModelClass *model_class, const gchar *name);
+
+static GParamSpec *_ncm_model_submodel_array_pspec = NULL;
+
 static GArray *_ncm_model_class_removed_indices (NcmModelClass *model_class);
 static gint _ncm_model_cmp_guint (gconstpointer a, gconstpointer b);
 
@@ -186,6 +202,9 @@ ncm_model_init (NcmModel *model)
   self->batch_depth        = 0;
   self->edit               = NCM_MODEL_EDIT_NONE;
   self->changed            = FALSE;
+  self->pending_reparam    = NULL;
+  self->ready_pending      = FALSE;
+  self->in_ready_notify    = FALSE;
 
   g_ptr_array_set_free_func (self->submodel_array, (GDestroyNotify) ncm_model_free);
 }
@@ -311,6 +330,129 @@ _ncm_model_constructed (GObject *object)
     ncm_model_params_set_default (model);
 
     self->constructed = TRUE;
+
+    /* GObject holds this notification until g_object_new() has set every property and
+     * dispatches it then, see _ncm_model_dispatch_properties_changed(). */
+    self->ready_pending   = TRUE;
+    self->in_ready_notify = TRUE;
+    g_object_notify_by_pspec (object, _ncm_model_submodel_array_pspec);
+    self->in_ready_notify = FALSE;
+  }
+}
+
+static void _ncm_model_set_pending_reparams (NcmModel *model);
+
+/*
+ * The end of the construction of @object: the first dispatch after _ncm_model_constructed()
+ * queued its notification, at the end of g_object_new(). It sets the reparametrizations
+ * kept by the submodels (NcmModel:reparam) and chains up. A dispatch while that
+ * notification is being queued means GObject does not hold notifications during
+ * construction, and aborts.
+ */
+static void
+_ncm_model_dispatch_properties_changed (GObject *object, guint n_pspecs, GParamSpec **pspecs)
+{
+  NcmModel *model              = NCM_MODEL (object);
+  NcmModelPrivate * const self = ncm_model_get_instance_private (model);
+
+  if (self->in_ready_notify)
+    g_error ("_ncm_model_dispatch_properties_changed: GObject dispatched a notification of `%s' "
+             "inside its constructed: NcmModel requires notifications to be held until the "
+             "end of g_object_new().", G_OBJECT_TYPE_NAME (object));
+
+  if (self->ready_pending)
+  {
+    self->ready_pending = FALSE;
+    _ncm_model_set_pending_reparams (model);
+  }
+
+  /* Chain up : end */
+  G_OBJECT_CLASS (ncm_model_parent_class)->dispatch_properties_changed (object, n_pspecs, pspecs);
+}
+
+/* Whether @model is attached to a host whose construction has ended. */
+static gboolean
+_ncm_model_host_is_ready (NcmModel *model)
+{
+  NcmModel *host = ncm_model_peek_host (model);
+
+  if (host == NULL)
+  {
+    return FALSE;
+  }
+  else
+  {
+    NcmModelPrivate * const host_self = ncm_model_get_instance_private (host);
+
+    return host_self->constructed && !host_self->ready_pending;
+  }
+}
+
+/* Sets the reparametrization kept by each submodel of @model, see NcmModel:reparam. */
+static void
+_ncm_model_set_pending_reparams (NcmModel *model)
+{
+  NcmModelPrivate * const self = ncm_model_get_instance_private (model);
+  guint i;
+
+  for (i = 0; i < self->submodel_array->len; i++)
+  {
+    NcmModel *submodel                    = g_ptr_array_index (self->submodel_array, i);
+    NcmModelPrivate * const submodel_self = ncm_model_get_instance_private (submodel);
+
+    if (submodel_self->pending_reparam != NULL)
+    {
+      NcmReparam *reparam = submodel_self->pending_reparam;
+
+      submodel_self->pending_reparam = NULL;
+      ncm_model_set_reparam (submodel, reparam, NULL);
+      ncm_reparam_free (reparam);
+    }
+  }
+}
+
+/*
+ * The setter of NcmModel:reparam: keeps a reparametrization that requires a host while
+ * @model has no constructed host, and sets any other one.
+ */
+static void
+_ncm_model_set_reparam_property (NcmModel *model, NcmReparam *reparam)
+{
+  NcmModelPrivate * const self = ncm_model_get_instance_private (model);
+
+  if ((reparam != NULL) && ncm_reparam_requires_host (reparam) && !_ncm_model_host_is_ready (model))
+  {
+    ncm_reparam_ref (reparam);
+    ncm_reparam_clear (&self->pending_reparam);
+    self->pending_reparam = reparam;
+  }
+  else
+  {
+    ncm_model_set_reparam (model, reparam, NULL);
+  }
+}
+
+void
+_ncm_model_check_ready (NcmModel *model)
+{
+  NcmModelPrivate * const self = ncm_model_get_instance_private (model);
+  guint i;
+
+  if (self->ready_pending)
+    g_error ("_ncm_model_check_ready: the construction of `%s' ended without dispatching its "
+             "notifications: NcmModel requires GObject to dispatch them at the end of "
+             "g_object_new().", G_OBJECT_TYPE_NAME (model));
+
+  for (i = 0; i < self->submodel_array->len; i++)
+  {
+    NcmModel *submodel                    = g_ptr_array_index (self->submodel_array, i);
+    NcmModelPrivate * const submodel_self = ncm_model_get_instance_private (submodel);
+
+    if (submodel_self->pending_reparam != NULL)
+      g_error ("_ncm_model_check_ready: the submodel `%s' of `%s' still keeps its "
+               "reparametrization `%s' after the construction of its host.",
+               G_OBJECT_TYPE_NAME (submodel), G_OBJECT_TYPE_NAME (model),
+               G_OBJECT_TYPE_NAME (submodel_self->pending_reparam));
   }
 }
 
@@ -324,6 +466,7 @@ _ncm_model_dispose (GObject *object)
   ncm_vector_clear (&self->p);
 
   ncm_reparam_clear (&self->reparam);
+  ncm_reparam_clear (&self->pending_reparam);
 
   g_clear_pointer (&self->vparam_len,       g_array_unref);
   g_clear_pointer (&self->vparam_pos,       g_array_unref);
@@ -365,7 +508,7 @@ _ncm_model_set_property (GObject *object, guint prop_id, const GValue *value, GP
       _ncm_model_set_sparams_from_dict (model, g_value_get_boxed (value));
       break;
     case PROP_REPARAM:
-      ncm_model_set_reparam (model, g_value_get_object (value), NULL);
+      _ncm_model_set_reparam_property (model, g_value_get_object (value));
       break;
     case PROP_SUBMODEL_ARRAY:
     {
@@ -437,7 +580,7 @@ _ncm_model_get_property (GObject *object, guint prop_id, GValue *value, GParamSp
       break;
     }
     case PROP_REPARAM:
-      g_value_set_object (value, self->reparam);
+      g_value_set_object (value, (self->reparam != NULL) ? self->reparam : self->pending_reparam);
       break;
     case PROP_PTYPES:
       g_value_set_boxed (value, self->ptypes);
@@ -479,11 +622,12 @@ ncm_model_class_init (NcmModelClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
-  object_class->constructed  = &_ncm_model_constructed;
-  object_class->set_property = &_ncm_model_set_property;
-  object_class->get_property = &_ncm_model_get_property;
-  object_class->dispose      = &_ncm_model_dispose;
-  object_class->finalize     = &_ncm_model_finalize;
+  object_class->constructed                 = &_ncm_model_constructed;
+  object_class->set_property                = &_ncm_model_set_property;
+  object_class->get_property                = &_ncm_model_get_property;
+  object_class->dispose                     = &_ncm_model_dispose;
+  object_class->finalize                    = &_ncm_model_finalize;
+  object_class->dispatch_properties_changed = &_ncm_model_dispatch_properties_changed;
 
   klass->valid        = &_ncm_model_valid;
   klass->set_property = NULL;
@@ -604,7 +748,12 @@ ncm_model_class_init (NcmModelClass *klass)
   /**
    * NcmModel:reparam:
    *
-   * The reparametrization, see ncm_model_set_reparam().
+   * The reparametrization, see ncm_model_set_reparam(). A reparametrization whose class
+   * requires a host (ncm_reparam_requires_host()), given to a model without a
+   * constructed host, is kept and read back by this property, while
+   * ncm_model_peek_reparam() returns %NULL. It is set when the host is constructed, at
+   * the end of g_object_new() for the host, after all its properties; a model never
+   * attached keeps it unset.
    */
   g_object_class_install_property (object_class,
                                    PROP_REPARAM,
@@ -619,13 +768,12 @@ ncm_model_class_init (NcmModelClass *klass)
    *
    * The submodels, attached at construction.
    */
-  g_object_class_install_property (object_class,
-                                   PROP_SUBMODEL_ARRAY,
-                                   g_param_spec_boxed ("submodel-array",
-                                                       NULL,
-                                                       "NcmModel array of submodels",
-                                                       NCM_TYPE_OBJ_ARRAY,
-                                                       G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+  _ncm_model_submodel_array_pspec = g_param_spec_boxed ("submodel-array",
+                                                        NULL,
+                                                        "NcmModel array of submodels",
+                                                        NCM_TYPE_OBJ_ARRAY,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB);
+  g_object_class_install_property (object_class, PROP_SUBMODEL_ARRAY, _ncm_model_submodel_array_pspec);
   klass->add_submodel = &_ncm_model_add_submodel;
 }
 
@@ -1594,8 +1742,10 @@ static void _ncm_model_update_order_build (NcmModel *host);
  * length when it carries nothing but descriptions of existing parameters; one written
  * before a parameter was removed (ncm_model_class_add_removed_param()) has its
  * descriptions moved to the current indices. It cannot be removed: %NULL does nothing on
- * a model without one and aborts on a model with one. Aborts when the input models
- * declared by the reparametrizations of the host and of its submodels
+ * a model without one and aborts on a model with one. Reports an error when @reparam
+ * requires a host (ncm_reparam_requires_host()) and @model is not attached to one; the
+ * NcmModel:reparam property keeps such a reparametrization instead. Aborts when the
+ * input models declared by the reparametrizations of the host and of its submodels
  * (ncm_reparam_add_input_model()) depend on each other in a cycle.
  */
 void
@@ -1616,6 +1766,16 @@ ncm_model_set_reparam (NcmModel *model, NcmReparam *reparam, GError **error)
       ncm_util_set_or_call_error (error, NCM_MODEL_ERROR, NCM_MODEL_ERROR_REPARAM_INCOMPATIBLE,
                                   "ncm_model_set_reparam: model `%s' is not compatible with the reparametrization `%s'",
                                   g_type_name (G_OBJECT_TYPE (model)), g_type_name (compat_type));
+
+      return;
+    }
+
+    if (ncm_reparam_requires_host (reparam) && (ncm_model_peek_host (model) == NULL))
+    {
+      ncm_util_set_or_call_error (error, NCM_MODEL_ERROR, NCM_MODEL_ERROR_REPARAM_INCOMPATIBLE,
+                                  "ncm_model_set_reparam: the reparametrization `%s' requires a host, "
+                                  "and model `%s' is not attached to one.",
+                                  g_type_name (G_OBJECT_TYPE (reparam)), g_type_name (G_OBJECT_TYPE (model)));
 
       return;
     }
@@ -1659,6 +1819,7 @@ ncm_model_set_reparam (NcmModel *model, NcmReparam *reparam, GError **error)
     ncm_reparam_old2new (self->reparam, model);
 
     ncm_reparam_clear (&resized);
+    ncm_reparam_clear (&self->pending_reparam);
 
     _ncm_model_update_order_build (_ncm_model_peek_update_host (model));
   }
@@ -4092,6 +4253,9 @@ _ncm_model_add_submodel (NcmModel *model, NcmModel *submodel)
   g_weak_ref_set (&submodel_self->host_wr, model);
 
   _ncm_model_update_order_build (model);
+
+  if (self->constructed && !self->ready_pending)
+    _ncm_model_set_pending_reparams (model);
 }
 
 static gboolean
