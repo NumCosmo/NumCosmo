@@ -119,7 +119,9 @@ void ncm_data_inv_cov_UH (NcmData *data, NcmMSet *mset, NcmMatrix *H);
 void ncm_data_inv_cov_Uf (NcmData *data, NcmMSet *mset, NcmVector *f);
 
 void ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM);
+void ncm_data_fisher_matrix_full (NcmData *data, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM);
 void ncm_data_fisher_matrix_bias (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmMatrix **IM, NcmVector **delta_theta);
+void ncm_data_fisher_matrix_bias_full (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM, NcmVector **delta_theta);
 
 #define NCM_DATA_RESAMPLE_RNG_NAME "data_resample"
 

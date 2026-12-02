@@ -111,6 +111,14 @@
     "nick": "int",
     "type": "Ncm.DataPoissonType"
   },
+  "NCM_DIFF_METHOD_RICHARDSON_CENTRAL": {
+    "nick": "richardson-central",
+    "type": "Ncm.DiffMethod"
+  },
+  "NCM_DIFF_METHOD_RICHARDSON_FORWARD": {
+    "nick": "richardson-forward",
+    "type": "Ncm.DiffMethod"
+  },
   "NCM_FIT_ESMCMC_WALKER_APES_KTYPE_AUTO": {
     "nick": "auto",
     "type": "Ncm.FitESMCMCWalkerAPESKType"
