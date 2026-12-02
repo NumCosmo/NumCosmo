@@ -246,6 +246,11 @@ typedef struct _NcDataClusterWLFactorPrivate
   gdouble grid_z_cl;
   gdouble grid_z_max;
 
+  /* 1/Sigma_cr of the lens at the nodes of z_nodes, the rows of the galaxies one after the
+   * other (sc_inv_off: the first entry of each galaxy), kept with the grid and the lens geometry */
+  GArray *sc_inv_nodes; /* gdouble */
+  GArray *sc_inv_off; /* guint */
+
   /*
    * The position and redshift integrands in the linear domain, counterparts of
    * integ_pos/integ_z below: integ_pos_lin for the CHEB_WEIGHTS evaluation and
@@ -361,6 +366,7 @@ static GList *_galaxy_required_columns (NcDataClusterWLFactorGalaxy *gal);
 static void _galaxy_clear (gpointer data);
 static NcmVector *_cheb_grid_view (NcDataClusterWLFactorPrivate *self, const guint gal_i);
 static gdouble _cheb_grid_z_max (NcDataClusterWLFactorPrivate *self);
+static void _sc_inv_nodes_fill (NcDataClusterWLFactorPrivate *self);
 
 static void
 _step_pos (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal, guint gal_i)
@@ -674,6 +680,8 @@ static void
 _cheb_grid_clear (NcDataClusterWLFactorPrivate *self)
 {
   g_ptr_array_set_size (self->z_nodes, 0);
+  g_array_set_size (self->sc_inv_nodes, 0);
+  g_array_set_size (self->sc_inv_off, 0);
   nc_galaxy_wl_obs_cheb_grid_clear (&self->cheb_grid);
   self->grid_z_cl  = GSL_NAN;
   self->grid_z_max = GSL_NAN;
@@ -826,10 +834,12 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
   self->force_data_prepare = FALSE;
   self->shared_duplicate   = FALSE;
 
-  self->cheb_grid  = NULL;
-  self->z_nodes    = g_ptr_array_new_with_free_func (&_z_nodes_free_entry);
-  self->grid_z_cl  = GSL_NAN;
-  self->grid_z_max = GSL_NAN;
+  self->cheb_grid    = NULL;
+  self->z_nodes      = g_ptr_array_new_with_free_func (&_z_nodes_free_entry);
+  self->grid_z_cl    = GSL_NAN;
+  self->grid_z_max   = GSL_NAN;
+  self->sc_inv_nodes = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  self->sc_inv_off   = g_array_new (FALSE, FALSE, sizeof (guint));
 
   self->integ_pos_lin = NULL;
   self->integ_z_lin   = NULL;
@@ -1060,6 +1070,8 @@ _nc_data_cluster_wl_factor_dispose (GObject *object)
 
   g_clear_pointer (&self->z_nodes, g_ptr_array_unref);
   nc_galaxy_wl_obs_cheb_grid_clear (&self->cheb_grid);
+  g_clear_pointer (&self->sc_inv_nodes, g_array_unref);
+  g_clear_pointer (&self->sc_inv_off, g_array_unref);
 
   /* Chain up: end */
   G_OBJECT_CLASS (nc_data_cluster_wl_factor_parent_class)->dispose (object);
@@ -1466,6 +1478,45 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
       nc_wl_cluster_lens_prepare_sigma_crit_inv (nc_galaxy_halo_wl_peek_lens (self->halo_wl),
                                                  NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ())),
                                                  self->grid_z_max);
+
+    _sc_inv_nodes_fill (self);
+  }
+}
+
+/* 1/Sigma_cr at every node behind the lens (zero at the others), in the order of z_nodes */
+static void
+_sc_inv_nodes_fill (NcDataClusterWLFactorPrivate *self)
+{
+  const guint n_gal = self->z_nodes->len;
+  guint n_all       = 0;
+  guint i, j;
+
+  g_array_set_size (self->sc_inv_off, n_gal);
+
+  for (i = 0; i < n_gal; i++)
+  {
+    g_array_index (self->sc_inv_off, guint, i) = n_all;
+    n_all                                     += ncm_vector_len (g_ptr_array_index (self->z_nodes, i));
+  }
+
+  g_array_set_size (self->sc_inv_nodes, n_all);
+
+  {
+    NcmSpectralPanels *sc_inv = (self->grid_z_max > self->z_cl) ? nc_wl_cluster_lens_peek_sigma_crit_inv (nc_galaxy_halo_wl_peek_lens (self->halo_wl)) : NULL;
+    gdouble *out              = &g_array_index (self->sc_inv_nodes, gdouble, 0);
+
+    for (i = 0; i < n_gal; i++)
+    {
+      NcmVector *z_nodes = g_ptr_array_index (self->z_nodes, i);
+      gdouble *row       = out + g_array_index (self->sc_inv_off, guint, i);
+
+      for (j = 0; j < ncm_vector_len (z_nodes); j++)
+      {
+        const gdouble z = ncm_vector_get (z_nodes, j);
+
+        row[j] = ((sc_inv != NULL) && (z > self->z_cl)) ? ncm_spectral_panels_eval_row (sc_inv, 0, z) : 0.0;
+      }
+    }
   }
 }
 
@@ -1699,7 +1750,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
   NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
   NcGalaxyShapeFactorData *s_data  = gal->s_data;
   NcGalaxyHaloWLData *h_data       = _galaxy_at (self, gal_i)->h_data;
-  NcmSpectralPanels *sc_inv        = nc_wl_cluster_lens_peek_sigma_crit_inv (nc_galaxy_halo_wl_peek_lens (self->halo_wl));
+  const gdouble *sc_inv            = &g_array_index (self->sc_inv_nodes, gdouble, g_array_index (self->sc_inv_off, guint, gal_i));
   const gdouble b_1                = s_data->c1;
   const gdouble b_2                = s_data->c2;
   const gdouble m                  = s_data->m;
@@ -1748,7 +1799,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
     gdouble *t = ncm_vector_data (out) + j_first;
 
     for (j = 0; j < n_behind; j++)
-      t[j] = (1.0 + m) * nc_wl_cluster_lens_reduced_shear (sigma, mean_sigma, ncm_spectral_panels_eval_row (sc_inv, 0, ncm_vector_get (z_nodes, j_first + j)));
+      t[j] = (1.0 + m) * nc_wl_cluster_lens_reduced_shear (sigma, mean_sigma, sc_inv[j_first + j]);
 
     if (nc_galaxy_shape_factor_integrand_eval_line (self->integ_shape, s_data, workspace, n_behind, t, rot_re, rot_im, b_1, b_2, want_log, t))
       return;
@@ -1765,7 +1816,7 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
     {
       if (ncm_vector_get (z_nodes, j) > self->z_cl)
       {
-        const gdouble t_j = (1.0 + m) * nc_wl_cluster_lens_reduced_shear (sigma, mean_sigma, ncm_spectral_panels_eval_row (sc_inv, 0, ncm_vector_get (z_nodes, j)));
+        const gdouble t_j = (1.0 + m) * nc_wl_cluster_lens_reduced_shear (sigma, mean_sigma, sc_inv[j]);
 
         g_1[c] = b_1 + t_j * rot_re;
         g_2[c] = b_2 + t_j * rot_im;
