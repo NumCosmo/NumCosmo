@@ -185,6 +185,8 @@ void test_ncm_diff_sc_Hessian_one (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_sc_Hessian_domain (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_sc_Hessian_unresolved (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_sc_Hessian_edge (TestNcmDiff *test, gconstpointer pdata);
+void test_ncm_diff_sc_Hessian_window (TestNcmDiff *test, gconstpointer pdata);
+void test_ncm_diff_sc_Hessian_narrow (TestNcmDiff *test, gconstpointer pdata);
 
 void test_ncm_diff_traps (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_invalid_st (TestNcmDiff *test, gconstpointer pdata);
@@ -380,6 +382,10 @@ main (gint argc, gchar *argv[])
   _test_ncm_diff_add ("/ncm/diff/sc/Hessian/N_to_1/unresolved", NULL, &test_ncm_diff_sc_Hessian_unresolved);
 
   _test_ncm_diff_add ("/ncm/diff/sc/Hessian/N_to_1/edge", NULL, &test_ncm_diff_sc_Hessian_edge);
+
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/Hessian/N_to_1/window", 0, &test_ncm_diff_sc_Hessian_window);
+
+  _test_ncm_diff_add ("/ncm/diff/sc/Hessian/N_to_1/narrow", NULL, &test_ncm_diff_sc_Hessian_narrow);
 
   _test_ncm_diff_add ("/ncm/diff/traps", NULL, &test_ncm_diff_traps);
 
@@ -3641,6 +3647,110 @@ test_ncm_diff_sc_Hessian_edge (TestNcmDiff *test, gconstpointer pdata)
   g_array_unref (df_a);
   g_array_unref (err_a);
   g_array_unref (x_a);
+  ncm_vector_free (lb);
+  ncm_vector_free (ub);
+}
+
+/*
+ * A domain that does not limit the boxes causes no fallback: with values of stated
+ * precision 1.0e-3 and NcmDiff:spectral-window 1 the boxes have half-widths 1 and the
+ * estimates are above 1.0e-3 of the derivatives. The Hessian [[2, 0], [0, 2]] is the
+ * spectral one, inside its estimates, with no warning.
+ */
+void
+test_ncm_diff_sc_Hessian_window (TestNcmDiff *test, gconstpointer pdata)
+{
+  const gdouble p[2]    = {1.0, 0.5};
+  const gdouble hess[4] = {2.0, 0.0, 0.0, 2.0};
+  NcmDiff *diff         = test->diff;
+  NcmVector *lb         = ncm_vector_new (2);
+  NcmVector *ub         = ncm_vector_new (2);
+  GArray *x_a           = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *err_a         = NULL;
+  GArray *df_a;
+  guint i;
+
+  g_array_append_vals (x_a, p, 2);
+  ncm_vector_set_all (lb, -1.0e4);
+  ncm_vector_set_all (ub, 1.0e4);
+
+  ncm_diff_set_domain (diff, lb, ub);
+  ncm_diff_set_func_abs_precision (diff, 1.0e-3);
+  ncm_diff_set_spectral_window (diff, 1.0);
+
+  df_a = ncm_diff_sc_Hessian_N_to_1 (diff, x_a, &_test_ncm_diff_rough, NULL, &err_a);
+
+  for (i = 0; i < 4; i++)
+  {
+    g_test_message ("entry %u: % .15e exact % .15e err %.2e", i, g_array_index (df_a, gdouble, i), hess[i], g_array_index (err_a, gdouble, i));
+    ncm_assert_cmpdouble_e (g_array_index (df_a, gdouble, i), ==, hess[i], 0.0, g_array_index (err_a, gdouble, i));
+    g_assert_cmpfloat (g_array_index (err_a, gdouble, i), >, 1.0e-3 * 2.0);
+  }
+
+  ncm_diff_set_spectral_window (diff, 256.0);
+  ncm_diff_set_func_abs_precision (diff, 0.0);
+  ncm_diff_clear_domain (diff);
+  g_array_unref (df_a);
+  g_array_unref (err_a);
+  g_array_unref (x_a);
+  ncm_vector_free (lb);
+  ncm_vector_free (ub);
+}
+
+/*
+ * A domain of 2.0e-7 around a point at 1.0e3 limits the boxes to half-widths of 1.0e-7,
+ * where the rounding of the points leaves estimates above 1.0e-3 of the derivatives: the
+ * call returns the Richardson Hessian, here with the scales 1.0e-7, whose steps fit in
+ * the domain.
+ */
+void
+test_ncm_diff_sc_Hessian_narrow (TestNcmDiff *test, gconstpointer pdata)
+{
+  TestNcmDiffScaled sc = {
+    {
+      1.0e3, 1.0e3
+    }, {
+      1.0, 1.0
+    }, {
+      0.0, 0.0
+    }
+  };
+  NcmDiff *diff    = test->diff;
+  NcmVector *lb    = ncm_vector_new (2);
+  NcmVector *ub    = ncm_vector_new (2);
+  GArray *x_a      = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *scale_a  = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *err_a    = NULL;
+  GArray *err_rf_a = NULL;
+  GArray *df_a, *df_rf_a;
+  guint i;
+
+  g_array_append_vals (x_a, sc.x0, 2);
+  g_array_set_size (scale_a, 2);
+  g_array_index (scale_a, gdouble, 0) = 1.0e-7;
+  g_array_index (scale_a, gdouble, 1) = 1.0e-7;
+  ncm_vector_set_all (lb, 1.0e3 - 2.0e-7);
+  ncm_vector_set_all (ub, 1.0e3 + 2.0e-7);
+
+  ncm_diff_set_domain (diff, lb, ub);
+  ncm_diff_set_domain_warnings (diff, FALSE);
+
+  df_a    = ncm_diff_sc_Hessian_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, &sc, &err_a);
+  df_rf_a = ncm_diff_rf_Hessian_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, &sc, &err_rf_a);
+
+  for (i = 0; i < 4; i++)
+  {
+    g_assert_cmpfloat (g_array_index (df_a, gdouble, i), ==, g_array_index (df_rf_a, gdouble, i));
+    g_assert_cmpfloat (g_array_index (err_a, gdouble, i), ==, g_array_index (err_rf_a, gdouble, i));
+  }
+
+  ncm_diff_clear_domain (diff);
+  g_array_unref (df_a);
+  g_array_unref (err_a);
+  g_array_unref (df_rf_a);
+  g_array_unref (err_rf_a);
+  g_array_unref (x_a);
+  g_array_unref (scale_a);
   ncm_vector_free (lb);
   ncm_vector_free (ub);
 }
