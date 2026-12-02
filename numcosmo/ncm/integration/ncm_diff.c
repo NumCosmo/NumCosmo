@@ -78,7 +78,8 @@
  * arbitrary origin, the functions ending in `_scaled` take the scale $s_i$ of
  * each coordinate from the caller: the initial step is #NcmDiff:ini-h $s_i$
  * and it is increased by factors of #NcmDiff:richardson-step up to $r_s^3$
- * #NcmDiff:ini-h $s_i$.
+ * #NcmDiff:ini-h $s_i$. Every Richardson function of $N$ variables has such a
+ * form; a function of one variable is the case $N = 1$.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -4066,7 +4067,30 @@ _ncm_diff_scale_data (const gchar *func, GArray *x_a, GArray *scale_a)
 GArray *
 ncm_diff_rc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, NULL, x_a->len, dim, f, user_data, Eerr);
+  return ncm_diff_rc_d1_N_to_M_scaled (diff, x_a, NULL, dim, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d1_N_to_M_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @dim: dimension of @f
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_rc_d1_N_to_M() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d1_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d1_N_to_M_scaled", x_a, scale_a);
+
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, scale, x_a->len, dim, f, user_data, Eerr);
 }
 
 /**
@@ -4088,7 +4112,30 @@ ncm_diff_rc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncN
 GArray *
 ncm_diff_rc_d2_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, NULL, x_a->len, dim, f, user_data, Eerr);
+  return ncm_diff_rc_d2_N_to_M_scaled (diff, x_a, NULL, dim, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d2_N_to_M_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @dim: dimension of @f
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the second derivatives as ncm_diff_rc_d2_N_to_M() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d2_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d2_N_to_M_scaled", x_a, scale_a);
+
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, scale, x_a->len, dim, f, user_data, Eerr);
 }
 
 typedef struct _NcmDiffFuncParams
@@ -4337,10 +4384,30 @@ ncm_diff_rf_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDi
 GArray *
 ncm_diff_rc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_rc_d1_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d1_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_rc_d1_N_to_1() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d1_N_to_1_scaled", x_a, scale_a);
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
 
-
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, NULL, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, scale, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
 }
 
 /**
@@ -4360,10 +4427,30 @@ ncm_diff_rc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer u
 GArray *
 ncm_diff_rc_d2_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_rc_d2_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d2_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the second derivatives as ncm_diff_rc_d2_N_to_1() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d2_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d2_N_to_1_scaled", x_a, scale_a);
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
 
-
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, NULL, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, scale, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
 }
 
 /**

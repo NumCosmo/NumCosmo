@@ -311,11 +311,33 @@ _ncm_data_check_fisher_matrix (NcmData *data, NcmMatrix **IM, const guint fparam
              ncm_data_peek_desc (data), ncm_matrix_nrows (*IM), ncm_matrix_ncols (*IM), fparams_len);
 }
 
+static void _ncm_data_fisher_matrix_diff (NcmData *data, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM);
+static void _ncm_data_fisher_matrix_bias_diff (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM, NcmVector **delta_theta);
+
+/* The default fisher_matrix: the derivatives by the central method on the NcmDiff of @data. */
 static void
 _ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM)
 {
   NcmDataPrivate * const self = ncm_data_get_instance_private (data);
-  const guint fparams_len     = ncm_mset_fparams_len (mset);
+
+  _ncm_data_fisher_matrix_diff (data, mset, self->diff, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, IM);
+}
+
+/* The default fisher_matrix_bias: the derivatives by the central method on the NcmDiff of @data. */
+static void
+_ncm_data_fisher_matrix_bias (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmMatrix **IM, NcmVector **delta_theta)
+{
+  NcmDataPrivate * const self = ncm_data_get_instance_private (data);
+
+  _ncm_data_fisher_matrix_bias_diff (data, mset, f_true, self->diff, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, IM, delta_theta);
+}
+
+static GArray *_ncm_data_diff_mean (NcmData *data, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, GArray *x_a, const guint dim);
+
+static void
+_ncm_data_fisher_matrix_diff (NcmData *data, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM)
+{
+  const guint fparams_len = ncm_mset_fparams_len (mset);
 
   if (fparams_len == 0)
   {
@@ -323,22 +345,16 @@ _ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM)
   }
   else
   {
-    NcmVector *x_v     = ncm_vector_new (fparams_len);
-    NcmDataDiffArg arg = {mset, data};
-    const guint dim    = ncm_data_get_length (data);
+    NcmVector *x_v  = ncm_vector_new (fparams_len);
+    const guint dim = ncm_data_get_length (data);
 
     _ncm_data_check_fisher_matrix (data, IM, fparams_len);
 
     ncm_mset_fparams_get_vector (mset, x_v);
     {
-      GArray *x_a     = ncm_vector_dup_array (x_v);
-      GArray *scale_a = NULL;
-      GArray *dmu_a;
-      NcmMatrix *dmu;
-
-      ncm_mset_fparams_get_scales (mset, &scale_a);
-      dmu_a = ncm_diff_rf_d1_N_to_M_scaled (self->diff, x_a, scale_a, dim, _ncm_data_diff_f, &arg, NULL);
-      dmu   = ncm_matrix_new_array (dmu_a, dim);
+      GArray *x_a    = ncm_vector_dup_array (x_v);
+      GArray *dmu_a  = _ncm_data_diff_mean (data, mset, diff, method, x_a, dim);
+      NcmMatrix *dmu = ncm_matrix_new_array (dmu_a, dim);
 
       /* The derivative leaves the free parameters at its last step; the covariance
        * must be evaluated at the point itself. */
@@ -349,7 +365,6 @@ _ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM)
       ncm_matrix_dgemm (*IM, 'N', 'T', 1.0, dmu, dmu, 0.0);
 
       g_array_unref (dmu_a);
-      g_array_unref (scale_a);
       g_array_unref (x_a);
       ncm_matrix_free (dmu);
     }
@@ -358,10 +373,9 @@ _ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM)
 }
 
 static void
-_ncm_data_fisher_matrix_bias (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmMatrix **IM, NcmVector **delta_theta)
+_ncm_data_fisher_matrix_bias_diff (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM, NcmVector **delta_theta)
 {
-  NcmDataPrivate * const self = ncm_data_get_instance_private (data);
-  const guint fparams_len     = ncm_mset_fparams_len (mset);
+  const guint fparams_len = ncm_mset_fparams_len (mset);
 
   if (fparams_len == 0)
   {
@@ -370,9 +384,8 @@ _ncm_data_fisher_matrix_bias (NcmData *data, NcmMSet *mset, NcmVector *f_true, N
   }
   else
   {
-    NcmVector *x_v     = ncm_vector_new (fparams_len);
-    NcmDataDiffArg arg = {mset, data};
-    const guint dim    = ncm_data_get_length (data);
+    NcmVector *x_v  = ncm_vector_new (fparams_len);
+    const guint dim = ncm_data_get_length (data);
 
     _ncm_data_check_fisher_matrix (data, IM, fparams_len);
 
@@ -389,15 +402,10 @@ _ncm_data_fisher_matrix_bias (NcmData *data, NcmMSet *mset, NcmVector *f_true, N
 
     ncm_mset_fparams_get_vector (mset, x_v);
     {
-      GArray *x_a     = ncm_vector_dup_array (x_v);
-      GArray *scale_a = NULL;
-      NcmVector *mu   = ncm_vector_new (dim);
-      GArray *dmu_a;
-      NcmMatrix *dmu;
-
-      ncm_mset_fparams_get_scales (mset, &scale_a);
-      dmu_a = ncm_diff_rf_d1_N_to_M_scaled (self->diff, x_a, scale_a, dim, _ncm_data_diff_f, &arg, NULL);
-      dmu   = ncm_matrix_new_array (dmu_a, dim);
+      GArray *x_a    = ncm_vector_dup_array (x_v);
+      GArray *dmu_a  = _ncm_data_diff_mean (data, mset, diff, method, x_a, dim);
+      NcmMatrix *dmu = ncm_matrix_new_array (dmu_a, dim);
+      NcmVector *mu  = ncm_vector_new (dim);
 
       /* The derivative leaves the free parameters at its last step; the mean and the
        * covariance must be evaluated at the point itself. */
@@ -414,13 +422,44 @@ _ncm_data_fisher_matrix_bias (NcmData *data, NcmMSet *mset, NcmVector *f_true, N
       ncm_matrix_update_vector (dmu, 'N', -1.0, mu, 0.0, *delta_theta);
 
       g_array_unref (dmu_a);
-      g_array_unref (scale_a);
       g_array_unref (x_a);
       ncm_matrix_free (dmu);
       ncm_vector_free (mu);
     }
     ncm_vector_free (x_v);
   }
+}
+
+/*
+ * The derivatives of the mean of @data with respect to the free parameters at @x_a, by
+ * @method on @diff with the scales of the free parameters: one vector of @dim values per
+ * free parameter, in a new array. The free parameters are left at the last step.
+ */
+static GArray *
+_ncm_data_diff_mean (NcmData *data, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, GArray *x_a, const guint dim)
+{
+  NcmDataDiffArg arg = {mset, data};
+  GArray *scale_a    = NULL;
+  GArray *dmu_a      = NULL;
+
+  ncm_mset_fparams_get_scales (mset, &scale_a);
+
+  switch (method)
+  {
+    case NCM_DIFF_METHOD_RICHARDSON_FORWARD:
+      dmu_a = ncm_diff_rf_d1_N_to_M_scaled (diff, x_a, scale_a, dim, _ncm_data_diff_f, &arg, NULL);
+      break;
+    case NCM_DIFF_METHOD_RICHARDSON_CENTRAL:
+      dmu_a = ncm_diff_rc_d1_N_to_M_scaled (diff, x_a, scale_a, dim, _ncm_data_diff_f, &arg, NULL);
+      break;
+    default:                   /* LCOV_EXCL_LINE */
+      g_assert_not_reached (); /* LCOV_EXCL_LINE */
+      break;                   /* LCOV_EXCL_LINE */
+  }
+
+  g_array_unref (scale_a);
+
+  return dmu_a;
 }
 
 /**
@@ -1044,19 +1083,48 @@ ncm_data_inv_cov_Uf (NcmData *data, NcmMSet *mset, NcmVector *f)
  * Without free parameters *@IM is freed and set to %NULL. The Fisher matrix is
  * additive: those of uncorrelated data sets add up. The default implementation
  * differentiates the mean of the data with #NcmDiff, with the scale of each free
- * parameter (#NcmSParam:scale) as the scale of its coordinate.
+ * parameter (#NcmSParam:scale) as the scale of its coordinate, by the central method
+ * (#NCM_DIFF_METHOD_RICHARDSON_CENTRAL) on an #NcmDiff with the default settings;
+ * ncm_data_fisher_matrix_full() takes the method and the #NcmDiff.
  *
  */
 void
 ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM)
 {
+  ncm_data_fisher_matrix_full (data, mset, NULL, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, IM);
+}
+
+/**
+ * ncm_data_fisher_matrix_full:
+ * @data: a #NcmData
+ * @mset: a #NcmMSet
+ * @diff: (nullable): the #NcmDiff of the derivatives, or %NULL for that of @data
+ * @method: the #NcmDiffMethod of the derivatives
+ * @IM: (inout) (allow-none) (transfer full): the Fisher matrix
+ *
+ * Calculates the Fisher-information matrix as ncm_data_fisher_matrix() does, with the
+ * derivatives of the mean computed by @method on @diff, whose settings (for example
+ * #NcmDiff:ini-h and #NcmDiff:func-precision) apply. #NCM_DIFF_METHOD_RICHARDSON_FORWARD
+ * takes fewer evaluations of the mean and has a larger error. A class with its own
+ * fisher_matrix method takes no such derivative and ignores @diff and @method.
+ *
+ */
+void
+ncm_data_fisher_matrix_full (NcmData *data, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM)
+{
+  NcmDataPrivate * const self = ncm_data_get_instance_private (data);
+  NcmDataClass *data_class    = NCM_DATA_GET_CLASS (data);
+
   ncm_data_prepare (data, mset);
 
-  if (NCM_DATA_GET_CLASS (data)->fisher_matrix == NULL)
+  if (data_class->fisher_matrix == NULL)
     g_error ("ncm_data_fisher_matrix: The data (%s) does not implement fisher_matrix.",
              ncm_data_peek_desc (data));
 
-  NCM_DATA_GET_CLASS (data)->fisher_matrix (data, mset, IM);
+  if (data_class->fisher_matrix == &_ncm_data_fisher_matrix)
+    _ncm_data_fisher_matrix_diff (data, mset, (diff != NULL) ? diff : self->diff, method, IM);
+  else
+    data_class->fisher_matrix (data, mset, IM);
 }
 
 /**
@@ -1071,18 +1139,47 @@ ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM)
  * parameter shift @delta_theta obtained when the true mean is @f_true, which must
  * have ncm_data_get_length() components. *@delta_theta is allocated when %NULL and
  * overwritten otherwise; without free parameters both are freed and set to %NULL.
- * Both quantities are additive over uncorrelated data sets.
+ * Both quantities are additive over uncorrelated data sets. The derivatives are those of
+ * ncm_data_fisher_matrix(); ncm_data_fisher_matrix_bias_full() takes their method and
+ * #NcmDiff.
  *
  */
 void
 ncm_data_fisher_matrix_bias (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmMatrix **IM, NcmVector **delta_theta)
 {
+  ncm_data_fisher_matrix_bias_full (data, mset, f_true, NULL, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, IM, delta_theta);
+}
+
+/**
+ * ncm_data_fisher_matrix_bias_full:
+ * @data: a #NcmData
+ * @mset: a #NcmMSet
+ * @f_true: a #NcmVector
+ * @diff: (nullable): the #NcmDiff of the derivatives, or %NULL for that of @data
+ * @method: the #NcmDiffMethod of the derivatives
+ * @IM: (inout) (allow-none) (transfer full): the Fisher matrix
+ * @delta_theta: (inout) (allow-none) (transfer full): the parameter shift vector
+ *
+ * Calculates the Fisher-information matrix and the parameter shift as
+ * ncm_data_fisher_matrix_bias() does, with the derivatives of the mean computed by
+ * @method on @diff as in ncm_data_fisher_matrix_full().
+ *
+ */
+void
+ncm_data_fisher_matrix_bias_full (NcmData *data, NcmMSet *mset, NcmVector *f_true, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM, NcmVector **delta_theta)
+{
+  NcmDataPrivate * const self = ncm_data_get_instance_private (data);
+  NcmDataClass *data_class    = NCM_DATA_GET_CLASS (data);
+
   ncm_data_prepare (data, mset);
 
-  if (NCM_DATA_GET_CLASS (data)->fisher_matrix_bias == NULL)
+  if (data_class->fisher_matrix_bias == NULL)
     g_error ("ncm_data_fisher_matrix_bias: The data (%s) does not implement fisher_matrix_bias.",
              ncm_data_peek_desc (data));
 
-  NCM_DATA_GET_CLASS (data)->fisher_matrix_bias (data, mset, f_true, IM, delta_theta);
+  if (data_class->fisher_matrix_bias == &_ncm_data_fisher_matrix_bias)
+    _ncm_data_fisher_matrix_bias_diff (data, mset, f_true, (diff != NULL) ? diff : self->diff, method, IM, delta_theta);
+  else
+    data_class->fisher_matrix_bias (data, mset, f_true, IM, delta_theta);
 }
 

@@ -2883,7 +2883,10 @@ _test_ncm_diff_scaled_N_to_1 (NcmVector *x, gpointer userdata)
   return exp (u[0] + 0.5 * u[1]);
 }
 
-/* (exp (u1 + u2 / 2), sin (u1 - u2)): the second component has the derivatives (1 / s1, -1 / s2) at u = 0. */
+/*
+ * (exp (u1 + u2 / 2), sin (u1 - u2 + 1)): at u = 0 the second component has the first
+ * derivatives (cos (1) / s1, -cos (1) / s2) and the second derivatives -sin (1) / s_i^2.
+ */
 static void
 _test_ncm_diff_scaled_N_to_M (NcmVector *x, NcmVector *y, gpointer userdata)
 {
@@ -2892,17 +2895,19 @@ _test_ncm_diff_scaled_N_to_M (NcmVector *x, NcmVector *y, gpointer userdata)
   _test_ncm_diff_scaled_u (x, (TestNcmDiffScaled *) userdata, u);
 
   ncm_vector_set (y, 0, exp (u[0] + 0.5 * u[1]));
-  ncm_vector_set (y, 1, sin (u[0] - u[1]));
+  ncm_vector_set (y, 1, sin (u[0] - u[1] + 1.0));
 }
 
 /*
- * The three scaled functions at points whose coordinates say nothing about the scale of f:
+ * The seven scaled functions at points whose coordinates say nothing about the scale of f:
  * a large coordinate with a small scale, a zero coordinate, |x| / s = 1.0e10, and a tiny
  * coordinate. Every derivative must be inside its error estimate, the estimate at most
  * max_err of the derivative, and the largest offset of each coordinate between the initial
  * step ini-h s and the move-up guard rs^3 ini-h s. The bounds max_err are the largest
  * estimates measured, with the single ladder: 4.8e-4, 1.1e-1 (the offsets of the second
- * point are multiples of 1.9e-6, the spacing of the doubles at 1.0e7 over s) and 4.8e-4.
+ * point are multiples of 1.9e-6, the spacing of the doubles at 1.0e7 over s) and 4.8e-4,
+ * all three of the Hessian. The functions are numbered: 0 rf_d1_N_to_1, 1 rc_d1_N_to_1,
+ * 2 rc_d2_N_to_1, 3 rf_Hessian_N_to_1, 4 rf_d1_N_to_M, 5 rc_d1_N_to_M, 6 rc_d2_N_to_M.
  */
 void
 test_ncm_diff_scaled_all (TestNcmDiff *test, gconstpointer pdata)
@@ -2949,12 +2954,15 @@ test_ncm_diff_scaled_all (TestNcmDiff *test, gconstpointer pdata)
 
   for (c = 0; c < 3; c++)
   {
-    TestNcmDiffScaled *sc = &cases[c];
-    const gdouble s1      = sc->s[0];
-    const gdouble s2      = sc->s[1];
-    const gdouble grad[2] = {1.0 / s1, 0.5 / s2};
-    const gdouble hess[4] = {1.0 / (s1 * s1), 0.5 / (s1 * s2), 0.5 / (s1 * s2), 0.25 / (s2 * s2)};
-    const gdouble jac[4]  = {1.0 / s1, 1.0 / s1, 0.5 / s2, -1.0 / s2};
+    TestNcmDiffScaled *sc    = &cases[c];
+    const gdouble s1         = sc->s[0];
+    const gdouble s2         = sc->s[1];
+    const gdouble grad[2]    = {1.0 / s1, 0.5 / s2};
+    const gdouble d2[2]      = {1.0 / (s1 * s1), 0.25 / (s2 * s2)};
+    const gdouble hess[4]    = {1.0 / (s1 * s1), 0.5 / (s1 * s2), 0.5 / (s1 * s2), 0.25 / (s2 * s2)};
+    const gdouble jac[4]     = {1.0 / s1, cos (1.0) / s1, 0.5 / s2, -cos (1.0) / s2};
+    const gdouble jac2[4]    = {1.0 / (s1 * s1), -sin (1.0) / (s1 * s1), 0.25 / (s2 * s2), -sin (1.0) / (s2 * s2)};
+    const gdouble *exacts[7] = {grad, grad, d2, hess, jac, jac, jac2};
 
     for (i = 0; i < 2; i++)
     {
@@ -2962,22 +2970,40 @@ test_ncm_diff_scaled_all (TestNcmDiff *test, gconstpointer pdata)
       g_array_index (scale_a, gdouble, i) = sc->s[i];
     }
 
-    for (m = 0; m < 3; m++)
+    for (m = 0; m < 7; m++)
     {
-      const gdouble *exact = (m == 0) ? grad : ((m == 1) ? hess : jac);
-      const guint n        = (m == 0) ? 2 : 4;
+      const gdouble *exact = exacts[m];
+      const guint n        = (m < 3) ? 2 : 4;
       GArray *err_a        = NULL;
-      GArray *df_a;
+      GArray *df_a         = NULL;
 
       sc->umax[0] = 0.0;
       sc->umax[1] = 0.0;
 
-      if (m == 0)
-        df_a = ncm_diff_rf_d1_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, sc, &err_a);
-      else if (m == 1)
-        df_a = ncm_diff_rf_Hessian_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, sc, &err_a);
-      else
-        df_a = ncm_diff_rf_d1_N_to_M_scaled (diff, x_a, scale_a, 2, &_test_ncm_diff_scaled_N_to_M, sc, &err_a);
+      switch (m)
+      {
+        case 0:
+          df_a = ncm_diff_rf_d1_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, sc, &err_a);
+          break;
+        case 1:
+          df_a = ncm_diff_rc_d1_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, sc, &err_a);
+          break;
+        case 2:
+          df_a = ncm_diff_rc_d2_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, sc, &err_a);
+          break;
+        case 3:
+          df_a = ncm_diff_rf_Hessian_N_to_1_scaled (diff, x_a, scale_a, &_test_ncm_diff_scaled_N_to_1, sc, &err_a);
+          break;
+        case 4:
+          df_a = ncm_diff_rf_d1_N_to_M_scaled (diff, x_a, scale_a, 2, &_test_ncm_diff_scaled_N_to_M, sc, &err_a);
+          break;
+        case 5:
+          df_a = ncm_diff_rc_d1_N_to_M_scaled (diff, x_a, scale_a, 2, &_test_ncm_diff_scaled_N_to_M, sc, &err_a);
+          break;
+        default:
+          df_a = ncm_diff_rc_d2_N_to_M_scaled (diff, x_a, scale_a, 2, &_test_ncm_diff_scaled_N_to_M, sc, &err_a);
+          break;
+      }
 
       g_assert_cmpuint (df_a->len, ==, n);
       g_assert_cmpuint (err_a->len, ==, n);

@@ -473,10 +473,12 @@ Markdown(
 The steps of the previous section assume that $f$ varies along $x$ on the scale $|x|$, or 1
 near zero. The value of a coordinate with an arbitrary origin, such as an angle on the sky or a
 time, says nothing about that scale: at $x = 150$ the nominal initial step is
-$\eta\,|x| \approx 1.7$, whatever the range over which $f$ varies. The functions
-`ncm_diff_rf_d1_N_to_1_scaled()`, `ncm_diff_rf_d1_N_to_M_scaled()` and
-`ncm_diff_rf_Hessian_N_to_1_scaled()` take the scale $s_i > 0$ of each coordinate $x_i$ from
-the caller. The initial step and the bound of the enlargement of coordinate $i$ are then
+$\eta\,|x| \approx 1.7$, whatever the range over which $f$ varies. Every Richardson
+function of $N$ variables has a form ending in `_scaled`, for example
+`ncm_diff_rc_d1_N_to_M_scaled()` and `ncm_diff_rf_Hessian_N_to_1_scaled()`, that takes the
+scale $s_i > 0$ of each coordinate $x_i$ from the caller; a function of one variable is the
+case $N = 1$, and the Chebyshev-fit functions have no such form. The initial step and the
+bound of the enlargement of coordinate $i$ are then
 $$
 h_0 = \eta s_i, \qquad h \le r_s^3\,\eta s_i,
 $$
@@ -538,7 +540,9 @@ Markdown("\n".join(rows))
 The derivatives with respect to the free parameters of a model set use these functions with the
 scale of each parameter (`NcmSParam:scale`): the accurate gradient and the Hessian of
 [[numcosmo-math|NcmFit]], the Fisher matrix of [[numcosmo-math|NcmData]] and
-`ncm_mset_func_numdiff_fparams()`.
+`ncm_mset_func_numdiff_fparams()`. The Fisher matrix differentiates the mean of the data by
+the central functions; `NcmFit:fisher-diff-method` and `ncm_data_fisher_matrix_full()` select
+the forward ones, which take fewer evaluations and have a larger error.
 
 ## Domains
 

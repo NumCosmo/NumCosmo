@@ -48,7 +48,9 @@
  * and the Hessian of ncm_fit_obs_fisher() use the #NcmDiff of #NcmFit:diff with the scale
  * of each free parameter as the scale of its coordinate: the first step along a parameter
  * is #NcmDiff:ini-h times its scale, whatever its value, and the steps and their error
- * estimates are those of ncm_diff_rf_d1_N_to_M_scaled().
+ * estimates are those of ncm_diff_rf_d1_N_to_M_scaled(). The expected Fisher matrix of
+ * ncm_fit_fisher() and ncm_fit_fisher_bias() differentiates the means of the data with the
+ * same #NcmDiff and scales, by the method of #NcmFit:fisher-diff-method.
  *
  * These derivatives rest on three assumptions that the fit cannot check. The scale of a
  * parameter must be of the order of the range over which $-2\ln L$ varies along it, its
@@ -109,6 +111,7 @@ enum
   PROP_INEQC_TOT,
   PROP_SUBFIT,
   PROP_DIFF,
+  PROP_FISHER_DIFF_METHOD,
   PROP_SIZE,
 };
 
@@ -131,6 +134,7 @@ typedef struct _NcmFitPrivate
   GArray *inequality_constraints_tot;
   NcmFit *sub_fit;
   NcmDiff *diff;
+  NcmDiffMethod fisher_diff_method;
 
   void (*writer) (NcmFit *fit, const gchar *msg);
   void (*updater) (NcmFit *fit, guint n);
@@ -162,8 +166,9 @@ ncm_fit_init (NcmFit *fit)
   self->equality_constraints_tot   = g_array_new (FALSE, FALSE, sizeof (gdouble));
   self->inequality_constraints_tot = g_array_new (FALSE, FALSE, sizeof (gdouble));
 
-  self->sub_fit = NULL;
-  self->diff    = NULL;
+  self->sub_fit            = NULL;
+  self->diff               = NULL;
+  self->fisher_diff_method = 0;
 
   self->writer       = &_ncm_fit_writer;
   self->updater      = &_ncm_fit_updater;
@@ -289,6 +294,9 @@ _ncm_fit_set_property (GObject *object, guint prop_id, const GValue *value, GPar
 
       break;
     }
+    case PROP_FISHER_DIFF_METHOD:
+      ncm_fit_set_fisher_diff_method (fit, g_value_get_enum (value));
+      break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -356,6 +364,9 @@ _ncm_fit_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec
       break;
     case PROP_DIFF:
       g_value_set_object (value, self->diff);
+      break;
+    case PROP_FISHER_DIFF_METHOD:
+      g_value_set_enum (value, ncm_fit_get_fisher_diff_method (fit));
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -678,7 +689,8 @@ ncm_fit_class_init (NcmFitClass *klass)
    * NcmFit:diff:
    *
    * The #NcmDiff of the accurate numerical derivatives (#NCM_FIT_GRAD_NUMDIFF_ACCURATE
-   * gradients and least-squares Jacobians, and the Hessian of ncm_fit_obs_fisher()); a
+   * gradients and least-squares Jacobians, the Hessian of ncm_fit_obs_fisher() and the
+   * derivatives of the data means of ncm_fit_fisher() and ncm_fit_fisher_bias()); a
    * default one when none is given. Its settings, for example #NcmDiff:ini-h,
    * #NcmDiff:func-precision and #NcmDiff:dual-series, are kept by ncm_fit_dup() and shared
    * by ncm_fit_copy_new(). The steps are relative to the scales of the free parameters,
@@ -692,6 +704,23 @@ ncm_fit_class_init (NcmFitClass *klass)
                                                         "Numerical differentiation object",
                                                         NCM_TYPE_DIFF,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcmFit:fisher-diff-method:
+   *
+   * The #NcmDiffMethod of the derivatives of the data means in the expected Fisher matrix,
+   * ncm_fit_fisher() and ncm_fit_fisher_bias(). Default: #NCM_DIFF_METHOD_RICHARDSON_CENTRAL;
+   * #NCM_DIFF_METHOD_RICHARDSON_FORWARD takes fewer evaluations and has a larger error.
+   * The Hessian of ncm_fit_obs_fisher() has one method and does not use this property.
+   *
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_FISHER_DIFF_METHOD,
+                                   g_param_spec_enum ("fisher-diff-method",
+                                                      NULL,
+                                                      "Derivative method of the expected Fisher matrix",
+                                                      NCM_TYPE_DIFF_METHOD, NCM_DIFF_METHOD_RICHARDSON_CENTRAL,
+                                                      G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 }
 
 static void
@@ -1243,6 +1272,35 @@ ncm_fit_peek_likelihood (NcmFit *fit)
   NcmFitPrivate * const self = ncm_fit_get_instance_private (fit);
 
   return self->lh;
+}
+
+/**
+ * ncm_fit_set_fisher_diff_method:
+ * @fit: a #NcmFit
+ * @method: a #NcmDiffMethod
+ *
+ * Sets #NcmFit:fisher-diff-method to @method.
+ */
+void
+ncm_fit_set_fisher_diff_method (NcmFit *fit, NcmDiffMethod method)
+{
+  NcmFitPrivate * const self = ncm_fit_get_instance_private (fit);
+
+  self->fisher_diff_method = method;
+}
+
+/**
+ * ncm_fit_get_fisher_diff_method:
+ * @fit: a #NcmFit
+ *
+ * Returns: the value of #NcmFit:fisher-diff-method.
+ */
+NcmDiffMethod
+ncm_fit_get_fisher_diff_method (NcmFit *fit)
+{
+  NcmFitPrivate * const self = ncm_fit_get_instance_private (fit);
+
+  return self->fisher_diff_method;
 }
 
 /**
@@ -2850,13 +2908,13 @@ ncm_fit_ls_fisher (NcmFit *fit)
  * ncm_fit_fisher:
  * @fit: a #NcmFit
  *
- * Calculates the covariance from the Fisher matrix, see ncm_dataset_fisher_matrix().
- * Note that this function does not use the gradient defined in the @fit object, it
- * always uses the accurate numerical differentiation methods implemented in the
- * #NcmDiff object.
+ * Calculates the covariance from the expected Fisher matrix, see
+ * ncm_dataset_fisher_matrix_full(). The derivatives of the means of the data are computed
+ * by the method of #NcmFit:fisher-diff-method on #NcmFit:diff, with the scales of the
+ * free parameters; the gradient type of @fit is not used.
  *
- * It sets both the covariance matrix in the #NcmFitState object associated to the
- * @fit object.
+ * It sets the covariance matrix in the #NcmFitState object associated to the @fit
+ * object.
  */
 void
 ncm_fit_fisher (NcmFit *fit)
@@ -2868,7 +2926,7 @@ ncm_fit_fisher (NcmFit *fit)
   if ((ncm_likelihood_priors_length_f (self->lh) > 0) || (ncm_likelihood_priors_length_m2lnL (self->lh) > 0))
     g_warning ("ncm_fit_fisher: the analysis contains priors which are ignored in the Fisher matrix calculation.");
 
-  ncm_dataset_fisher_matrix (dset, self->mset, &IM);
+  ncm_dataset_fisher_matrix_full (dset, self->mset, self->diff, self->fisher_diff_method, &IM);
   _ncm_fit_fisher_to_covar (fit, IM, FALSE);
 
   ncm_matrix_clear (&IM);
@@ -2883,9 +2941,9 @@ ncm_fit_fisher (NcmFit *fit)
  * ncm_dataset_fisher_matrix_bias(). The bias vector is calculated using the
  * the theory vector @f_true as the true model expectation values.
  *
- * Note that this function does not use the gradient defined in the @fit object, it
- * always uses the accurate numerical differentiation methods implemented in the
- * #NcmDiff object.
+ * The derivatives of the means of the data are computed as in ncm_fit_fisher(), by the
+ * method of #NcmFit:fisher-diff-method on #NcmFit:diff; the gradient type of @fit is not
+ * used.
  *
  * It sets the covariance matrix in the #NcmFitState object associated to the
  * @fit object. Moreover, it computes the final bias vector, that is, the inverse
@@ -2906,7 +2964,7 @@ ncm_fit_fisher_bias (NcmFit *fit, NcmVector *f_true)
   if ((ncm_likelihood_priors_length_f (self->lh) > 0) || (ncm_likelihood_priors_length_m2lnL (self->lh) > 0))
     g_warning ("ncm_fit_fisher_bias: the analysis contains priors which are ignored in the Fisher matrix calculation.");
 
-  ncm_dataset_fisher_matrix_bias (dset, self->mset, f_true, &IM, &bias);
+  ncm_dataset_fisher_matrix_bias_full (dset, self->mset, f_true, self->diff, self->fisher_diff_method, &IM, &bias);
 
   ret = ncm_matrix_cholesky_solve (IM, bias, 'U');
 
