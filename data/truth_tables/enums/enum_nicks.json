@@ -671,6 +671,14 @@
     "nick": "none",
     "type": "Ncm.SerializeOpt"
   },
+  "NCM_SPECTRAL_DIFF2D_ERROR_NON_FINITE": {
+    "nick": "non-finite",
+    "type": "Ncm.SpectralDiff2DError"
+  },
+  "NCM_SPECTRAL_DIFF2D_ERROR_UNRESOLVED": {
+    "nick": "unresolved",
+    "type": "Ncm.SpectralDiff2DError"
+  },
   "NCM_SPECTRAL_POLAR_ERROR_MAX_DEPTH": {
     "nick": "max-depth",
     "type": "Ncm.SpectralPolarError"
