@@ -100,7 +100,9 @@ gboolean ncm_dataset_has_mean_vector (NcmDataset *dset);
 
 void ncm_dataset_mean_vector (NcmDataset *dset, NcmMSet *mset, NcmVector *mu);
 void ncm_dataset_fisher_matrix (NcmDataset *dset, NcmMSet *mset, NcmMatrix **IM);
+void ncm_dataset_fisher_matrix_full (NcmDataset *dset, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM);
 void ncm_dataset_fisher_matrix_bias (NcmDataset *dset, NcmMSet *mset, NcmVector *f_true, NcmMatrix **IM, NcmVector **delta_theta);
+void ncm_dataset_fisher_matrix_bias_full (NcmDataset *dset, NcmMSet *mset, NcmVector *f_true, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM, NcmVector **delta_theta);
 
 G_END_DECLS
 

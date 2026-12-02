@@ -468,6 +468,82 @@ Markdown(
 )
 ```
 
+## Coordinate scales given by the caller
+
+The steps of the previous section assume that $f$ varies along $x$ on the scale $|x|$, or 1
+near zero. The value of a coordinate with an arbitrary origin, such as an angle on the sky or a
+time, says nothing about that scale: at $x = 150$ the nominal initial step is
+$\eta\,|x| \approx 1.7$, whatever the range over which $f$ varies. Every Richardson
+function of $N$ variables has a form ending in `_scaled`, for example
+`ncm_diff_rc_d1_N_to_M_scaled()` and `ncm_diff_rf_Hessian_N_to_1_scaled()`, that takes the
+scale $s_i > 0$ of each coordinate $x_i$ from the caller; a function of one variable is the
+case $N = 1$, and the Chebyshev-fit functions have no such form. The initial step and the
+bound of the enlargement of coordinate $i$ are then
+$$
+h_0 = \eta s_i, \qquad h \le r_s^3\,\eta s_i,
+$$
+where $\eta$ is `NcmDiff:ini-h` and $r_s$ is `NcmDiff:richardson-step`. Every enlargement
+multiplies the step by $r_s$: the jump to $\eta$ of the previous section moves a step away from
+the scale $|x| \ll 1$, which is not used here. The steps and a domain stay in the units of $x$,
+and each step is the exact difference of two doubles, as without scales. The Richardson rows,
+the error estimates and the controls are those of the functions without scales.
+
+The scale is the caller's statement of the range over which $f$ varies. The method corrects a
+scale that is too small by the factor $r_s^3$ of the enlargement, and one that is too large by
+the decreasing steps of the ladder while the first steps stay where $f$ is smooth. @tbl-scaled
+shows both limits for a function with the value $10^4$ at its minimum, the width
+$\sigma = 10^{-3}$ and walls at $50\sigma$. With a scale far below $\sigma$ the second
+differences are of the order of the rounding of $f$: the estimate grows first, and the error
+follows at smaller scales. With a scale whose first step $\eta s$ is beyond the walls the
+result is wrong with an estimate that says so, or it is not finite.
+
+```{python}
+#| label: tbl-scaled
+#| tbl-cap: "Second derivative of $f(x) = 10^4 + (x - 150)^2/\\sigma^2 + e^{8000 (|x - 150| - 50\\sigma)}$, $\\sigma = 10^{-3}$, at $x = 150$, where it is $2/\\sigma^2$ to rounding: relative error, relative estimate and evaluations of $f$ of `ncm_diff_rf_Hessian_N_to_1_scaled()` with the scale $s$, and of `ncm_diff_rf_Hessian_N_to_1()` in the last row."
+#| code-fold: true
+sigma = 1.0e-3
+
+
+def walled(x):
+    d = x - 150.0
+    a = 8000.0 * (abs(d) - 50.0 * sigma)
+    return 1.0e4 + (d / sigma) ** 2 + (math.exp(a) if a < 700.0 else math.inf)
+
+
+def second_derivative(scale):
+    count = [0]
+
+    def counted(x, *_):
+        count[0] += 1
+        return walled(x.get(0))
+
+    if scale is None:
+        H, err = diff.rf_Hessian_N_to_1([150.0], counted, None)
+    else:
+        H, err = diff.rf_Hessian_N_to_1_scaled([150.0], [scale], counted, None)
+    return H[0], err[0], count[0]
+
+
+diff = Ncm.Diff.new()
+exact = 2.0 / sigma**2
+rows = ["| $s/\\sigma$ | relative error | relative estimate | evaluations |", "|---|---|---|---|"]
+for ratio in (1.0e-6, 1.0e-3, 1.0e-2, 1.0, 1.0e2, 1.0e3, 1.0e4, 1.0e5, None):
+    value, err, n = second_derivative(None if ratio is None else ratio * sigma)
+    label = "no scale" if ratio is None else sci(ratio)
+    if math.isfinite(value):
+        rows.append(f"| {label} | {abs(value / exact - 1.0):.1e} | {err / exact:.1e} | {n} |")
+    else:
+        rows.append(f"| {label} | not finite | not finite | {n} |")
+Markdown("\n".join(rows))
+```
+
+The derivatives with respect to the free parameters of a model set use these functions with the
+scale of each parameter (`NcmSParam:scale`): the accurate gradient and the Hessian of
+[[numcosmo-math|NcmFit]], the Fisher matrix of [[numcosmo-math|NcmData]] and
+`ncm_mset_func_numdiff_fparams()`. The Fisher matrix differentiates the mean of the data by
+the central functions; `NcmFit:fisher-diff-method` and `ncm_data_fisher_matrix_full()` select
+the forward ones, which take fewer evaluations and have a larger error.
+
 ## Domains
 
 A domain set with `ncm_diff_set_domain()` is part of the step-selection algorithm: no sampled
@@ -565,7 +641,11 @@ not the actual one, appears. $C_n$ stays in the gate and in the reported error. 
 their errors, and a row that is not eligible never replaces an eligible one. Before any row is
 eligible, rows are ranked by $E_n^{\rm cross}/S_n$: rows from steps far apart can differ in size
 by orders of magnitude (the move to larger steps reaches quotients that are pre-asymptotic and
-small), so their absolute errors are not comparable.
+small), so their absolute errors are not comparable. A row with
+$S_n \le \max(C_n^A, C_n^B)$ is a **null row**: its quotients are zero or rounding noise, as
+for a derivative that is zero, and it has no size for its error to be relative to. Null rows are
+ranked among themselves by $E_n^{\rm cross}$, and against the other rows with the relative
+error 10, that of a row whose two ladders differ by $S_n$.
 
 Two ladders can also agree on an early row while both are off, when the leading truncation term
 nearly vanishes at $x$. The error of the best eligible row is therefore raised to cover

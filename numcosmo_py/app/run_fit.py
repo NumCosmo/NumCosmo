@@ -89,9 +89,8 @@ class RunCommonOptions(LoadExperiment):
     diff_ini_h: Annotated[
         float | None,
         typer.Option(
-            help="Initial step of the numerical derivatives relative to max(1, |x|) "
-            "(NcmDiff:ini-h): the scale on which the likelihood varies. "
-            "Default: NcmDiff's.",
+            help="Initial step of the accurate numerical derivatives relative to the "
+            "scale of each free parameter (NcmDiff:ini-h). Default: NcmDiff's.",
         ),
     ] = None
 

@@ -3067,6 +3067,35 @@ ncm_mset_fparam_get_scale (NcmMSet *mset, guint n)
 }
 
 /**
+ * ncm_mset_fparams_get_scales:
+ * @mset: a #NcmMSet
+ * @scales: (out callee-allocates) (transfer full) (element-type gdouble): the scales of the free parameters
+ *
+ * Gets the scales of the free parameters of @mset, in the order of the free parameters.
+ * The array is allocated when *@scales is %NULL and resized otherwise.
+ */
+void
+ncm_mset_fparams_get_scales (NcmMSet *mset, GArray **scales)
+{
+  NcmMSetPrivate * const self = ncm_mset_get_instance_private (mset);
+  guint fpi;
+
+  g_assert (self->valid_map);
+
+  if (*scales == NULL)
+    *scales = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  g_array_set_size (*scales, self->fparam_len);
+
+  for (fpi = 0; fpi < self->fparam_len; fpi++)
+  {
+    const NcmMSetPIndex pi = g_array_index (self->pi_array, NcmMSetPIndex, fpi);
+
+    g_array_index (*scales, gdouble, fpi) = ncm_mset_param_get_scale (mset, pi.mid, pi.pid);
+  }
+}
+
+/**
  * ncm_mset_fparam_get_lower_bound:
  * @mset: a #NcmMSet
  * @n: free parameter index
