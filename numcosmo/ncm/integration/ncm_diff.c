@@ -72,6 +72,14 @@
  * With a domain set by ncm_diff_set_domain() no point is evaluated outside
  * it; without one every point is evaluated, including points across an
  * edge of the domain of $f$.
+ *
+ * These steps assume that $f$ varies on the scale $|x|$, or 1 near zero. For
+ * a coordinate whose value says nothing about that scale, as one with an
+ * arbitrary origin, the functions ending in `_scaled` take the scale $s_i$ of
+ * each coordinate from the caller: the initial step is #NcmDiff:ini-h $s_i$
+ * and it is increased by factors of #NcmDiff:richardson-step up to $r_s^3$
+ * #NcmDiff:ini-h $s_i$. Every Richardson function of $N$ variables has such a
+ * form; a function of one variable is the case $N = 1$.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -759,7 +767,8 @@ ncm_diff_set_trunc_change_ratio (NcmDiff *diff, const gdouble trunc_ratio)
  * @ini_h: initial step relative to $|x|$
  *
  * Sets #NcmDiff:ini-h: the first step is @ini_h $|x|$, or @ini_h at
- * $x = 0$. Requires @ini_h $\geq$ %GSL_DBL_EPSILON.
+ * $x = 0$; in the functions ending in `_scaled` it is @ini_h times the
+ * scale of the coordinate. Requires @ini_h $\geq$ %GSL_DBL_EPSILON.
  */
 void
 ncm_diff_set_ini_h (NcmDiff *diff, const gdouble ini_h)
@@ -1102,6 +1111,7 @@ typedef struct _NcmDiffCrossControl
   GArray *elig_err;
   guchar n_worse;
   gboolean best_eligible;
+  gboolean best_null;
 } NcmDiffCrossControl;
 
 static void
@@ -1117,6 +1127,7 @@ _ncm_diff_cross_control_init (NcmDiffCrossControl *cs)
   cs->elig_hi       = GSL_NEGINF;
   cs->n_worse       = 0;
   cs->best_eligible = FALSE;
+  cs->best_null     = FALSE;
   cs->elig_val      = NULL;
   cs->elig_err      = NULL;
 }
@@ -1612,10 +1623,12 @@ typedef struct _NcmDiffScheme
   gdouble h0;
   gdouble lo;
   gdouble hi;
+  gdouble scale_base;
+  gdouble scale_floor;
 } NcmDiffScheme;
 
-static void _ncm_diff_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data);
-static void _ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data);
+static void _ncm_diff_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const gdouble *scale, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data);
+static void _ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const gdouble *scale, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data);
 
 /*
  * Derivatives of order po + 1 by the Richardson driver of the current setting, at the point
@@ -1624,21 +1637,21 @@ static void _ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDi
  * @work in use.
  */
 static void
-_ncm_diff_by_step_algo_work (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data)
+_ncm_diff_by_step_algo_work (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const gdouble *scale, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
 
   _ncm_diff_work_init_out (work, dim * nvar);
 
   if (self->dual_series)
-    _ncm_diff_by_step_algo_dual (diff, work, step_algo, onesided_algo, po, x0, nvar, dim, f, user_data);
+    _ncm_diff_by_step_algo_dual (diff, work, step_algo, onesided_algo, po, x0, scale, nvar, dim, f, user_data);
   else
-    _ncm_diff_by_step_algo_single (diff, work, step_algo, onesided_algo, po, x0, nvar, dim, f, user_data);
+    _ncm_diff_by_step_algo_single (diff, work, step_algo, onesided_algo, po, x0, scale, nvar, dim, f, user_data);
 }
 
 /* The derivatives in a new array, and their errors in a new *@Eerr when @Eerr is not %NULL */
 static GArray *
-ncm_diff_by_step_algo (NcmDiff *diff, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+ncm_diff_by_step_algo (NcmDiff *diff, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const gdouble *scale, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   NcmDiffWork **work_ptr      = ncm_memory_pool_get (self->work_pool);
@@ -1646,7 +1659,7 @@ ncm_diff_by_step_algo (NcmDiff *diff, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo
   GArray *df                  = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), dim * nvar);
 
   _ncm_diff_work_enter (work);
-  _ncm_diff_by_step_algo_work (diff, work, step_algo, onesided_algo, po, x0, nvar, dim, f, user_data);
+  _ncm_diff_by_step_algo_work (diff, work, step_algo, onesided_algo, po, x0, scale, nvar, dim, f, user_data);
 
   g_array_append_vals (df, work->df_a->data, dim * nvar);
 
@@ -1662,7 +1675,7 @@ ncm_diff_by_step_algo (NcmDiff *diff, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo
   return df;
 }
 
-static void _ncm_diff_scheme_init (NcmDiffPrivate *self, NcmDiffScheme *sch, NcmDiffStepAlgo algo, NcmDiffStepAlgo onesided, const guint po, const guint a, const gdouble x);
+static void _ncm_diff_scheme_init (NcmDiffPrivate *self, NcmDiffScheme *sch, NcmDiffStepAlgo algo, NcmDiffStepAlgo onesided, const guint po, const guint a, const gdouble x, const gdouble *scale);
 static gboolean _ncm_diff_ladder_needs_step (NcmDiffLadder *ladder);
 static gdouble _ncm_diff_step_h (NcmDiffPrivate *self, const guint po, const gdouble h0, const gint k);
 static void _ncm_diff_eval_step (NcmDiff *diff, NcmDiffStepAlgo step_algo, NcmDiffFuncNtoM f, gpointer user_data, const guint a, const gdouble x, const gdouble ho, NcmVector *x_v, NcmVector *f_v, NcmVector *yh1_v, NcmVector *yh2_v, NcmVector *quot_t, NcmVector *canc_t, gdouble *canc_abs_t);
@@ -1674,7 +1687,7 @@ static gboolean _ncm_diff_vector_finite (NcmVector *v);
 static void _ncm_diff_ladder_replay (NcmDiffLadder *ladder, const gdouble trunc_ratio, const gdouble canc_pad);
 
 static void
-_ncm_diff_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data)
+_ncm_diff_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const gdouble *scale, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   GArray *df                  = work->df_a;
@@ -1701,15 +1714,14 @@ _ncm_diff_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo
 
   for (a = 0; a < nvar; a++)
   {
-    const gdouble x     = x0[a];
-    const gdouble scale = (x == 0.0) ? 1.0 : fabs (x);
-    gint k_top          = 0;
-    gboolean may_move   = TRUE;
-    gboolean running    = TRUE;
+    const gdouble x   = x0[a];
+    gint k_top        = 0;
+    gboolean may_move = TRUE;
+    gboolean running  = TRUE;
     NcmDiffScheme sch;
 
 
-    _ncm_diff_scheme_init (self, &sch, step_algo, onesided_algo, po, a, x);
+    _ncm_diff_scheme_init (self, &sch, step_algo, onesided_algo, po, a, x, scale);
 
     for (i = 0; i < dim; i++)
     {
@@ -1767,16 +1779,16 @@ _ncm_diff_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo
 
       if (may_move && uninformative)
       {
-        const gboolean jump = (k_top == 0) && (scale < 1.0);
+        const gboolean jump = (k_top == 0) && (sch.scale_base < sch.scale_floor);
         const gdouble cap   = _ncm_diff_scheme_cap (self, &sch, x);
-        const gint k_new    = jump ? (gint) ceil (log (sch.h0 / GSL_MIN (self->ini_h, cap)) / log (self->rs)) : k_top - 1;
+        const gint k_new    = jump ? (gint) ceil (log (sch.h0 / GSL_MIN (self->ini_h * sch.scale_floor, cap)) / log (self->rs)) : k_top - 1;
         const gdouble h_new = _ncm_diff_step_h (self, sch.po, sch.h0, k_new);
 
         if ((k_new >= k_top) || (h_new > cap))
         {
           if (_ncm_diff_scheme_fallback (self, &sch, a, x))
           {
-            sch.h0 = GSL_MIN (self->ini_h * GSL_MAX (1.0, scale), _ncm_diff_scheme_cap (self, &sch, x));
+            sch.h0 = GSL_MIN (self->ini_h * sch.scale_floor, _ncm_diff_scheme_cap (self, &sch, x));
             k_top  = 0;
 
             for (i = 0; i < dim; i++)
@@ -1792,10 +1804,10 @@ _ncm_diff_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo
 
           may_move = FALSE;
 
-          if (_ncm_diff_scheme_room (&sch) < self->ini_h * scale)
+          if (_ncm_diff_scheme_room (&sch) < self->ini_h * sch.scale_base)
             g_error ("NcmDiff: coordinate %u at % .15g: its domain leaves room for steps of at most %.3e, "
                      "below the initial step %.3e, and the quotients are dominated by cancellation.",
-                     a, x, _ncm_diff_scheme_room (&sch), self->ini_h * scale);
+                     a, x, _ncm_diff_scheme_room (&sch), self->ini_h * sch.scale_base);
         }
         else
         {
@@ -1856,14 +1868,19 @@ static void _ncm_diff_rf_d2_step (NcmDiff *diff, NcmDiffFuncNtoM f, gpointer use
 
 /*
  * Starts coordinate a with the scheme the caller asked for and the initial
- * step ini_h |x|, within the room of the domain; without room for it on the
- * asked side the scheme falls back at once.
+ * step ini_h scale_base, within the room of the domain; without room for it
+ * on the asked side the scheme falls back at once. The base scale is
+ * @scale[a] when the caller gave scales, else |x| (1 at zero). The floor
+ * scale, of the move-up guard and of the restarts, is @scale[a] or
+ * max (1, |x|): a move up first jumps to the step ini_h scale_floor when the
+ * base scale is below it, which happens only without @scale, for 0 < |x| < 1.
  */
 static void
 _ncm_diff_scheme_init (NcmDiffPrivate *self, NcmDiffScheme *sch, NcmDiffStepAlgo algo, NcmDiffStepAlgo onesided, const guint po,
-                       const guint a, const gdouble x)
+                       const guint a, const gdouble x, const gdouble *scale)
 {
-  const gdouble scale = (x == 0.0) ? 1.0 : fabs (x);
+  sch->scale_base  = (scale != NULL) ? scale[a] : ((x == 0.0) ? 1.0 : fabs (x));
+  sch->scale_floor = (scale != NULL) ? scale[a] : GSL_MAX (1.0, sch->scale_base);
 
   sch->algo     = algo;
   sch->onesided = onesided;
@@ -1871,7 +1888,7 @@ _ncm_diff_scheme_init (NcmDiffPrivate *self, NcmDiffScheme *sch, NcmDiffStepAlgo
   sch->po       = po;
   sch->central  = (po != 0);
   sch->sign     = 1.0;
-  sch->h0       = self->ini_h * scale;
+  sch->h0       = self->ini_h * sch->scale_base;
 
   _ncm_diff_room (self, a, x, &sch->lo, &sch->hi);
 
@@ -1901,7 +1918,7 @@ _ncm_diff_room (NcmDiffPrivate *self, const guint a, const gdouble x, gdouble *l
              (self->ub != NULL) ? ncm_vector_get (self->ub, a) : GSL_POSINF);
 }
 
-static gdouble _ncm_diff_move_up_cap (NcmDiffPrivate *self, const gdouble x);
+static gdouble _ncm_diff_move_up_cap (NcmDiffPrivate *self, const NcmDiffScheme *sch);
 
 /* Largest step of the scheme: the smaller of the move-up guard and the room, with a margin that keeps the points strictly inside the domain. */
 static gdouble
@@ -1911,21 +1928,19 @@ _ncm_diff_scheme_cap (NcmDiffPrivate *self, const NcmDiffScheme *sch, const gdou
   /* The forward second difference evaluates x + 2h. */
   const gdouble fraction = (sch->algo == _ncm_diff_rf_d2_step) ? GSL_MIN (margin, 0.5) : margin;
 
-  return GSL_MIN (_ncm_diff_move_up_cap (self, x), _ncm_diff_scheme_room (sch) * fraction);
+  return GSL_MIN (_ncm_diff_move_up_cap (self, sch), _ncm_diff_scheme_room (sch) * fraction);
 }
 
 /*
  * Largest step a move up may take along a coordinate,
- * NCM_DIFF_MOVE_UP_GUARD Richardson factors above the step a zero
- * coordinate gets. Edges are enforced only when the caller sets a domain,
- * see ncm_diff_set_domain().
+ * NCM_DIFF_MOVE_UP_GUARD Richardson factors above the step ini_h scale_floor
+ * (the step a zero coordinate gets when the caller gave no scales). Edges are
+ * enforced only when the caller sets a domain, see ncm_diff_set_domain().
  */
 static gdouble
-_ncm_diff_move_up_cap (NcmDiffPrivate *self, const gdouble x)
+_ncm_diff_move_up_cap (NcmDiffPrivate *self, const NcmDiffScheme *sch)
 {
-  const gdouble scale = (x == 0.0) ? 1.0 : fabs (x);
-
-  return self->ini_h * GSL_MAX (1.0, scale) * pow (self->rs, NCM_DIFF_MOVE_UP_GUARD);
+  return self->ini_h * sch->scale_floor * pow (self->rs, NCM_DIFF_MOVE_UP_GUARD);
 }
 
 /* Room of the scheme: the distance to the nearer edge for a central one, to the edge its steps point to for a one-sided one. */
@@ -2285,7 +2300,7 @@ static gboolean _ncm_diff_dual_first_uninformative (NcmDiffDual *dual);
 static void _ncm_diff_dual_replay (NcmDiffDual *dual, const gdouble trunc_ratio, const gdouble canc_pad);
 
 static void
-_ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data)
+_ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo step_algo, NcmDiffStepAlgo onesided_algo, guint po, const gdouble *x0, const gdouble *scale, const guint nvar, const guint dim, NcmDiffFuncNtoM f, gpointer user_data)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   GArray *df                  = work->df_a;
@@ -2314,19 +2329,19 @@ _ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo s
 
   for (a = 0; a < nvar; a++)
   {
-    const gdouble x     = x0[a];
-    const gdouble scale = (x == 0.0) ? 1.0 : fabs (x);
-    gint k_top          = 0;
-    gboolean may_move   = TRUE;
-    gboolean may_jump   = (scale < 1.0);
-    gboolean running    = TRUE;
+    const gdouble x   = x0[a];
+    gint k_top        = 0;
+    gboolean may_move = TRUE;
+    gboolean running  = TRUE;
+    gboolean may_jump;
     NcmDiffScheme sch;
     gdouble h0[2];
 
 
-    _ncm_diff_scheme_init (self, &sch, step_algo, onesided_algo, po, a, x);
-    h0[0] = sch.h0;
-    h0[1] = sch.h0 / sqrt (self->rs);
+    _ncm_diff_scheme_init (self, &sch, step_algo, onesided_algo, po, a, x, scale);
+    may_jump = (sch.scale_base < sch.scale_floor);
+    h0[0]    = sch.h0;
+    h0[1]    = sch.h0 / sqrt (self->rs);
 
     for (i = 0; i < dim; i++)
     {
@@ -2382,7 +2397,7 @@ _ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo s
       if (may_move && uninformative)
       {
         const gdouble cap       = _ncm_diff_scheme_cap (self, &sch, x);
-        const gdouble base      = GSL_MIN (self->ini_h, cap);
+        const gdouble base      = GSL_MIN (self->ini_h * sch.scale_floor, cap);
         const gdouble h0_new[2] = {
           may_jump ? base : h0[0],
           may_jump ? base / sqrt (self->rs) : h0[1]
@@ -2393,7 +2408,7 @@ _ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo s
         {
           if (_ncm_diff_scheme_fallback (self, &sch, a, x))
           {
-            sch.h0 = GSL_MIN (self->ini_h * GSL_MAX (1.0, scale), _ncm_diff_scheme_cap (self, &sch, x));
+            sch.h0 = GSL_MIN (self->ini_h * sch.scale_floor, _ncm_diff_scheme_cap (self, &sch, x));
             h0[0]  = sch.h0;
             h0[1]  = sch.h0 / sqrt (self->rs);
             k_top  = 0;
@@ -2412,10 +2427,10 @@ _ncm_diff_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffStepAlgo s
 
           may_move = FALSE;
 
-          if (_ncm_diff_scheme_room (&sch) < self->ini_h * scale)
+          if (_ncm_diff_scheme_room (&sch) < self->ini_h * sch.scale_base)
             g_error ("NcmDiff: coordinate %u at % .15g: its domain leaves room for steps of at most %.3e, "
                      "below the initial step %.3e, and the quotients are dominated by cancellation.",
-                     a, x, _ncm_diff_scheme_room (&sch), self->ini_h * scale);
+                     a, x, _ncm_diff_scheme_room (&sch), self->ini_h * sch.scale_base);
         }
         else
         {
@@ -2533,7 +2548,12 @@ _ncm_diff_cross_control_update (NcmDiffCrossControl *cs, const gdouble row_A, co
    * an oscillation of f differently, so an aliased plateau of one ladder is
    * not one of the other. Before any agreement the row with the smallest
    * error relative to quot_scale is kept, since rows from steps far apart
-   * can differ in size by orders of magnitude. Agreeing rows have the size
+   * can differ in size by orders of magnitude. A row whose quot_scale does
+   * not exceed its cancellation scale (a null row: quotients that are zero
+   * or rounding noise, as for a zero derivative) has no size to be relative
+   * to: null rows rank among themselves by their errors, and against the
+   * other rows as a row whose ladders differ by its quot_scale, the relative
+   * error NCM_DIFF_DUAL_ERR_PAD. Agreeing rows have the size
    * of the derivative and are ranked by their disagreement alone: it
    * measures the scatter of the values of f together with the truncation
    * error, while the cancellation scale assumes the stated precision, which
@@ -2544,9 +2564,10 @@ _ncm_diff_cross_control_update (NcmDiffCrossControl *cs, const gdouble row_A, co
    * their errors.
    */
   const gboolean eligible = (quot_scale > 0.0) ? ((cross < 1.0e-3 * quot_scale) && (canc < 1.0e-3 * quot_scale)) : (canc == 0.0);
-  /* Rows of quotients that are all exactly zero rank among themselves by their errors. */
-  const gdouble rel_err = err / GSL_MAX (quot_scale, GSL_DBL_MIN);
-  const gboolean better = cs->best_eligible ? (eligible && (cross < cs->cross_best)) : (eligible || (rel_err < cs->rel_err_best));
+  const gboolean null_row = (quot_scale <= canc);
+  const gdouble rel_err   = null_row ? NCM_DIFF_DUAL_ERR_PAD : err / quot_scale;
+  const gboolean better   = cs->best_eligible ? (eligible && (cross < cs->cross_best)) :
+                            (eligible || (rel_err < cs->rel_err_best) || (null_row && cs->best_null && (err < cs->err_best)));
 
   /* B (smaller steps) has the smaller truncation error; when cancellation
    * dominates the disagreement, the ladder with the smaller cancellation scale is
@@ -2579,6 +2600,7 @@ _ncm_diff_cross_control_update (NcmDiffCrossControl *cs, const gdouble row_A, co
     cs->cross_best    = cross;
     cs->n_worse       = 0;
     cs->best_eligible = eligible;
+    cs->best_null     = null_row;
 
     return TRUE;
   }
@@ -2620,20 +2642,20 @@ _ncm_diff_dual_replay (NcmDiffDual *dual, const gdouble trunc_ratio, const gdoub
     _ncm_diff_dual_extrapolate (dual, trunc_ratio, canc_pad);
 }
 
-static GArray *_ncm_diff_Hessian_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
-static GArray *_ncm_diff_Hessian_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+static GArray *_ncm_diff_Hessian_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, const gdouble *scale, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+static GArray *_ncm_diff_Hessian_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, const gdouble *scale, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
 
 static GArray *
-ncm_diff_Hessian_by_step_algo (NcmDiff *diff, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+ncm_diff_Hessian_by_step_algo (NcmDiff *diff, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, const gdouble *scale, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   NcmDiffWork **work_ptr      = ncm_memory_pool_get (self->work_pool);
   GArray *df;
 
   if (self->dual_series)
-    df = _ncm_diff_Hessian_by_step_algo_dual (diff, *work_ptr, Hstep_algo, po, x_a, f, user_data, Eerr);
+    df = _ncm_diff_Hessian_by_step_algo_dual (diff, *work_ptr, Hstep_algo, po, x_a, scale, f, user_data, Eerr);
   else
-    df = _ncm_diff_Hessian_by_step_algo_single (diff, *work_ptr, Hstep_algo, po, x_a, f, user_data, Eerr);
+    df = _ncm_diff_Hessian_by_step_algo_single (diff, *work_ptr, Hstep_algo, po, x_a, scale, f, user_data, Eerr);
 
   ncm_memory_pool_return (work_ptr);
 
@@ -2645,7 +2667,7 @@ static gboolean _ncm_diff_hessian_move_fits (NcmDiffPrivate *self, NcmDiffScheme
 static void _ncm_diff_hessian_restart_bases (NcmDiffPrivate *self, NcmDiffScheme *sx, NcmDiffScheme *sy, const gdouble x, const gdouble y);
 
 static GArray *
-_ncm_diff_Hessian_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+_ncm_diff_Hessian_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, const gdouble *scale, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   GPtrArray *tables           = (po == 0) ? self->forward_tables : self->central_tables;
@@ -2686,18 +2708,17 @@ _ncm_diff_Hessian_by_step_algo_single (NcmDiff *diff, NcmDiffWork *work, NcmDiff
 
     for (b = a + 1; b < nvar; b++)
     {
-      const gdouble x       = g_array_index (x_a, gdouble, a);
-      const gdouble y       = g_array_index (x_a, gdouble, b);
-      const gdouble scale_x = (x == 0.0) ? 1.0 : fabs (x);
-      const gdouble scale_y = (y == 0.0) ? 1.0 : fabs (y);
-      gint k_top            = 0;
-      gboolean may_move     = TRUE;
-      gboolean may_jump     = (scale_x < 1.0) || (scale_y < 1.0);
+      const gdouble x   = g_array_index (x_a, gdouble, a);
+      const gdouble y   = g_array_index (x_a, gdouble, b);
+      gint k_top        = 0;
+      gboolean may_move = TRUE;
+      gboolean may_jump;
       NcmDiffScheme sx, sy;
 
 
-      _ncm_diff_scheme_init (self, &sx, NULL, NULL, 0, a, x);
-      _ncm_diff_scheme_init (self, &sy, NULL, NULL, 0, b, y);
+      _ncm_diff_scheme_init (self, &sx, NULL, NULL, 0, a, x, scale);
+      _ncm_diff_scheme_init (self, &sy, NULL, NULL, 0, b, y, scale);
+      may_jump = (sx.scale_base < sx.scale_floor) || (sy.scale_base < sy.scale_floor);
       _ncm_diff_ladder_reset (ladder);
 
       while (!ladder->converged)
@@ -2823,14 +2844,12 @@ static gboolean
 _ncm_diff_hessian_move_fits (NcmDiffPrivate *self, NcmDiffScheme *sx, NcmDiffScheme *sy, const guint a, const gdouble x, const guint b, const gdouble y,
                              const gboolean jump, const gint k_new, gdouble *hx0_new, gdouble *hy0_new, gboolean *restart)
 {
-  const gdouble scale_x = (x == 0.0) ? 1.0 : fabs (x);
-  const gdouble scale_y = (y == 0.0) ? 1.0 : fabs (y);
-  const gdouble cx      = _ncm_diff_scheme_cap (self, sx, x);
-  const gdouble cy      = _ncm_diff_scheme_cap (self, sy, y);
+  const gdouble cx = _ncm_diff_scheme_cap (self, sx, x);
+  const gdouble cy = _ncm_diff_scheme_cap (self, sy, y);
   gboolean blocked_x, blocked_y;
 
-  hx0_new[0] = jump ? GSL_MIN (self->ini_h * GSL_MAX (1.0, scale_x), cx) : sx->h0;
-  hy0_new[0] = jump ? GSL_MIN (self->ini_h * GSL_MAX (1.0, scale_y), cy) : sy->h0;
+  hx0_new[0] = jump ? GSL_MIN (self->ini_h * sx->scale_floor, cx) : sx->h0;
+  hy0_new[0] = jump ? GSL_MIN (self->ini_h * sy->scale_floor, cy) : sy->h0;
   restart[0] = FALSE;
 
   if (jump)
@@ -2858,15 +2877,15 @@ _ncm_diff_hessian_move_fits (NcmDiffPrivate *self, NcmDiffScheme *sx, NcmDiffSch
 
   if (!restart[0])
   {
-    if (blocked_x && (_ncm_diff_scheme_room (sx) < self->ini_h * scale_x))
+    if (blocked_x && (_ncm_diff_scheme_room (sx) < self->ini_h * sx->scale_base))
       g_error ("NcmDiff: coordinate %u at % .15g: its domain leaves room for steps of at most %.3e, "
                "below the initial step %.3e, and the quotients are dominated by cancellation.",
-               a, x, _ncm_diff_scheme_room (sx), self->ini_h * scale_x);
+               a, x, _ncm_diff_scheme_room (sx), self->ini_h * sx->scale_base);
 
-    if (blocked_y && (_ncm_diff_scheme_room (sy) < self->ini_h * scale_y))
+    if (blocked_y && (_ncm_diff_scheme_room (sy) < self->ini_h * sy->scale_base))
       g_error ("NcmDiff: coordinate %u at % .15g: its domain leaves room for steps of at most %.3e, "
                "below the initial step %.3e, and the quotients are dominated by cancellation.",
-               b, y, _ncm_diff_scheme_room (sy), self->ini_h * scale_y);
+               b, y, _ncm_diff_scheme_room (sy), self->ini_h * sy->scale_base);
   }
 
   return FALSE;
@@ -2876,15 +2895,12 @@ _ncm_diff_hessian_move_fits (NcmDiffPrivate *self, NcmDiffScheme *sx, NcmDiffSch
 static void
 _ncm_diff_hessian_restart_bases (NcmDiffPrivate *self, NcmDiffScheme *sx, NcmDiffScheme *sy, const gdouble x, const gdouble y)
 {
-  const gdouble scale_x = (x == 0.0) ? 1.0 : fabs (x);
-  const gdouble scale_y = (y == 0.0) ? 1.0 : fabs (y);
-
-  sx->h0 = GSL_MIN (self->ini_h * GSL_MAX (1.0, scale_x), _ncm_diff_scheme_cap (self, sx, x));
-  sy->h0 = GSL_MIN (self->ini_h * GSL_MAX (1.0, scale_y), _ncm_diff_scheme_cap (self, sy, y));
+  sx->h0 = GSL_MIN (self->ini_h * sx->scale_floor, _ncm_diff_scheme_cap (self, sx, x));
+  sy->h0 = GSL_MIN (self->ini_h * sy->scale_floor, _ncm_diff_scheme_cap (self, sy, y));
 }
 
 static GArray *
-_ncm_diff_Hessian_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+_ncm_diff_Hessian_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffHessianStepAlgo Hstep_algo, guint po, GArray *x_a, const gdouble *scale, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   GPtrArray *tables           = (po == 0) ? self->forward_tables : self->central_tables;
@@ -2926,19 +2942,18 @@ _ncm_diff_Hessian_by_step_algo_dual (NcmDiff *diff, NcmDiffWork *work, NcmDiffHe
 
     for (b = a + 1; b < nvar; b++)
     {
-      const gdouble x       = g_array_index (x_a, gdouble, a);
-      const gdouble y       = g_array_index (x_a, gdouble, b);
-      const gdouble scale_x = (x == 0.0) ? 1.0 : fabs (x);
-      const gdouble scale_y = (y == 0.0) ? 1.0 : fabs (y);
-      const gdouble srs     = sqrt (self->rs);
-      gint k_top            = 0;
-      gboolean may_move     = TRUE;
-      gboolean may_jump     = (scale_x < 1.0) || (scale_y < 1.0);
+      const gdouble x   = g_array_index (x_a, gdouble, a);
+      const gdouble y   = g_array_index (x_a, gdouble, b);
+      const gdouble srs = sqrt (self->rs);
+      gint k_top        = 0;
+      gboolean may_move = TRUE;
+      gboolean may_jump;
       NcmDiffScheme sx, sy;
 
 
-      _ncm_diff_scheme_init (self, &sx, NULL, NULL, 0, a, x);
-      _ncm_diff_scheme_init (self, &sy, NULL, NULL, 0, b, y);
+      _ncm_diff_scheme_init (self, &sx, NULL, NULL, 0, a, x, scale);
+      _ncm_diff_scheme_init (self, &sy, NULL, NULL, 0, b, y, scale);
+      may_jump = (sx.scale_base < sx.scale_floor) || (sy.scale_base < sy.scale_floor);
       _ncm_diff_dual_reset (dual);
 
       while (!dual->converged)
@@ -3978,7 +3993,59 @@ _ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArra
 GArray *
 ncm_diff_rf_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, (const gdouble *) x_a->data, x_a->len, dim, f, user_data, Eerr);
+  return ncm_diff_rf_d1_N_to_M_scaled (diff, x_a, NULL, dim, f, user_data, Eerr);
+}
+
+static const gdouble *_ncm_diff_scale_data (const gchar *func, GArray *x_a, GArray *scale_a);
+
+/**
+ * ncm_diff_rf_d1_N_to_M_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @dim: dimension of @f
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_rf_d1_N_to_M() does, with the steps of
+ * coordinate $i$ set by @scale_a[i], the scale on which $f$ varies along that coordinate,
+ * in place of $|x_i|$. The initial step is #NcmDiff:ini-h times @scale_a[i], and a move
+ * to larger steps stops at $r_s^3$ times that step. The scales are positive and finite,
+ * one per coordinate; any other value is an error. %NULL for @scale_a gives the steps of
+ * ncm_diff_rf_d1_N_to_M().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rf_d1_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rf_d1_N_to_M_scaled", x_a, scale_a);
+
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, (const gdouble *) x_a->data, scale, x_a->len, dim, f, user_data, Eerr);
+}
+
+/* The scales of a call as an array of x_a->len values, %NULL without scales. */
+static const gdouble *
+_ncm_diff_scale_data (const gchar *func, GArray *x_a, GArray *scale_a)
+{
+  guint i;
+
+  if (scale_a == NULL)
+    return NULL;
+
+  if (scale_a->len != x_a->len)
+    g_error ("%s: %u scales for %u coordinates.", func, scale_a->len, x_a->len);
+
+  for (i = 0; i < scale_a->len; i++)
+  {
+    const gdouble scale_i = g_array_index (scale_a, gdouble, i);
+
+    if (!(gsl_finite (scale_i) && (scale_i > 0.0)))
+      g_error ("%s: the scale of coordinate %u is % .15g, scales must be positive and finite.", func, i, scale_i);
+  }
+
+  return (const gdouble *) scale_a->data;
 }
 
 /**
@@ -4000,7 +4067,30 @@ ncm_diff_rf_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncN
 GArray *
 ncm_diff_rc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, x_a->len, dim, f, user_data, Eerr);
+  return ncm_diff_rc_d1_N_to_M_scaled (diff, x_a, NULL, dim, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d1_N_to_M_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @dim: dimension of @f
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_rc_d1_N_to_M() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d1_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d1_N_to_M_scaled", x_a, scale_a);
+
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, scale, x_a->len, dim, f, user_data, Eerr);
 }
 
 /**
@@ -4022,7 +4112,30 @@ ncm_diff_rc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncN
 GArray *
 ncm_diff_rc_d2_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, x_a->len, dim, f, user_data, Eerr);
+  return ncm_diff_rc_d2_N_to_M_scaled (diff, x_a, NULL, dim, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d2_N_to_M_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @dim: dimension of @f
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the second derivatives as ncm_diff_rc_d2_N_to_M() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d2_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d2_N_to_M_scaled", x_a, scale_a);
+
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, scale, x_a->len, dim, f, user_data, Eerr);
 }
 
 typedef struct _NcmDiffFuncParams
@@ -4082,7 +4195,7 @@ ncm_diff_rf_d1_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffF
   GArray *df_a;
 
 
-  df_a =  ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, &x, 1, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
+  df_a =  ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, &x, NULL, 1, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
 
 
   return df_a;
@@ -4110,7 +4223,7 @@ ncm_diff_rc_d1_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffF
   GArray *df_a;
 
 
-  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, &x, 1, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
+  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, &x, NULL, 1, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
 
   return df_a;
 }
@@ -4137,7 +4250,7 @@ ncm_diff_rc_d2_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffF
   GArray *df_a;
 
 
-  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, &x, 1, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
+  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, &x, NULL, 1, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
 
   return df_a;
 }
@@ -4181,7 +4294,7 @@ ncm_diff_rc_d1_1_to_M_ws (NcmDiff *diff, NcmDiffWork *work, const gdouble x, con
   NcmDiffFuncParams fp = {f, NULL, NULL, user_data};
 
   _ncm_diff_work_enter (work);
-  _ncm_diff_by_step_algo_work (diff, work, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, &x, 1, dim, &_ncm_diff_trans_1_to_M, &fp);
+  _ncm_diff_by_step_algo_work (diff, work, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, &x, NULL, 1, dim, &_ncm_diff_trans_1_to_M, &fp);
   _ncm_diff_ws_copy_out (work, dim, df, err);
   _ncm_diff_work_leave (work);
 }
@@ -4206,7 +4319,7 @@ ncm_diff_rc_d2_1_to_M_ws (NcmDiff *diff, NcmDiffWork *work, const gdouble x, con
   NcmDiffFuncParams fp = {f, NULL, NULL, user_data};
 
   _ncm_diff_work_enter (work);
-  _ncm_diff_by_step_algo_work (diff, work, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, &x, 1, dim, &_ncm_diff_trans_1_to_M, &fp);
+  _ncm_diff_by_step_algo_work (diff, work, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, &x, NULL, 1, dim, &_ncm_diff_trans_1_to_M, &fp);
   _ncm_diff_ws_copy_out (work, dim, df, err);
   _ncm_diff_work_leave (work);
 }
@@ -4228,10 +4341,30 @@ ncm_diff_rc_d2_1_to_M_ws (NcmDiff *diff, NcmDiffWork *work, const gdouble x, con
 GArray *
 ncm_diff_rf_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_rf_d1_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rf_d1_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_rf_d1_N_to_1() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rf_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rf_d1_N_to_1_scaled", x_a, scale_a);
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
 
-
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, (const gdouble *) x_a->data, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, (const gdouble *) x_a->data, scale, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
 }
 
 /**
@@ -4251,10 +4384,30 @@ ncm_diff_rf_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer u
 GArray *
 ncm_diff_rc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_rc_d1_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d1_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_rc_d1_N_to_1() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d1_N_to_1_scaled", x_a, scale_a);
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
 
-
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, (const gdouble *) x_a->data, scale, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
 }
 
 /**
@@ -4274,10 +4427,30 @@ ncm_diff_rc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer u
 GArray *
 ncm_diff_rc_d2_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_rc_d2_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rc_d2_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the second derivatives as ncm_diff_rc_d2_N_to_1() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_rc_d2_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rc_d2_N_to_1_scaled", x_a, scale_a);
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
 
-
-  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+  return ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, scale, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
 }
 
 /**
@@ -4300,11 +4473,33 @@ ncm_diff_rc_d2_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer u
 GArray *
 ncm_diff_rf_Hessian_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_rf_Hessian_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_rf_Hessian_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the Hessian as ncm_diff_rf_Hessian_N_to_1() does, with the steps of
+ * coordinate $i$ set by @scale_a[i] as in ncm_diff_rf_d1_N_to_M_scaled(), in the diagonal
+ * and in both coordinates of an entry $i \neq j$.
+ *
+ * Returns: (transfer full) (array) (element-type double): the Hessian of @f at @x_a.
+ */
+GArray *
+ncm_diff_rf_Hessian_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  const gdouble *scale = _ncm_diff_scale_data ("ncm_diff_rf_Hessian_N_to_1_scaled", x_a, scale_a);
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
   GArray *dEerr        = NULL;
 
-  GArray *diag = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, &dEerr);
-  GArray *res  = ncm_diff_Hessian_by_step_algo (diff, _ncm_diff_rf_Hessian_step, 0, x_a, f, user_data, Eerr);
+  GArray *diag = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, (const gdouble *) x_a->data, scale, x_a->len, 1, &_ncm_diff_trans_N_to_1, &fp, &dEerr);
+  GArray *res  = ncm_diff_Hessian_by_step_algo (diff, _ncm_diff_rf_Hessian_step, 0, x_a, scale, f, user_data, Eerr);
 
   guint i;
 
@@ -4347,7 +4542,7 @@ ncm_diff_rf_d1_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpoint
   gdouble df;
 
 
-  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, &x, 1, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
+  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rf_d1_step, _ncm_diff_rf_d1_step, 0, &x, NULL, 1, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
 
   df = g_array_index (df_a, gdouble, 0);
 
@@ -4383,7 +4578,7 @@ ncm_diff_rc_d1_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpoint
   gdouble df;
 
 
-  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, &x, 1, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
+  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d1_step, _ncm_diff_rf_d1_step, 1, &x, NULL, 1, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
 
   df = g_array_index (df_a, gdouble, 0);
 
@@ -4419,7 +4614,7 @@ ncm_diff_rc_d2_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpoint
   gdouble df;
 
 
-  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, &x, 1, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
+  df_a = ncm_diff_by_step_algo (diff, _ncm_diff_rc_d2_step, _ncm_diff_rf_d2_step, 1, &x, NULL, 1, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
 
   df = g_array_index (df_a, gdouble, 0);
 

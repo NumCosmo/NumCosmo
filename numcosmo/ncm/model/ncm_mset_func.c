@@ -732,7 +732,8 @@ _mset_func_numdiff_fparams_1_val (NcmVector *x_v, gpointer userdata)
  * Computes the gradient of the scalar function @func at @x with respect to the free
  * parameters of @mset and stores it in @out. If *@out is %NULL, a new #NcmVector
  * is allocated; otherwise *@out must have one component per free parameter and is
- * overwritten.
+ * overwritten. The derivatives are those of ncm_diff_rf_d1_N_to_1_scaled() with the
+ * scale of each free parameter (#NcmSParam:scale) as the scale of its coordinate.
  *
  */
 void
@@ -741,6 +742,7 @@ ncm_mset_func_numdiff_fparams (NcmMSetFunc *func, NcmMSet *mset, const gdouble *
   NcmMSetFuncPrivate * const self = ncm_mset_func_get_instance_private (func);
   const guint fparam_len          = ncm_mset_fparam_len (mset);
   GArray *x_a                     = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *scale_a                 = NULL;
   NcmVector *x_v                  = NULL;
   GArray *grad_a                  = NULL;
   _ncm_mset_func_numdiff_fparams_1 nd;
@@ -748,12 +750,13 @@ ncm_mset_func_numdiff_fparams (NcmMSetFunc *func, NcmMSet *mset, const gdouble *
   g_array_set_size (x_a, fparam_len);
   x_v = ncm_vector_new_array (x_a);
   ncm_mset_fparams_get_vector (mset, x_v);
+  ncm_mset_fparams_get_scales (mset, &scale_a);
 
   nd.mset = mset;
   nd.func = func;
   nd.x    = x;
 
-  grad_a = ncm_diff_rf_d1_N_to_1 (self->diff, x_a, _mset_func_numdiff_fparams_1_val, &nd, NULL);
+  grad_a = ncm_diff_rf_d1_N_to_1_scaled (self->diff, x_a, scale_a, _mset_func_numdiff_fparams_1_val, &nd, NULL);
 
   ncm_mset_fparams_set_vector (mset, x_v);
 
@@ -769,6 +772,7 @@ ncm_mset_func_numdiff_fparams (NcmMSetFunc *func, NcmMSet *mset, const gdouble *
 
   ncm_vector_free (x_v);
   g_array_unref (x_a);
+  g_array_unref (scale_a);
   g_array_unref (grad_a);
 }
 

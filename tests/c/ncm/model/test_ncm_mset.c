@@ -121,6 +121,7 @@ void test_ncm_mset_setpeek (TestNcmMSet *test, gconstpointer pdata);
 void test_ncm_mset_setpospeek (TestNcmMSet *test, gconstpointer pdata);
 void test_ncm_mset_pushpeek (TestNcmMSet *test, gconstpointer pdata);
 void test_ncm_mset_fparams (TestNcmMSet *test, gconstpointer pdata);
+void test_ncm_mset_fparams_scales (TestNcmMSet *test, gconstpointer pdata);
 void test_ncm_mset_dup (TestNcmMSet *test, gconstpointer pdata);
 void test_ncm_mset_shallow_copy (TestNcmMSet *test, gconstpointer pdata);
 void test_ncm_mset_saveload (TestNcmMSet *test, gconstpointer pdata);
@@ -177,6 +178,11 @@ main (gint argc, gchar *argv[])
   g_test_add ("/ncm/mset/fparams", TestNcmMSet, NULL,
               &test_ncm_mset_new,
               &test_ncm_mset_fparams,
+              &test_ncm_mset_free);
+
+  g_test_add ("/ncm/mset/fparams/scales", TestNcmMSet, NULL,
+              &test_ncm_mset_new,
+              &test_ncm_mset_fparams_scales,
               &test_ncm_mset_free);
 
   g_test_add ("/ncm/mset/dup", TestNcmMSet, NULL,
@@ -558,6 +564,53 @@ test_ncm_mset_fparams (TestNcmMSet *test, gconstpointer pdata)
 
   nc_cluster_mass_free (mass);
   nc_cluster_mass_free (benson);
+}
+
+/*
+ * ncm_mset_fparams_get_scales() returns the scale of every free parameter in their order,
+ * allocating the array when given NULL and resizing it when the free parameters change.
+ */
+void
+test_ncm_mset_fparams_scales (TestNcmMSet *test, gconstpointer pdata)
+{
+  GArray *scales = NULL;
+  guint n, i;
+
+  ncm_mset_param_set_all_ftype (test->mset, NCM_PARAM_TYPE_FREE);
+  ncm_mset_prepare_fparam_map (test->mset);
+
+  n = ncm_mset_fparam_len (test->mset);
+  g_assert_cmpuint (n, >, 1);
+
+  for (i = 0; i < n; i++)
+    ncm_mset_fparam_set_scale (test->mset, i, 0.5 + i);
+
+  ncm_mset_fparams_get_scales (test->mset, &scales);
+  g_assert_nonnull (scales);
+  g_assert_cmpuint (scales->len, ==, n);
+
+  for (i = 0; i < n; i++)
+  {
+    g_assert_cmpfloat (g_array_index (scales, gdouble, i), ==, 0.5 + i);
+    g_assert_cmpfloat (g_array_index (scales, gdouble, i), ==, ncm_mset_fparam_get_scale (test->mset, i));
+  }
+
+  {
+    const NcmMSetPIndex pi = *ncm_mset_fparam_get_pi (test->mset, 0);
+    GArray *scales0        = scales;
+
+    ncm_mset_param_set_ftype (test->mset, pi.mid, pi.pid, NCM_PARAM_TYPE_FIXED);
+    ncm_mset_prepare_fparam_map (test->mset);
+
+    ncm_mset_fparams_get_scales (test->mset, &scales);
+    g_assert_true (scales == scales0);
+    g_assert_cmpuint (scales->len, ==, n - 1);
+
+    for (i = 0; i < n - 1; i++)
+      g_assert_cmpfloat (g_array_index (scales, gdouble, i), ==, 1.5 + i);
+  }
+
+  g_array_unref (scales);
 }
 
 void
