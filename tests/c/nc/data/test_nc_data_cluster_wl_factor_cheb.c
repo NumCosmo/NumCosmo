@@ -394,16 +394,21 @@ test_nc_data_cluster_wl_factor_cheb_unconverged (TestNcDataClusterWLFactorCheb *
 }
 
 /*
- * At the smallest cheb-tol no galaxy behind the lens converges: each one takes the positive
- * weights on the nodes of level 7, the galaxies in front of the lens keep their constant, and
- * every value is finite and close to the one of the CUBATURE method: 1.3e-10, bar 1e-8.
+ * The central catalog at log10M 15.5 and the smallest cheb-tol: the levels of the galaxies
+ * behind the lens differ by 1e-5 and more, far above rounding, so they do not converge and
+ * take the positive weights on the nodes of level 7. Every value is finite and close to the
+ * one of the CUBATURE method: 6.4e-8, bar 1e-6. (At the default log10M 14.5 the levels agree
+ * to a few ulp, and whether they meet a tolerance of one ulp depends on the platform.)
  */
 void
 test_nc_data_cluster_wl_factor_cheb_fallback (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata)
 {
+  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (ncm_mset_peek (test->mset, nc_halo_density_profile_id ()));
+  NcHaloMassSummary *hms   = nc_halo_density_profile_peek_mass_summary (dp);
   NcmVector *cub, *v;
   guint n_fallback, i;
 
+  ncm_model_param_set (NCM_MODEL (hms), NC_HALO_CM_PARAM_LOG10M_DELTA, 15.5);
   cub = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CUBATURE);
   nc_data_cluster_wl_factor_set_cheb_tol (test->dcwlf, GSL_DBL_EPSILON);
   v          = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS);
@@ -416,7 +421,7 @@ test_nc_data_cluster_wl_factor_cheb_fallback (TestNcDataClusterWLFactorCheb *tes
   for (i = 0; i < TEST_NROWS; i++)
     g_assert_true (gsl_finite (ncm_vector_get (v, i)));
 
-  g_assert_cmpfloat (_test_max_abs_diff (v, cub), <, 1.0e-8);
+  g_assert_cmpfloat (_test_max_abs_diff (v, cub), <, 1.0e-6);
 
   ncm_vector_free (cub);
   ncm_vector_free (v);
