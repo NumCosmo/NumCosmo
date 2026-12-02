@@ -82,6 +82,10 @@ typedef struct _TestNcmDiffScaled
   gdouble umax[2];
 } TestNcmDiffScaled;
 
+/* Bits of the test data: a zero coordinate per point, and the spectral function under test. */
+#define TEST_NCM_DIFF_ZERO (1 << 0)
+#define TEST_NCM_DIFF_SPECTRAL (1 << 1)
+
 typedef struct _TestNcmDiffThread
 {
   NcmDiff *diff;
@@ -196,6 +200,7 @@ void test_ncm_diff_work_in_use (void);
 void test_ncm_diff_work_in_use_subprocess (void);
 void test_ncm_diff_work_random (void);
 static void _test_ncm_diff_add (const gchar *path, gconstpointer pdata, void (*test_func) (TestNcmDiff *test, gconstpointer pdata));
+static void _test_ncm_diff_add_sc (const gchar *path, const gint flags, void (*test_func) (TestNcmDiff *test, gconstpointer pdata));
 
 gint
 main (gint argc, gchar *argv[])
@@ -262,33 +267,33 @@ main (gint argc, gchar *argv[])
 
   _test_ncm_diff_add ("/ncm/diff/rf/d1/N_to_1/all", NULL, &test_ncm_diff_rf_d1_N_to_1_all);
 
-  _test_ncm_diff_add ("/ncm/diff/rf/d1/N_to_1/zero", GINT_TO_POINTER (TRUE), &test_ncm_diff_rf_d1_N_to_1_all);
+  _test_ncm_diff_add ("/ncm/diff/rf/d1/N_to_1/zero", GINT_TO_POINTER (TEST_NCM_DIFF_ZERO), &test_ncm_diff_rf_d1_N_to_1_all);
 
   _test_ncm_diff_add ("/ncm/diff/rc/d1/N_to_1/all", NULL, &test_ncm_diff_rc_d1_N_to_1_all);
 
-  _test_ncm_diff_add ("/ncm/diff/rc/d1/N_to_1/zero", GINT_TO_POINTER (TRUE), &test_ncm_diff_rc_d1_N_to_1_all);
+  _test_ncm_diff_add ("/ncm/diff/rc/d1/N_to_1/zero", GINT_TO_POINTER (TEST_NCM_DIFF_ZERO), &test_ncm_diff_rc_d1_N_to_1_all);
 
   _test_ncm_diff_add ("/ncm/diff/rc/d2/N_to_1/all", NULL, &test_ncm_diff_rc_d2_N_to_1_all);
 
-  _test_ncm_diff_add ("/ncm/diff/rc/d2/N_to_1/zero", GINT_TO_POINTER (TRUE), &test_ncm_diff_rc_d2_N_to_1_all);
+  _test_ncm_diff_add ("/ncm/diff/rc/d2/N_to_1/zero", GINT_TO_POINTER (TEST_NCM_DIFF_ZERO), &test_ncm_diff_rc_d2_N_to_1_all);
 
   _test_ncm_diff_add ("/ncm/diff/rf/Hessian/N_to_1/all", NULL, &test_ncm_diff_rf_Hessian_N_to_1_all);
 
-  _test_ncm_diff_add ("/ncm/diff/rf/Hessian/N_to_1/zero", GINT_TO_POINTER (TRUE), &test_ncm_diff_rf_Hessian_N_to_1_all);
+  _test_ncm_diff_add ("/ncm/diff/rf/Hessian/N_to_1/zero", GINT_TO_POINTER (TEST_NCM_DIFF_ZERO), &test_ncm_diff_rf_Hessian_N_to_1_all);
 
   _test_ncm_diff_add ("/ncm/diff/rf/Hessian/N_to_1/rosenbrock", NULL, &test_ncm_diff_rf_Hessian_N_to_1_rosenbrock);
 
   _test_ncm_diff_add ("/ncm/diff/rf/d1/N_to_M/all", NULL, &test_ncm_diff_rf_d1_N_to_M_all);
 
-  _test_ncm_diff_add ("/ncm/diff/rf/d1/N_to_M/zero", GINT_TO_POINTER (TRUE), &test_ncm_diff_rf_d1_N_to_M_all);
+  _test_ncm_diff_add ("/ncm/diff/rf/d1/N_to_M/zero", GINT_TO_POINTER (TEST_NCM_DIFF_ZERO), &test_ncm_diff_rf_d1_N_to_M_all);
 
   _test_ncm_diff_add ("/ncm/diff/rc/d1/N_to_M/all", NULL, &test_ncm_diff_rc_d1_N_to_M_all);
 
-  _test_ncm_diff_add ("/ncm/diff/rc/d1/N_to_M/zero", GINT_TO_POINTER (TRUE), &test_ncm_diff_rc_d1_N_to_M_all);
+  _test_ncm_diff_add ("/ncm/diff/rc/d1/N_to_M/zero", GINT_TO_POINTER (TEST_NCM_DIFF_ZERO), &test_ncm_diff_rc_d1_N_to_M_all);
 
   _test_ncm_diff_add ("/ncm/diff/rc/d2/N_to_M/all", NULL, &test_ncm_diff_rc_d2_N_to_M_all);
 
-  _test_ncm_diff_add ("/ncm/diff/rc/d2/N_to_M/zero", GINT_TO_POINTER (TRUE), &test_ncm_diff_rc_d2_N_to_M_all);
+  _test_ncm_diff_add ("/ncm/diff/rc/d2/N_to_M/zero", GINT_TO_POINTER (TEST_NCM_DIFF_ZERO), &test_ncm_diff_rc_d2_N_to_M_all);
 
   _test_ncm_diff_add ("/ncm/diff/1_to_1/tiny_x", NULL, &test_ncm_diff_1_to_1_tiny_x);
 
@@ -336,7 +341,37 @@ main (gint argc, gchar *argv[])
 
   _test_ncm_diff_add ("/ncm/diff/scaled/spectral", NULL, &test_ncm_diff_scaled_spectral);
 
-  _test_ncm_diff_add ("/ncm/diff/sc/Hessian/N_to_1", NULL, &test_ncm_diff_sc_Hessian);
+  _test_ncm_diff_add ("/ncm/diff/sc/Hessian/N_to_1/reltol", NULL, &test_ncm_diff_sc_Hessian);
+
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_1/sin", 0, &test_ncm_diff_rc_d1_1_to_1_sin);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_1/sin", 0, &test_ncm_diff_rc_d2_1_to_1_sin);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_1/asin", 0, &test_ncm_diff_rc_d1_1_to_1_asin);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_1/asin", 0, &test_ncm_diff_rc_d2_1_to_1_asin);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_1/tan", 0, &test_ncm_diff_rc_d1_1_to_1_tan);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_1/tan", 0, &test_ncm_diff_rc_d2_1_to_1_tan);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_1/exp", 0, &test_ncm_diff_rc_d1_1_to_1_exp);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_1/exp", 0, &test_ncm_diff_rc_d2_1_to_1_exp);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_1/log", 0, &test_ncm_diff_rc_d1_1_to_1_log);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_1/log", 0, &test_ncm_diff_rc_d2_1_to_1_log);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_1/poly3", 0, &test_ncm_diff_rc_d1_1_to_1_poly3);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_1/poly3", 0, &test_ncm_diff_rc_d2_1_to_1_poly3);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_1/plaw", 0, &test_ncm_diff_rc_d1_1_to_1_plaw);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_1/plaw", 0, &test_ncm_diff_rc_d2_1_to_1_plaw);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/1_to_M/all", 0, &test_ncm_diff_rc_d1_1_to_M_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/N_to_1/all", 0, &test_ncm_diff_rc_d1_N_to_1_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/N_to_1/zero", TEST_NCM_DIFF_ZERO, &test_ncm_diff_rc_d1_N_to_1_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/N_to_M/all", 0, &test_ncm_diff_rc_d1_N_to_M_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d1/N_to_M/zero", TEST_NCM_DIFF_ZERO, &test_ncm_diff_rc_d1_N_to_M_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/1_to_M/all", 0, &test_ncm_diff_rc_d2_1_to_M_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/N_to_1/all", 0, &test_ncm_diff_rc_d2_N_to_1_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/N_to_1/zero", TEST_NCM_DIFF_ZERO, &test_ncm_diff_rc_d2_N_to_1_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/N_to_M/all", 0, &test_ncm_diff_rc_d2_N_to_M_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/d2/N_to_M/zero", TEST_NCM_DIFF_ZERO, &test_ncm_diff_rc_d2_N_to_M_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/Hessian/N_to_1/all", 0, &test_ncm_diff_rf_Hessian_N_to_1_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/Hessian/N_to_1/zero", TEST_NCM_DIFF_ZERO, &test_ncm_diff_rf_Hessian_N_to_1_all);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/Hessian/N_to_1/rosenbrock", 0, &test_ncm_diff_rf_Hessian_N_to_1_rosenbrock);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/Hessian/N_to_1/tiny_x", 0, &test_ncm_diff_rf_Hessian_N_to_1_tiny_x);
+  _test_ncm_diff_add_sc ("/ncm/diff/sc/Hessian/N_to_1/zero_cross", 0, &test_ncm_diff_rf_Hessian_N_to_1_zero_cross);
 
   _test_ncm_diff_add ("/ncm/diff/sc/Hessian/N_to_1/one", NULL, &test_ncm_diff_sc_Hessian_one);
 
@@ -404,6 +439,73 @@ _test_ncm_diff_add (const gchar *path, gconstpointer pdata, void (*test_func) (T
                      (GTestFixtureFunc) & test_ncm_diff_new_single, (GTestFixtureFunc) test_func, (GTestFixtureFunc) & test_ncm_diff_free);
 
   g_free (single_path);
+}
+
+/*
+ * The spectral function in place of the Richardson one of a test, selected by the
+ * TEST_NCM_DIFF_SPECTRAL bit of the test data: sc_d1 and sc_d2 for rc_d1 and rc_d2, and
+ * sc_Hessian for rf_Hessian.
+ */
+static gdouble
+_test_ncm_diff_c_d1_1_to_1 (gconstpointer pdata, NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpointer user_data, gdouble *err)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d1_1_to_1 (diff, x, f, user_data, err) : ncm_diff_rc_d1_1_to_1 (diff, x, f, user_data, err);
+}
+
+static gdouble
+_test_ncm_diff_c_d2_1_to_1 (gconstpointer pdata, NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpointer user_data, gdouble *err)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d2_1_to_1 (diff, x, f, user_data, err) : ncm_diff_rc_d2_1_to_1 (diff, x, f, user_data, err);
+}
+
+static GArray *
+_test_ncm_diff_c_d1_1_to_M (gconstpointer pdata, NcmDiff *diff, const gdouble x, const guint dim, NcmDiffFunc1toM f, gpointer user_data, GArray **Eerr)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d1_1_to_M (diff, x, dim, f, user_data, Eerr) : ncm_diff_rc_d1_1_to_M (diff, x, dim, f, user_data, Eerr);
+}
+
+static GArray *
+_test_ncm_diff_c_d2_1_to_M (gconstpointer pdata, NcmDiff *diff, const gdouble x, const guint dim, NcmDiffFunc1toM f, gpointer user_data, GArray **Eerr)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d2_1_to_M (diff, x, dim, f, user_data, Eerr) : ncm_diff_rc_d2_1_to_M (diff, x, dim, f, user_data, Eerr);
+}
+
+static GArray *
+_test_ncm_diff_c_d1_N_to_1 (gconstpointer pdata, NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d1_N_to_1 (diff, x_a, f, user_data, Eerr) : ncm_diff_rc_d1_N_to_1 (diff, x_a, f, user_data, Eerr);
+}
+
+static GArray *
+_test_ncm_diff_c_d2_N_to_1 (gconstpointer pdata, NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d2_N_to_1 (diff, x_a, f, user_data, Eerr) : ncm_diff_rc_d2_N_to_1 (diff, x_a, f, user_data, Eerr);
+}
+
+static GArray *
+_test_ncm_diff_c_d1_N_to_M (gconstpointer pdata, NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d1_N_to_M (diff, x_a, dim, f, user_data, Eerr) : ncm_diff_rc_d1_N_to_M (diff, x_a, dim, f, user_data, Eerr);
+}
+
+static GArray *
+_test_ncm_diff_c_d2_N_to_M (gconstpointer pdata, NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_d2_N_to_M (diff, x_a, dim, f, user_data, Eerr) : ncm_diff_rc_d2_N_to_M (diff, x_a, dim, f, user_data, Eerr);
+}
+
+static GArray *
+_test_ncm_diff_Hessian_N_to_1 (gconstpointer pdata, NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  return (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_SPECTRAL) ? ncm_diff_sc_Hessian_N_to_1 (diff, x_a, f, user_data, Eerr) : ncm_diff_rf_Hessian_N_to_1 (diff, x_a, f, user_data, Eerr);
+}
+
+/* Adds a test of the spectral functions, which do not depend on NcmDiff:dual-series, with one fixture. */
+static void
+_test_ncm_diff_add_sc (const gchar *path, const gint flags, void (*test_func) (TestNcmDiff *test, gconstpointer pdata))
+{
+  g_test_add_vtable (path, sizeof (TestNcmDiff), GINT_TO_POINTER (flags | TEST_NCM_DIFF_SPECTRAL),
+                     (GTestFixtureFunc) & test_ncm_diff_new, (GTestFixtureFunc) test_func, (GTestFixtureFunc) & test_ncm_diff_free);
 }
 
 /* Every property accepts the minimum its specification documents. */
@@ -1022,7 +1124,7 @@ test_ncm_diff_rc_d1_1_to_1_sin (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0, 5.0);
     const gdouble x   = g_test_rand_double_range (-100.0, 100.0);
-    const gdouble df  = ncm_diff_rc_d1_1_to_1 (diff, x, &_test_ncm_diff_sin, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d1_1_to_1 (pdata, diff, x, &_test_ncm_diff_sin, &w, &err);
     const gdouble Adf = _test_ncm_diff_dsin (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1042,7 +1144,7 @@ test_ncm_diff_rc_d2_1_to_1_sin (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0, 5.0);
     const gdouble x   = g_test_rand_double_range (-100.0, 100.0);
-    const gdouble df  = ncm_diff_rc_d2_1_to_1 (diff, x, &_test_ncm_diff_sin, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d2_1_to_1 (pdata, diff, x, &_test_ncm_diff_sin, &w, &err);
     const gdouble Adf = _test_ncm_diff_d2sin (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1086,7 +1188,7 @@ test_ncm_diff_rc_d1_1_to_1_asin (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-2, 1.0);
     const gdouble x   = g_test_rand_double_range (-0.95, 0.95);
-    const gdouble df  = ncm_diff_rc_d1_1_to_1 (diff, x, &_test_ncm_diff_asin, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d1_1_to_1 (pdata, diff, x, &_test_ncm_diff_asin, &w, &err);
     const gdouble Adf = _test_ncm_diff_dasin (x, &w);
 
     if (((err == 0.0) || gsl_isnan (err)) && nerr)
@@ -1113,7 +1215,7 @@ test_ncm_diff_rc_d2_1_to_1_asin (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-2, 1.0);
     const gdouble x   = g_test_rand_double_range (-0.95, 0.95);
-    const gdouble df  = ncm_diff_rc_d2_1_to_1 (diff, x, &_test_ncm_diff_asin, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d2_1_to_1 (pdata, diff, x, &_test_ncm_diff_asin, &w, &err);
     const gdouble Adf = _test_ncm_diff_d2asin (x, &w);
 
     /* printf ("%d %d % 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", i, nerr, err, x, w, df, Adf); */
@@ -1165,7 +1267,7 @@ test_ncm_diff_rc_d1_1_to_1_tan (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-1, 0.5 * M_PI);
     const gdouble x   = g_test_rand_double_range (-1.0, 1.0);
-    const gdouble df  = ncm_diff_rc_d1_1_to_1 (diff, x, &_test_ncm_diff_tan, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d1_1_to_1 (pdata, diff, x, &_test_ncm_diff_tan, &w, &err);
     const gdouble Adf = _test_ncm_diff_dtan (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1186,7 +1288,7 @@ test_ncm_diff_rc_d2_1_to_1_tan (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-1, 0.5 * M_PI);
     const gdouble x   = g_test_rand_double_range (-1.0, 1.0);
-    const gdouble df  = ncm_diff_rc_d2_1_to_1 (diff, x, &_test_ncm_diff_tan, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d2_1_to_1 (pdata, diff, x, &_test_ncm_diff_tan, &w, &err);
     const gdouble Adf = _test_ncm_diff_d2tan (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1237,7 +1339,7 @@ test_ncm_diff_rc_d1_1_to_1_exp (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-3, 1.0e2);
     const gdouble x   = g_test_rand_double_range (-1.0, 1.0);
-    const gdouble df  = ncm_diff_rc_d1_1_to_1 (diff, x, &_test_ncm_diff_exp, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d1_1_to_1 (pdata, diff, x, &_test_ncm_diff_exp, &w, &err);
     const gdouble Adf = _test_ncm_diff_dexp (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1257,7 +1359,7 @@ test_ncm_diff_rc_d2_1_to_1_exp (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-3, 1.0e2);
     const gdouble x   = g_test_rand_double_range (-1.0, 1.0);
-    const gdouble df  = ncm_diff_rc_d2_1_to_1 (diff, x, &_test_ncm_diff_exp, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d2_1_to_1 (pdata, diff, x, &_test_ncm_diff_exp, &w, &err);
     const gdouble Adf = _test_ncm_diff_d2exp (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1301,7 +1403,7 @@ test_ncm_diff_rc_d1_1_to_1_log (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-3, 1.0e2);
     const gdouble x   = g_test_rand_double_range (1.0e-5, 1.0e5);
-    const gdouble df  = ncm_diff_rc_d1_1_to_1 (diff, x, &_test_ncm_diff_log, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d1_1_to_1 (pdata, diff, x, &_test_ncm_diff_log, &w, &err);
     const gdouble Adf = _test_ncm_diff_dlog (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1321,7 +1423,7 @@ test_ncm_diff_rc_d2_1_to_1_log (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-3, 1.0e2);
     const gdouble x   = g_test_rand_double_range (1.0e-5, 1.0e5);
-    const gdouble df  = ncm_diff_rc_d2_1_to_1 (diff, x, &_test_ncm_diff_log, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d2_1_to_1 (pdata, diff, x, &_test_ncm_diff_log, &w, &err);
     const gdouble Adf = _test_ncm_diff_d2log (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1365,7 +1467,7 @@ test_ncm_diff_rc_d1_1_to_1_poly3 (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w[4]      = {g_test_rand_double_range (-1.0e2, 1.0e2), g_test_rand_double_range (-1.0e2, 1.0e2), g_test_rand_double_range (-1.0e2, 1.0e2), g_test_rand_double_range (-1.0e2, 1.0e2)};
     const gdouble x   = g_test_rand_double_range (-1.0e3, 1.0e3);
-    const gdouble df  = ncm_diff_rc_d1_1_to_1 (diff, x, &_test_ncm_diff_poly3, w, &err);
+    const gdouble df  = _test_ncm_diff_c_d1_1_to_1 (pdata, diff, x, &_test_ncm_diff_poly3, w, &err);
     const gdouble Adf = _test_ncm_diff_dpoly3 (x, w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1385,7 +1487,7 @@ test_ncm_diff_rc_d2_1_to_1_poly3 (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w[4]      = {g_test_rand_double_range (-1.0e2, 1.0e2), g_test_rand_double_range (-1.0e2, 1.0e2), g_test_rand_double_range (-1.0e2, 1.0e2), g_test_rand_double_range (-1.0e2, 1.0e2)};
     const gdouble x   = g_test_rand_double_range (-1.0e3, 1.0e3);
-    const gdouble df  = ncm_diff_rc_d2_1_to_1 (diff, x, &_test_ncm_diff_poly3, w, &err);
+    const gdouble df  = _test_ncm_diff_c_d2_1_to_1 (pdata, diff, x, &_test_ncm_diff_poly3, w, &err);
     const gdouble Adf = _test_ncm_diff_d2poly3 (x, w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1429,7 +1531,7 @@ test_ncm_diff_rc_d1_1_to_1_plaw (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-3, 1.0e1);
     const gdouble x   = g_test_rand_double_range (1.0e-3, 1.0e3);
-    const gdouble df  = ncm_diff_rc_d1_1_to_1 (diff, x, &_test_ncm_diff_plaw, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d1_1_to_1 (pdata, diff, x, &_test_ncm_diff_plaw, &w, &err);
     const gdouble Adf = _test_ncm_diff_dplaw (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1449,7 +1551,7 @@ test_ncm_diff_rc_d2_1_to_1_plaw (TestNcmDiff *test, gconstpointer pdata)
   {
     gdouble w         = g_test_rand_double_range (1.0e-3, 1.0e1);
     const gdouble x   = g_test_rand_double_range (1.0e-3, 1.0e3);
-    const gdouble df  = ncm_diff_rc_d2_1_to_1 (diff, x, &_test_ncm_diff_plaw, &w, &err);
+    const gdouble df  = _test_ncm_diff_c_d2_1_to_1 (pdata, diff, x, &_test_ncm_diff_plaw, &w, &err);
     const gdouble Adf = _test_ncm_diff_d2plaw (x, &w);
 
     /*printf ("% 22.15g % 22.15g % 22.15g % 22.15g % 22.15g\n", x, Adf, df, df / Adf - 1.0, err);*/
@@ -1542,7 +1644,7 @@ test_ncm_diff_rc_d1_1_to_M_all (TestNcmDiff *test, gconstpointer pdata)
       g_test_rand_double_range (1.0e-3,    1.0e2),
     };
     const gdouble x = g_test_rand_double_range (1.0e-3, 1.0);
-    GArray *df_a    = ncm_diff_rc_d1_1_to_M (diff, x, 7, &_test_ncm_diff_all, &arg, &err_a);
+    GArray *df_a    = _test_ncm_diff_c_d1_1_to_M (pdata, diff, x, 7, &_test_ncm_diff_all, &arg, &err_a);
     GArray *Adf_a   = _test_ncm_diff_dall (x, &arg);
 
     for (j = 0; j < 7; j++)
@@ -1594,7 +1696,7 @@ test_ncm_diff_rc_d2_1_to_M_all (TestNcmDiff *test, gconstpointer pdata)
       g_test_rand_double_range (1.0e-3,    1.0e2),
     };
     const gdouble x = g_test_rand_double_range (1.0e-3, 1.0);
-    GArray *df_a    = ncm_diff_rc_d2_1_to_M (diff, x, 7, &_test_ncm_diff_all, &arg, &err_a);
+    GArray *df_a    = _test_ncm_diff_c_d2_1_to_M (pdata, diff, x, 7, &_test_ncm_diff_all, &arg, &err_a);
     GArray *Adf_a   = _test_ncm_diff_d2all (x, &arg);
 
     for (j = 0; j < 7; j++)
@@ -1628,7 +1730,7 @@ void
 test_ncm_diff_rf_d1_N_to_1_all (TestNcmDiff *test, gconstpointer pdata)
 {
   /* With pdata set, coordinate i % 3 of the i-th point is zero. */
-  const gboolean zero = GPOINTER_TO_INT (pdata);
+  const gboolean zero = (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_ZERO) != 0;
   NcmDiff *diff       = test->diff;
   GArray *x_a         = g_array_new (FALSE, FALSE, sizeof (gdouble));
   GArray *err_a       = NULL;
@@ -1694,7 +1796,7 @@ void
 test_ncm_diff_rc_d1_N_to_1_all (TestNcmDiff *test, gconstpointer pdata)
 {
   /* With pdata set, coordinate i % 3 of the i-th point is zero. */
-  const gboolean zero = GPOINTER_TO_INT (pdata);
+  const gboolean zero = (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_ZERO) != 0;
   NcmDiff *diff       = test->diff;
   GArray *x_a         = g_array_new (FALSE, FALSE, sizeof (gdouble));
   GArray *err_a       = NULL;
@@ -1725,7 +1827,7 @@ test_ncm_diff_rc_d1_N_to_1_all (TestNcmDiff *test, gconstpointer pdata)
       g_array_index (x_a, gdouble, i % 3) = 0.0;
 
     {
-      GArray *df_a  = ncm_diff_rc_d1_N_to_1 (diff, x_a, &_test_ncm_diff_N_to_1_all, w, &err_a);
+      GArray *df_a  = _test_ncm_diff_c_d1_N_to_1 (pdata, diff, x_a, &_test_ncm_diff_N_to_1_all, w, &err_a);
       GArray *Adf_a = _test_ncm_diff_N_to_1_dall (x_a, w);
       gdouble scale = 0.0;
 
@@ -1768,7 +1870,7 @@ void
 test_ncm_diff_rc_d2_N_to_1_all (TestNcmDiff *test, gconstpointer pdata)
 {
   /* With pdata set, coordinate i % 3 of the i-th point is zero. */
-  const gboolean zero = GPOINTER_TO_INT (pdata);
+  const gboolean zero = (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_ZERO) != 0;
   NcmDiff *diff       = test->diff;
   GArray *x_a         = g_array_new (FALSE, FALSE, sizeof (gdouble));
   GArray *err_a       = NULL;
@@ -1799,7 +1901,7 @@ test_ncm_diff_rc_d2_N_to_1_all (TestNcmDiff *test, gconstpointer pdata)
       g_array_index (x_a, gdouble, i % 3) = 0.0;
 
     {
-      GArray *df_a  = ncm_diff_rc_d2_N_to_1 (diff, x_a, &_test_ncm_diff_N_to_1_all, w, &err_a);
+      GArray *df_a  = _test_ncm_diff_c_d2_N_to_1 (pdata, diff, x_a, &_test_ncm_diff_N_to_1_all, w, &err_a);
       GArray *Adf_a = _test_ncm_diff_N_to_1_d2all (x_a, w);
       gdouble scale = 0.0;
 
@@ -1857,7 +1959,7 @@ void
 test_ncm_diff_rf_Hessian_N_to_1_all (TestNcmDiff *test, gconstpointer pdata)
 {
   /* With pdata set, coordinate i % 3 of the i-th point is zero. */
-  const gboolean zero = GPOINTER_TO_INT (pdata);
+  const gboolean zero = (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_ZERO) != 0;
   NcmDiff *diff       = test->diff;
   GArray *x_a         = g_array_new (FALSE, FALSE, sizeof (gdouble));
   GArray *err_a       = NULL;
@@ -1888,7 +1990,7 @@ test_ncm_diff_rf_Hessian_N_to_1_all (TestNcmDiff *test, gconstpointer pdata)
       g_array_index (x_a, gdouble, i % 3) = 0.0;
 
     {
-      GArray *df_a  = ncm_diff_rf_Hessian_N_to_1 (diff, x_a, &_test_ncm_diff_N_to_1_all, w, &err_a);
+      GArray *df_a  = _test_ncm_diff_Hessian_N_to_1 (pdata, diff, x_a, &_test_ncm_diff_N_to_1_all, w, &err_a);
       GArray *Adf_a = _test_ncm_diff_N_to_1_Hessian_all (x_a, w);
       gdouble scale = 0.0;
 
@@ -1962,7 +2064,7 @@ test_ncm_diff_rf_Hessian_N_to_1_rosenbrock (TestNcmDiff *test, gconstpointer pda
     g_array_index (x_a, gdouble, 0) = x1;
     g_array_index (x_a, gdouble, 1) = x2;
 
-    df_a = ncm_diff_rf_Hessian_N_to_1 (diff, x_a, &_test_ncm_diff_rosenbrock, NULL, &err_a);
+    df_a = _test_ncm_diff_Hessian_N_to_1 (pdata, diff, x_a, &_test_ncm_diff_rosenbrock, NULL, &err_a);
 
     for (j = 0; j < 4; j++)
       scale = GSL_MAX (scale, fabs (H[j]));
@@ -1990,7 +2092,7 @@ void
 test_ncm_diff_rf_d1_N_to_M_all (TestNcmDiff *test, gconstpointer pdata)
 {
   /* With pdata set, coordinate i % 3 of the i-th point is zero. */
-  const gboolean zero = GPOINTER_TO_INT (pdata);
+  const gboolean zero = (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_ZERO) != 0;
   NcmDiff *diff       = test->diff;
   GArray *x_a         = g_array_new (FALSE, FALSE, sizeof (gdouble));
   GArray *err_a       = NULL;
@@ -2065,7 +2167,7 @@ void
 test_ncm_diff_rc_d1_N_to_M_all (TestNcmDiff *test, gconstpointer pdata)
 {
   /* With pdata set, coordinate i % 3 of the i-th point is zero. */
-  const gboolean zero = GPOINTER_TO_INT (pdata);
+  const gboolean zero = (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_ZERO) != 0;
   NcmDiff *diff       = test->diff;
   GArray *x_a         = g_array_new (FALSE, FALSE, sizeof (gdouble));
   GArray *err_a       = NULL;
@@ -2097,7 +2199,7 @@ test_ncm_diff_rc_d1_N_to_M_all (TestNcmDiff *test, gconstpointer pdata)
 
     {
       const guint dim = 3;
-      GArray *df_a    = ncm_diff_rc_d1_N_to_M (diff, x_a, dim, &_test_ncm_diff_N_to_M_all, w, &err_a);
+      GArray *df_a    = _test_ncm_diff_c_d1_N_to_M (pdata, diff, x_a, dim, &_test_ncm_diff_N_to_M_all, w, &err_a);
       GArray *Adf_a   = _test_ncm_diff_N_to_M_dall (x_a, w);
       gdouble scale   = 0.0;
 
@@ -2140,7 +2242,7 @@ void
 test_ncm_diff_rc_d2_N_to_M_all (TestNcmDiff *test, gconstpointer pdata)
 {
   /* With pdata set, coordinate i % 3 of the i-th point is zero. */
-  const gboolean zero = GPOINTER_TO_INT (pdata);
+  const gboolean zero = (GPOINTER_TO_INT (pdata) & TEST_NCM_DIFF_ZERO) != 0;
   NcmDiff *diff       = test->diff;
   GArray *x_a         = g_array_new (FALSE, FALSE, sizeof (gdouble));
   GArray *err_a       = NULL;
@@ -2172,7 +2274,7 @@ test_ncm_diff_rc_d2_N_to_M_all (TestNcmDiff *test, gconstpointer pdata)
 
     {
       const guint dim = 3;
-      GArray *df_a    = ncm_diff_rc_d2_N_to_M (diff, x_a, dim, &_test_ncm_diff_N_to_M_all, w, &err_a);
+      GArray *df_a    = _test_ncm_diff_c_d2_N_to_M (pdata, diff, x_a, dim, &_test_ncm_diff_N_to_M_all, w, &err_a);
       GArray *Adf_a   = _test_ncm_diff_N_to_M_d2all (x_a, w);
       gdouble scale   = 0.0;
 
@@ -2439,7 +2541,7 @@ test_ncm_diff_rf_Hessian_N_to_1_tiny_x (TestNcmDiff *test, gconstpointer pdata)
     g_array_index (x_a, gdouble, 0) = pts[i][0];
     g_array_index (x_a, gdouble, 1) = pts[i][1];
 
-    df_a = ncm_diff_rf_Hessian_N_to_1 (diff, x_a, &_test_ncm_diff_exp12, NULL, &err_a);
+    df_a = _test_ncm_diff_Hessian_N_to_1 (pdata, diff, x_a, &_test_ncm_diff_exp12, NULL, &err_a);
 
     for (j = 0; j < 4; j++)
     {
@@ -2480,7 +2582,7 @@ test_ncm_diff_rf_Hessian_N_to_1_zero_cross (TestNcmDiff *test, gconstpointer pda
     GArray *df_a;
 
     ncm_diff_set_ini_h (diff, ini_h[i]);
-    df_a = ncm_diff_rf_Hessian_N_to_1 (diff, x_a, &_test_ncm_diff_quad_offset, NULL, &err_a);
+    df_a = _test_ncm_diff_Hessian_N_to_1 (pdata, diff, x_a, &_test_ncm_diff_quad_offset, NULL, &err_a);
 
     g_test_message ("ini-h %.17g: H00 % .15e +- %.2e H01 % .15e +- %.2e", ini_h[i],
                     g_array_index (df_a, gdouble, 0), g_array_index (err_a, gdouble, 0),
