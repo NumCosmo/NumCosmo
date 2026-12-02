@@ -277,16 +277,18 @@ _test_fparams_diff_f (NcmVector *p, gpointer user_data)
 }
 
 /*
- * numdiff_fparams is NcmDiff over the free parameters: it must return exactly what a
- * default NcmDiff gives for the same function, and the error of that result against the
- * exact gradient must be within NcmDiff's own estimate. The accuracy of NcmDiff itself
- * depends on the platform and is tested with NcmDiff.
+ * numdiff_fparams is NcmDiff over the free parameters with their scales: it must return
+ * exactly what a default NcmDiff gives for the same function and the scales of the free
+ * parameters of @mset, and the error of that result against the exact gradient must be
+ * within NcmDiff's own estimate. The accuracy of NcmDiff itself depends on the platform
+ * and is tested with NcmDiff.
  */
 static void
-_test_numdiff_check (NcmVector *grad, const gdouble *p, const guint len, const gdouble *x, const guint nvar)
+_test_numdiff_check (NcmMSet *mset, NcmVector *grad, const gdouble *p, const guint len, const gdouble *x, const guint nvar)
 {
   NcmDiff *diff      = ncm_diff_new ();
   GArray *p_a        = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *scale_a    = NULL;
   TestFParamsArg arg = {x, nvar};
   GArray *Eerr       = NULL;
   GArray *direct;
@@ -294,7 +296,9 @@ _test_numdiff_check (NcmVector *grad, const gdouble *p, const guint len, const g
   guint i;
 
   g_array_append_vals (p_a, p, len);
-  direct = ncm_diff_rf_d1_N_to_1 (diff, p_a, _test_fparams_diff_f, &arg, &Eerr);
+  ncm_mset_fparams_get_scales (mset, &scale_a);
+  g_assert_cmpuint (scale_a->len, ==, len);
+  direct = ncm_diff_rf_d1_N_to_1_scaled (diff, p_a, scale_a, _test_fparams_diff_f, &arg, &Eerr);
 
   for (i = 0; i < nvar; i++)
     scale *= x[i];
@@ -312,6 +316,7 @@ _test_numdiff_check (NcmVector *grad, const gdouble *p, const guint len, const g
   g_array_unref (direct);
   g_array_unref (Eerr);
   g_array_unref (p_a);
+  g_array_unref (scale_a);
   ncm_diff_free (diff);
 }
 
@@ -481,7 +486,7 @@ test_ncm_mset_func_numdiff_fparams (void)
   g_assert_nonnull (grad);
   g_assert_cmpuint (ncm_vector_len (grad), ==, 2);
 
-  _test_numdiff_check (grad, p, 2, NULL, 0);
+  _test_numdiff_check (mset, grad, p, 2, NULL, 0);
 
   /* The free parameters are restored. */
   for (i = 0; i < 2; i++)
@@ -526,11 +531,11 @@ test_ncm_mset_func_numdiff_fparams_eval_x (void)
 
   /* A NULL x differentiates at the evaluation point. */
   ncm_mset_func_numdiff_fparams (func, mset, NULL, &grad);
-  _test_numdiff_check (grad, p, 2, &eval_x, 1);
+  _test_numdiff_check (mset, grad, p, 2, &eval_x, 1);
 
   /* An explicit x wins over the evaluation point. */
   ncm_mset_func_numdiff_fparams (func, mset, &x, &grad);
-  _test_numdiff_check (grad, p, 2, &x, 1);
+  _test_numdiff_check (mset, grad, p, 2, &x, 1);
 
   ncm_vector_free (grad);
   ncm_mset_func_free (func);

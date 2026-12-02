@@ -2676,6 +2676,13 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def rf_Hessian_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def rf_d1_1_to_1(
         self, x: float, f: typing.Callable[..., float], *user_data: typing.Any
     ) -> typing.Tuple[float, float]: ...
@@ -2688,9 +2695,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def rf_d1_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def rf_d1_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def rf_d1_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -6136,6 +6158,7 @@ class MSet(GObject.Object):
     def fparam_symbol(self, n: int) -> str: ...
     def fparam_valid_bounds(self, theta: Vector) -> bool: ...
     def fparam_valid_bounds_offset(self, theta: Vector, offset: int) -> bool: ...
+    def fparams_get_scales(self) -> list[float]: ...
     def fparams_get_vector(self, x: Vector) -> None: ...
     def fparams_get_vector_offset(self, x: Vector, offset: int) -> None: ...
     def fparams_len(self) -> int: ...

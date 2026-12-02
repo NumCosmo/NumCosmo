@@ -278,6 +278,7 @@ const gchar *ncm_mset_fparam_symbol (NcmMSet *mset, guint n);
 const gchar *ncm_mset_fparam_full_name (NcmMSet *mset, guint n);
 NcmMSetPIndex *ncm_mset_param_get_by_full_name (NcmMSet *mset, const gchar *fullname, GError **error);
 gdouble ncm_mset_fparam_get_scale (NcmMSet *mset, guint n);
+void ncm_mset_fparams_get_scales (NcmMSet *mset, GArray **scales);
 gdouble ncm_mset_fparam_get_lower_bound (NcmMSet *mset, guint n);
 gdouble ncm_mset_fparam_get_upper_bound (NcmMSet *mset, guint n);
 NcmMatrix *ncm_mset_fparam_get_bound_matrix (NcmMSet *mset);
