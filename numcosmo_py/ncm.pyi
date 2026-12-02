@@ -2596,6 +2596,8 @@ class Diff(GObject.Object):
         Warn when a central difference falls back to a one-sided one at an edge of the domain
       func-abs-precision -> gdouble: func-abs-precision
         Absolute precision of the values of f
+      spectral-reltol -> gdouble: spectral-reltol
+        Relative tolerance of the spectral Hessian
 
     Signals from GObject:
       notify (GParam)
@@ -2609,6 +2611,7 @@ class Diff(GObject.Object):
         ini_h: float
         max_order: int
         richardson_step: float
+        spectral_reltol: float
         spectral_window: float
         trunc_change_ratio: float
 
@@ -2622,6 +2625,7 @@ class Diff(GObject.Object):
         ini_h: float = ...,
         max_order: int = ...,
         richardson_step: float = ...,
+        spectral_reltol: float = ...,
         spectral_window: float = ...,
         trunc_change_ratio: float = ...,
     ) -> None: ...
@@ -2636,6 +2640,7 @@ class Diff(GObject.Object):
     def get_ini_h(self) -> float: ...
     def get_max_order(self) -> int: ...
     def get_richardson_step(self) -> float: ...
+    def get_spectral_reltol(self) -> float: ...
     def get_spectral_window(self) -> float: ...
     def get_trunc_change_ratio(self) -> float: ...
     def log_backward_tables(self) -> None: ...
@@ -2779,6 +2784,19 @@ class Diff(GObject.Object):
         f: typing.Callable[..., None],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_Hessian_N_to_1(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_Hessian_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def sc_d1_1_to_1(
         self, x: float, f: typing.Callable[..., float], *user_data: typing.Any
     ) -> typing.Tuple[float, float]: ...
@@ -2791,9 +2809,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d1_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def sc_d1_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d1_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -2810,9 +2843,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d2_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def sc_d2_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d2_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -2827,6 +2875,7 @@ class Diff(GObject.Object):
     def set_ini_h(self, ini_h: float) -> None: ...
     def set_max_order(self, maxorder: int) -> None: ...
     def set_richardson_step(self, rs: float) -> None: ...
+    def set_spectral_reltol(self, spectral_reltol: float) -> None: ...
     def set_spectral_window(self, spectral_window: float) -> None: ...
     def set_trunc_change_ratio(self, trunc_ratio: float) -> None: ...
 
