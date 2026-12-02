@@ -2633,9 +2633,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d1_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def rc_d1_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d1_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -2662,9 +2677,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d2_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def rc_d2_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d2_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
