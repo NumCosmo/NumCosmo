@@ -86,6 +86,23 @@ typedef gdouble (*NcmDiffFuncNto1) (NcmVector *x, gpointer user_data);
  */
 typedef gdouble (*NcmDiffFunc1to1) (const gdouble x, gpointer user_data);
 
+/**
+ * NcmDiffMethod:
+ * @NCM_DIFF_METHOD_RICHARDSON_FORWARD: forward differences with Richardson extrapolation, the ncm_diff_rf_ functions
+ * @NCM_DIFF_METHOD_RICHARDSON_CENTRAL: central differences with Richardson extrapolation, the ncm_diff_rc_ functions
+ *
+ * The method of a first derivative computed with #NcmDiff, for the callers that take it
+ * as an option. The central method evaluates the function on both sides of the point, two
+ * evaluations per step where the forward method takes one: its error is smaller and it
+ * takes more evaluations.
+ *
+ */
+typedef enum _NcmDiffMethod /*< enum,prefix=NCM_DIFF_METHOD >*/
+{
+  NCM_DIFF_METHOD_RICHARDSON_FORWARD = 0,
+  NCM_DIFF_METHOD_RICHARDSON_CENTRAL,
+} NcmDiffMethod;
+
 NcmDiff *ncm_diff_new (void);
 NcmDiffWork *ncm_diff_work_new (void);
 NcmDiffWork *ncm_diff_work_ref (NcmDiffWork *work);
