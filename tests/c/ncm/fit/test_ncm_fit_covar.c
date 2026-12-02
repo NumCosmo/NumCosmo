@@ -58,6 +58,7 @@ static void test_ncm_fit_covar_sub_fit_accurate (void);
 static void test_ncm_fit_covar_scale_step (void);
 static void test_ncm_fit_covar_scale_domain (void);
 static void test_ncm_fit_covar_scale_large_x (void);
+static void test_ncm_fit_covar_scale_accurate (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -74,6 +75,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/fit/covar/scale_step", &test_ncm_fit_covar_scale_step);
   g_test_add_func ("/ncm/fit/covar/scale_domain", &test_ncm_fit_covar_scale_domain);
   g_test_add_func ("/ncm/fit/covar/scale_large_x", &test_ncm_fit_covar_scale_large_x);
+  g_test_add_func ("/ncm/fit/covar/scale_accurate", &test_ncm_fit_covar_scale_accurate);
 
   g_test_run ();
 }
@@ -359,6 +361,42 @@ test_ncm_fit_covar_scale_large_x (void)
   g_assert_cmpfloat (ncm_model_param_get (NCM_MODEL (test.model), 0), ==, mu0);
 
   ncm_fit_free (fit);
+  _test_ncm_fit_covar_scale_free (&test);
+}
+
+/*
+ * The accurate gradient and least-squares Jacobian take the same steps: half a sigma from
+ * mu0, between the walls, the gradient of -2 ln L is 1 / sigma (relative error measured:
+ * 2.3e-11) and the derivative of the data residual (mu - mu0) / sigma is 1 / sigma (1.1e-16).
+ */
+static void
+test_ncm_fit_covar_scale_accurate (void)
+{
+  const gdouble mu0   = 150.0;
+  const gdouble sigma = TEST_NCM_FIT_COVAR_SIGMA;
+  const gdouble mu    = mu0 + 0.5 * sigma;
+  NcmVector *grad     = ncm_vector_new (1);
+  NcmMatrix *J        = ncm_matrix_new (2, 1);
+  TestNcmFitCovarScale test;
+  NcmFit *fit;
+
+  _test_ncm_fit_covar_scale_new (&test, mu0, TRUE);
+  ncm_model_param_set (NCM_MODEL (test.model), 0, mu);
+
+  fit = ncm_fit_factory (NCM_FIT_TYPE_GSL_LS, NULL, test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_ACCURATE);
+
+  ncm_fit_m2lnL_grad (fit, grad);
+  ncm_assert_cmpdouble_e (ncm_vector_get (grad, 0), ==, 2.0 * (mu - mu0) / (sigma * sigma), 1.0e-8, 0.0);
+  g_assert_cmpfloat (ncm_model_param_get (NCM_MODEL (test.model), 0), ==, mu);
+
+  g_assert_cmpuint (ncm_fit_state_get_data_len (ncm_fit_peek_state (fit)), ==, 2);
+  ncm_fit_ls_J (fit, J);
+  ncm_assert_cmpdouble_e (fabs (ncm_matrix_get (J, 0, 0)), ==, 1.0 / sigma, 1.0e-10, 0.0);
+  g_assert_cmpfloat (ncm_model_param_get (NCM_MODEL (test.model), 0), ==, mu);
+
+  ncm_fit_free (fit);
+  ncm_vector_free (grad);
+  ncm_matrix_free (J);
   _test_ncm_fit_covar_scale_free (&test);
 }
 

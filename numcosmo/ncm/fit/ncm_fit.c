@@ -40,6 +40,27 @@
  * The degrees of freedom are those of the dataset plus one per prior, minus the number
  * of free parameters.
  *
+ * The gradient of $-2\ln L$ and the Jacobian of the residuals are computed by the method
+ * of #NcmFit:grad-type. #NCM_FIT_GRAD_NUMDIFF_FORWARD and #NCM_FIT_GRAD_NUMDIFF_CENTRAL
+ * take one difference per free parameter $p$, with the step $\sqrt{\epsilon}\,s$ or
+ * $\epsilon^{1/3} s$, where $s$ is the larger of $|p|$ and the scale of the parameter
+ * (#NcmSParam:scale) and $\epsilon$ is the double precision. #NCM_FIT_GRAD_NUMDIFF_ACCURATE
+ * and the Hessian of ncm_fit_obs_fisher() use the #NcmDiff of #NcmFit:diff with the scale
+ * of each free parameter as the scale of its coordinate: the first step along a parameter
+ * is #NcmDiff:ini-h times its scale, whatever its value, and the steps and their error
+ * estimates are those of ncm_diff_rf_d1_N_to_M_scaled().
+ *
+ * These derivatives rest on three assumptions that the fit cannot check. The scale of a
+ * parameter must be of the order of the range over which $-2\ln L$ varies along it, its
+ * posterior width: with a scale orders of magnitude smaller the differences are dominated
+ * by rounding, the error estimates are large, and a Hessian can come out indefinite. The
+ * value of $-2\ln L$ must be precise to #NcmDiff:func-precision, by default the double
+ * precision: a likelihood with numerical noise (a Boltzmann solver, a Monte Carlo
+ * integral) needs that property set to its relative noise and scales for which the first
+ * step changes $-2\ln L$ by much more than the noise. The steps are not limited by the
+ * bounds of the parameters: to keep every evaluation inside a region, set it as the
+ * domain of #NcmFit:diff with ncm_diff_set_domain(), in the units of the parameters.
+ *
  */
 
 #ifdef HAVE_CONFIG_H
@@ -656,10 +677,12 @@ ncm_fit_class_init (NcmFitClass *klass)
   /**
    * NcmFit:diff:
    *
-   * The #NcmDiff of the numerical derivatives (gradients, least-squares Jacobians,
-   * Hessians); a default one when none is given. Its settings, for example
-   * #NcmDiff:ini-h and #NcmDiff:dual-series, are kept by ncm_fit_dup() and shared by
-   * ncm_fit_copy_new().
+   * The #NcmDiff of the accurate numerical derivatives (#NCM_FIT_GRAD_NUMDIFF_ACCURATE
+   * gradients and least-squares Jacobians, and the Hessian of ncm_fit_obs_fisher()); a
+   * default one when none is given. Its settings, for example #NcmDiff:ini-h,
+   * #NcmDiff:func-precision and #NcmDiff:dual-series, are kept by ncm_fit_dup() and shared
+   * by ncm_fit_copy_new(). The steps are relative to the scales of the free parameters,
+   * and a domain set on it is in the units of the parameters.
    *
    */
   g_object_class_install_property (object_class,
@@ -2262,6 +2285,7 @@ _ncm_fit_m2lnL_grad_nd_ac (NcmFit *fit, NcmVector *grad)
   NcmFitPrivate * const self  = ncm_fit_get_instance_private (fit);
   const guint free_params_len = ncm_mset_fparams_len (self->mset);
   GArray *x_a                 = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *scale_a             = NULL;
   NcmVector *x                = NULL;
   GArray *grad_a              = NULL;
 
@@ -2269,12 +2293,14 @@ _ncm_fit_m2lnL_grad_nd_ac (NcmFit *fit, NcmVector *grad)
   x = ncm_vector_new_array (x_a);
 
   ncm_mset_fparams_get_vector (self->mset, x);
-  grad_a = ncm_diff_rf_d1_N_to_1 (self->diff, x_a, _ncm_fit_numdiff_m2lnL_val, fit, NULL);
+  ncm_mset_fparams_get_scales (self->mset, &scale_a);
+  grad_a = ncm_diff_rf_d1_N_to_1_scaled (self->diff, x_a, scale_a, _ncm_fit_numdiff_m2lnL_val, fit, NULL);
 
   ncm_vector_set_array (grad, grad_a);
   ncm_fit_params_set_vector (fit, x);
 
   g_array_unref (x_a);
+  g_array_unref (scale_a);
   g_array_unref (grad_a);
   ncm_vector_free (x);
 
@@ -2440,6 +2466,7 @@ _ncm_fit_ls_J_nd_ac (NcmFit *fit, NcmMatrix *J)
   const guint fparam_len     = ncm_mset_fparam_len (self->mset);
   const guint data_len       = ncm_fit_state_get_data_len (self->fstate);
   GArray *x_a                = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *scale_a            = NULL;
   NcmVector *x               = NULL;
   GArray *J_a                = NULL;
 
@@ -2447,7 +2474,8 @@ _ncm_fit_ls_J_nd_ac (NcmFit *fit, NcmMatrix *J)
   x = ncm_vector_new_array (x_a);
 
   ncm_mset_fparams_get_vector (self->mset, x);
-  J_a = ncm_diff_rf_d1_N_to_M (self->diff, x_a, data_len, _ncm_fit_numdiff_ls_f, fit, NULL);
+  ncm_mset_fparams_get_scales (self->mset, &scale_a);
+  J_a = ncm_diff_rf_d1_N_to_M_scaled (self->diff, x_a, scale_a, data_len, _ncm_fit_numdiff_ls_f, fit, NULL);
 
   /* J_a holds one derivative vector per free parameter: J^T, which is not square
    * unless there are as many residuals as free parameters. */
@@ -2460,6 +2488,7 @@ _ncm_fit_ls_J_nd_ac (NcmFit *fit, NcmMatrix *J)
   ncm_fit_params_set_vector (fit, x);
 
   g_array_unref (x_a);
+  g_array_unref (scale_a);
   g_array_unref (J_a);
   ncm_vector_free (x);
 
