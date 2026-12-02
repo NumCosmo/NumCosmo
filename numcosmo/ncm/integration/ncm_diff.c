@@ -1102,6 +1102,7 @@ typedef struct _NcmDiffCrossControl
   GArray *elig_err;
   guchar n_worse;
   gboolean best_eligible;
+  gboolean best_null;
 } NcmDiffCrossControl;
 
 static void
@@ -1117,6 +1118,7 @@ _ncm_diff_cross_control_init (NcmDiffCrossControl *cs)
   cs->elig_hi       = GSL_NEGINF;
   cs->n_worse       = 0;
   cs->best_eligible = FALSE;
+  cs->best_null     = FALSE;
   cs->elig_val      = NULL;
   cs->elig_err      = NULL;
 }
@@ -2533,7 +2535,12 @@ _ncm_diff_cross_control_update (NcmDiffCrossControl *cs, const gdouble row_A, co
    * an oscillation of f differently, so an aliased plateau of one ladder is
    * not one of the other. Before any agreement the row with the smallest
    * error relative to quot_scale is kept, since rows from steps far apart
-   * can differ in size by orders of magnitude. Agreeing rows have the size
+   * can differ in size by orders of magnitude. A row whose quot_scale does
+   * not exceed its cancellation scale (a null row: quotients that are zero
+   * or rounding noise, as for a zero derivative) has no size to be relative
+   * to: null rows rank among themselves by their errors, and against the
+   * other rows as a row whose ladders differ by its quot_scale, the relative
+   * error NCM_DIFF_DUAL_ERR_PAD. Agreeing rows have the size
    * of the derivative and are ranked by their disagreement alone: it
    * measures the scatter of the values of f together with the truncation
    * error, while the cancellation scale assumes the stated precision, which
@@ -2544,9 +2551,10 @@ _ncm_diff_cross_control_update (NcmDiffCrossControl *cs, const gdouble row_A, co
    * their errors.
    */
   const gboolean eligible = (quot_scale > 0.0) ? ((cross < 1.0e-3 * quot_scale) && (canc < 1.0e-3 * quot_scale)) : (canc == 0.0);
-  /* Rows of quotients that are all exactly zero rank among themselves by their errors. */
-  const gdouble rel_err = err / GSL_MAX (quot_scale, GSL_DBL_MIN);
-  const gboolean better = cs->best_eligible ? (eligible && (cross < cs->cross_best)) : (eligible || (rel_err < cs->rel_err_best));
+  const gboolean null_row = (quot_scale <= canc);
+  const gdouble rel_err   = null_row ? NCM_DIFF_DUAL_ERR_PAD : err / quot_scale;
+  const gboolean better   = cs->best_eligible ? (eligible && (cross < cs->cross_best)) :
+                            (eligible || (rel_err < cs->rel_err_best) || (null_row && cs->best_null && (err < cs->err_best)));
 
   /* B (smaller steps) has the smaller truncation error; when cancellation
    * dominates the disagreement, the ladder with the smaller cancellation scale is
@@ -2579,6 +2587,7 @@ _ncm_diff_cross_control_update (NcmDiffCrossControl *cs, const gdouble row_A, co
     cs->cross_best    = cross;
     cs->n_worse       = 0;
     cs->best_eligible = eligible;
+    cs->best_null     = null_row;
 
     return TRUE;
   }

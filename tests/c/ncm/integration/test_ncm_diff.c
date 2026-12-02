@@ -142,6 +142,7 @@ void test_ncm_diff_1_to_1_tiny_x_domain (TestNcmDiff *test, gconstpointer pdata)
 void test_ncm_diff_1_to_1_func_abs_precision (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_1_to_1_extreme_x (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_rf_Hessian_N_to_1_tiny_x (TestNcmDiff *test, gconstpointer pdata);
+void test_ncm_diff_rf_Hessian_N_to_1_zero_cross (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_domain_half_line (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_domain_log (TestNcmDiff *test, gconstpointer pdata);
 void test_ncm_diff_domain_interval (TestNcmDiff *test, gconstpointer pdata);
@@ -274,6 +275,8 @@ main (gint argc, gchar *argv[])
   _test_ncm_diff_add ("/ncm/diff/1_to_1/func_abs_precision", NULL, &test_ncm_diff_1_to_1_func_abs_precision);
 
   _test_ncm_diff_add ("/ncm/diff/rf/Hessian/N_to_1/tiny_x", NULL, &test_ncm_diff_rf_Hessian_N_to_1_tiny_x);
+
+  _test_ncm_diff_add ("/ncm/diff/rf/Hessian/N_to_1/zero_cross", NULL, &test_ncm_diff_rf_Hessian_N_to_1_zero_cross);
 
   _test_ncm_diff_add ("/ncm/diff/domain/half_line", NULL, &test_ncm_diff_domain_half_line);
 
@@ -827,6 +830,16 @@ static gdouble
 _test_ncm_diff_exp12 (NcmVector *x, gpointer userdata)
 {
   return exp (ncm_vector_get (x, 0) + 2.0 * ncm_vector_get (x, 1));
+}
+
+/* A separable quadratic of width 1.0e-3 plus a constant: its cross derivative is exactly zero. */
+static gdouble
+_test_ncm_diff_quad_offset (NcmVector *x, gpointer userdata)
+{
+  const gdouble x1 = ncm_vector_get (x, 0);
+  const gdouble x2 = ncm_vector_get (x, 1);
+
+  return (x1 * x1 + x2 * x2) / 1.0e-6 - 36.0;
 }
 
 /*
@@ -2388,6 +2401,48 @@ test_ncm_diff_rf_Hessian_N_to_1_tiny_x (TestNcmDiff *test, gconstpointer pdata)
       ncm_assert_cmpdouble_e (g_array_index (df_a, gdouble, j), ==, H[j], 0.0, err);
       g_assert_cmpfloat (err, <=, 1.0e-3 * H[j]);
     }
+
+    g_array_unref (df_a);
+    g_array_unref (err_a);
+  }
+
+  g_array_unref (x_a);
+}
+
+/*
+ * (x1^2 + x2^2) / 1.0e-6 - 36 at the origin: H = [[2.0e6, 0], [0, 2.0e6]]. The quotients of
+ * the cross term are exactly zero or rounding noise of the constant, at first steps that are
+ * powers of two (the default 2^-6.5) and at steps that are not. The cross entry must be zero
+ * within its error, and the error at most 1.0e-3 of the diagonal (measured: 4.0e-5 with the
+ * dual series, at ini-h 2^-6.5 1.0e-3).
+ */
+void
+test_ncm_diff_rf_Hessian_N_to_1_zero_cross (TestNcmDiff *test, gconstpointer pdata)
+{
+  const gdouble ini_h[4] = {ncm_diff_get_ini_h (test->diff), 0x1.6a09e667f3bcdp-7 * 1.0e-3, 1.1e-5, 1.3e-5};
+  NcmDiff *diff          = test->diff;
+  GArray *x_a            = g_array_new (FALSE, TRUE, sizeof (gdouble));
+  guint i;
+
+  g_array_set_size (x_a, 2);
+
+  for (i = 0; i < 4; i++)
+  {
+    GArray *err_a = NULL;
+    GArray *df_a;
+
+    ncm_diff_set_ini_h (diff, ini_h[i]);
+    df_a = ncm_diff_rf_Hessian_N_to_1 (diff, x_a, &_test_ncm_diff_quad_offset, NULL, &err_a);
+
+    g_test_message ("ini-h %.17g: H00 % .15e +- %.2e H01 % .15e +- %.2e", ini_h[i],
+                    g_array_index (df_a, gdouble, 0), g_array_index (err_a, gdouble, 0),
+                    g_array_index (df_a, gdouble, 1), g_array_index (err_a, gdouble, 1));
+
+    ncm_assert_cmpdouble_e (g_array_index (df_a, gdouble, 0), ==, 2.0e6, 0.0, g_array_index (err_a, gdouble, 0));
+    ncm_assert_cmpdouble_e (g_array_index (df_a, gdouble, 3), ==, 2.0e6, 0.0, g_array_index (err_a, gdouble, 3));
+    g_assert_cmpfloat (fabs (g_array_index (df_a, gdouble, 1)), <=, g_array_index (err_a, gdouble, 1));
+    g_assert_cmpfloat (g_array_index (err_a, gdouble, 1), <=, 1.0e-3 * 2.0e6);
+    g_assert_cmpfloat (g_array_index (df_a, gdouble, 1), ==, g_array_index (df_a, gdouble, 2));
 
     g_array_unref (df_a);
     g_array_unref (err_a);
