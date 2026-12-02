@@ -72,6 +72,13 @@ class FitGradType(GEnum):
     NUMDIFF_ACCURATE = Ncm.FitGradType.NUMDIFF_ACCURATE
 
 
+class DiffMethod(GEnum):
+    """Method of the first derivatives computed with Ncm.Diff."""
+
+    RICHARDSON_FORWARD = Ncm.DiffMethod.RICHARDSON_FORWARD
+    RICHARDSON_CENTRAL = Ncm.DiffMethod.RICHARDSON_CENTRAL
+
+
 class FitMCResampleType(GEnum):
     """Fit MC resample type for Ncm.Fit."""
 
