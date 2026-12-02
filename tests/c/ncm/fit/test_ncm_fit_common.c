@@ -48,6 +48,7 @@ typedef struct _TestNcmFitCase
 void test_ncm_fit_free (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_new (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_new_empty (TestNcmFit *test, gconstpointer pdata);
+void test_ncm_fit_new_stall (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_new_badly_scaled (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_traps (TestNcmFit *test, gconstpointer pdata);
 
@@ -92,6 +93,7 @@ void test_ncm_fit_sub_fit_wrong_fit (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_sub_fit_wrong_mset (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_sub_fit_wrong_param (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_sub_fit_run (TestNcmFit *test, gconstpointer pdata);
+void test_ncm_fit_sub_fit_run_stall (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_sub_fit_set (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_sub_fit_save_mset (TestNcmFit *test, gconstpointer pdata);
 void test_ncm_fit_equality_constraints (TestNcmFit *test, gconstpointer pdata);
@@ -144,6 +146,7 @@ static const TestNcmFitCase test_ncm_fit_cases[] = {
   { "/sub_fit/wrong/mset",     &test_ncm_fit_new, &test_ncm_fit_sub_fit_wrong_mset },
   { "/sub_fit/wrong/param",    &test_ncm_fit_new, &test_ncm_fit_sub_fit_wrong_param },
   { "/sub_fit/run",            &test_ncm_fit_new, &test_ncm_fit_sub_fit_run },
+  { "/sub_fit/run/stall",      &test_ncm_fit_new_stall, &test_ncm_fit_sub_fit_run_stall },
   { "/sub_fit/set",            &test_ncm_fit_new, &test_ncm_fit_sub_fit_set },
   { "/sub_fit/save_mset",      &test_ncm_fit_new, &test_ncm_fit_sub_fit_save_mset },
   { "/constraints/equality",   &test_ncm_fit_new, &test_ncm_fit_equality_constraints },
@@ -186,16 +189,24 @@ test_ncm_fit_main (gint argc, gchar *argv[], const TestNcmFitAlgo *algo)
   return g_test_run ();
 }
 
-/*
- * Build the fit the descriptor names. This was TESTS_NCM_NEW, which emitted one
- * of these per algorithm only to give each a distinct symbol; the descriptor
- * arrives as fixture data, so one function does for all of them.
- */
+static void _test_ncm_fit_new_dim_seed (TestNcmFit *test, gconstpointer pdata, NcmParamType ptype, const gint dim, const gulong seed);
+
 static void
 _test_ncm_fit_new_dim (TestNcmFit *test, gconstpointer pdata, NcmParamType ptype, const gint dim)
 {
+  _test_ncm_fit_new_dim_seed (test, pdata, ptype, dim, g_test_rand_int ());
+}
+
+/*
+ * Build the fit the descriptor names, on data drawn with @seed. This was TESTS_NCM_NEW,
+ * which emitted one of these per algorithm only to give each a distinct symbol; the
+ * descriptor arrives as fixture data, so one function does for all of them.
+ */
+static void
+_test_ncm_fit_new_dim_seed (TestNcmFit *test, gconstpointer pdata, NcmParamType ptype, const gint dim, const gulong seed)
+{
   const TestNcmFitAlgo *algo     = pdata;
-  NcmRNG *rng                    = ncm_rng_seeded_new (NULL, g_test_rand_int ());
+  NcmRNG *rng                    = ncm_rng_seeded_new (NULL, seed);
   NcmDataGaussCovMVND *data_mvnd = ncm_data_gauss_cov_mvnd_new_full (dim, 1.0e-2, 1.0e0, 50.0, -1.0, 1.0, rng);
   NcmModelMVND *model_mvnd       = ncm_model_mvnd_new (dim);
   NcmDataset *dset               = ncm_dataset_new_list (data_mvnd, NULL);
@@ -246,6 +257,13 @@ void
 test_ncm_fit_new_empty (TestNcmFit *test, gconstpointer pdata)
 {
   _test_ncm_fit_new (test, pdata, NCM_PARAM_TYPE_FIXED);
+}
+
+/* The data of dimension 11 drawn with the seed 1003993061, see test_ncm_fit_sub_fit_run_stall(). */
+void
+test_ncm_fit_new_stall (TestNcmFit *test, gconstpointer pdata)
+{
+  _test_ncm_fit_new_dim_seed (test, pdata, NCM_PARAM_TYPE_FREE, 11, 1003993061);
 }
 
 /*
@@ -1320,6 +1338,21 @@ test_ncm_fit_sub_fit_run (TestNcmFit *test, gconstpointer pdata)
 
   ncm_fit_free (fit_dup);
   ncm_fit_free (fit_dup);
+}
+
+/*
+ * The data of test_ncm_fit_new_stall() with the first parameter profiled by a sub-fit: the
+ * residuals carry the convergence error of the sub-fit, and at the minimum no step of
+ * levmar:bc-dif reduces them. Its bounded driver then repeated the same iteration up to
+ * the limit. Every algorithm must stop before the limit, set here to 50000 (the largest
+ * number of iterations measured is 7462, of gsl:nmsimplex; levmar:bc-dif takes 5).
+ */
+void
+test_ncm_fit_sub_fit_run_stall (TestNcmFit *test, gconstpointer pdata)
+{
+  ncm_fit_set_maxiter (test->fit, 50000);
+  test_ncm_fit_sub_fit_run (test, pdata);
+  g_assert_cmpuint (ncm_fit_state_get_niter (ncm_fit_peek_state (test->fit)), <, 50000);
 }
 
 void

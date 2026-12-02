@@ -431,7 +431,7 @@ LM_REAL alpha=LM_CNST(1e-4), beta=LM_CNST(0.9), gamma=LM_CNST(0.99995), rho=LM_C
 LM_REAL t, t0, jacTeDp;
 LM_REAL /*tmin=LM_CNST(1e-12),*/ tming=LM_CNST(1e-18); /* minimum step length for LS and PG steps */
 const LM_REAL tini=LM_CNST(1.0); /* initial step length for LS and PG steps */
-int gprevtaken=0;
+int gprevtaken=0, gfromt0=1;
 int numactive;
 int (*linsolver)(LM_REAL *A, LM_REAL *B, LM_REAL *x, int m)=NULL;
 
@@ -890,6 +890,7 @@ gradproj:
         t0=(tmp<=tini)? tmp : tini; /* guard against poor scaling & large steps; see (3.50) in C.T. Kelley's book */
 
         /* if the previous step was along the gradient descent, try to use the t employed in that step */
+        gfromt0=!gprevtaken; /* NumCosmo: whether this search covers every step from t0 down */
         for(t=(gprevtaken)? t : t0; t>tming; t*=beta){
           for(i=0; i<m; ++i)
             pDp[i]=p[i] - t*jacTe[i];
@@ -934,6 +935,7 @@ gradproj:
           if(gprevtaken && pDp_eL2<=p_eL2 + LM_CNST(2.0)*LM_CNST(0.99999)*jacTeDp){ /* starting t too small */
             t=t0;
             gprevtaken=0;
+            gfromt0=1;
             continue;
           }
           //if(LM_CNST(0.5)*pDp_eL2<=LM_CNST(0.5)*p_eL2 + alpha*jacTeDp) terminatePGLS;
@@ -943,6 +945,10 @@ gradproj:
         }
         
         /* if this point is reached then the gradient line search has failed */
+        /* NumCosmo: p, the Jacobian and mu are unchanged here, so a search that started from
+         * t0 fails in the same way at every later iteration, up to itmax: stop with reason 5.
+         * A search that started from the step of the previous iteration is repeated from t0. */
+        if(gfromt0) stop=5;
         gprevtaken=0;
         break;
 
