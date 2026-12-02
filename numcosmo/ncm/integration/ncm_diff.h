@@ -90,17 +90,20 @@ typedef gdouble (*NcmDiffFunc1to1) (const gdouble x, gpointer user_data);
  * NcmDiffMethod:
  * @NCM_DIFF_METHOD_RICHARDSON_FORWARD: forward differences with Richardson extrapolation, the ncm_diff_rf_ functions
  * @NCM_DIFF_METHOD_RICHARDSON_CENTRAL: central differences with Richardson extrapolation, the ncm_diff_rc_ functions
+ * @NCM_DIFF_METHOD_SPECTRAL: Chebyshev series on a window around the point, the ncm_diff_sc_ functions
  *
- * The method of a first derivative computed with #NcmDiff, for the callers that take it
- * as an option. The central method evaluates the function on both sides of the point, two
- * evaluations per step where the forward method takes one: its error is smaller and it
- * takes more evaluations.
+ * The method of a derivative computed with #NcmDiff, for the callers that take it as an
+ * option. The central method takes more evaluations than the forward one and has a
+ * smaller error. A caller that computes a Hessian uses the Richardson Hessian for both
+ * Richardson members. See
+ * <a href="../../theory/ncm/integration/diff.html">Numerical Differentiation</a>.
  *
  */
 typedef enum _NcmDiffMethod /*< enum,prefix=NCM_DIFF_METHOD >*/
 {
   NCM_DIFF_METHOD_RICHARDSON_FORWARD = 0,
   NCM_DIFF_METHOD_RICHARDSON_CENTRAL,
+  NCM_DIFF_METHOD_SPECTRAL,
 } NcmDiffMethod;
 
 NcmDiff *ncm_diff_new (void);

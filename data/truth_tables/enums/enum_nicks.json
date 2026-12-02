@@ -119,6 +119,10 @@
     "nick": "richardson-forward",
     "type": "Ncm.DiffMethod"
   },
+  "NCM_DIFF_METHOD_SPECTRAL": {
+    "nick": "spectral",
+    "type": "Ncm.DiffMethod"
+  },
   "NCM_FIT_ESMCMC_WALKER_APES_KTYPE_AUTO": {
     "nick": "auto",
     "type": "Ncm.FitESMCMCWalkerAPESKType"

@@ -3383,7 +3383,7 @@ class Fit(GObject.Object):
       diff -> NcmDiff: diff
         Numerical differentiation object
       fisher-diff-method -> NcmDiffMethod: fisher-diff-method
-        Derivative method of the expected Fisher matrix
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4198,7 +4198,7 @@ class FitGSLLS(Fit):
       diff -> NcmDiff: diff
         Numerical differentiation object
       fisher-diff-method -> NcmDiffMethod: fisher-diff-method
-        Derivative method of the expected Fisher matrix
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4301,7 +4301,7 @@ class FitGSLMM(Fit):
       diff -> NcmDiff: diff
         Numerical differentiation object
       fisher-diff-method -> NcmDiffMethod: fisher-diff-method
-        Derivative method of the expected Fisher matrix
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4421,7 +4421,7 @@ class FitGSLMMS(Fit):
       diff -> NcmDiff: diff
         Numerical differentiation object
       fisher-diff-method -> NcmDiffMethod: fisher-diff-method
-        Derivative method of the expected Fisher matrix
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4557,7 +4557,7 @@ class FitLevmar(Fit):
       diff -> NcmDiff: diff
         Numerical differentiation object
       fisher-diff-method -> NcmDiffMethod: fisher-diff-method
-        Derivative method of the expected Fisher matrix
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4902,7 +4902,7 @@ class FitNLOpt(Fit):
       diff -> NcmDiff: diff
         Numerical differentiation object
       fisher-diff-method -> NcmDiffMethod: fisher-diff-method
-        Derivative method of the expected Fisher matrix
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -15136,6 +15136,7 @@ class DatasetBStrapType(GObject.GEnum):
 class DiffMethod(GObject.GEnum):
     RICHARDSON_CENTRAL: DiffMethod = ...
     RICHARDSON_FORWARD: DiffMethod = ...
+    SPECTRAL: DiffMethod = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...
     _member_map_: dict = ...
