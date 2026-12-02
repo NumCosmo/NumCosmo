@@ -21,6 +21,12 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Contributions:
+ * Lucca Dias-Santos <luccalopes37@gmail.com> (2026)
+ * - nc_hicosmo_d3E2_dz3 and nc_hicosmo_snap: the third redshift derivative of E2 and the
+ *   snap function.
+ */
 
 #ifndef _NC_HICOSMO_H_
 #define _NC_HICOSMO_H_
@@ -100,6 +106,7 @@ typedef enum /*< enum,underscore_name=NC_HICOSMO_SPLINE_KNOTS,prefix=NC_HICOSMO_
  * @NC_HICOSMO_IMPL_E2: Dimensionless Hubble function squared $H^2(z) / H_0^2$
  * @NC_HICOSMO_IMPL_dE2_dz: Derivative of the dimensionless Hubble function squared.
  * @NC_HICOSMO_IMPL_d2E2_dz2: Second derivative of the dimensionless Hubble function squared.
+ * @NC_HICOSMO_IMPL_d3E2_dz3: Third derivative of the dimensionless Hubble function squared.
  * @NC_HICOSMO_IMPL_bgp_cs2: Baryon-photon plasma speed of sound squared $c_s^2$.
  * @NC_HICOSMO_IMPL_Dc: Comoving distance
  * @NC_HICOSMO_IMPL_NMassNu: Number of massive neutrinos
@@ -142,6 +149,7 @@ typedef enum /*< flags,underscore_name=NC_HICOSMO_IMPL,prefix=NC_HICOSMO_IMPL >*
   NC_HICOSMO_IMPL_E2,
   NC_HICOSMO_IMPL_dE2_dz,
   NC_HICOSMO_IMPL_d2E2_dz2,
+  NC_HICOSMO_IMPL_d3E2_dz3,
   NC_HICOSMO_IMPL_bgp_cs2,
   NC_HICOSMO_IMPL_Dc,
   NC_HICOSMO_IMPL_NMassNu,
@@ -172,6 +180,7 @@ typedef enum /*< flags,underscore_name=NC_HICOSMO_IMPL,prefix=NC_HICOSMO_IMPL >*
 #define NC_HICOSMO_IMPL_FLAG_Em2      NCM_MODEL_OPT2IMPL  (NC_HICOSMO_IMPL_E2)
 #define NC_HICOSMO_IMPL_FLAG_q        NCM_MODEL_2OPT2IMPL (NC_HICOSMO_IMPL_E2, NC_HICOSMO_IMPL_dE2_dz)
 #define NC_HICOSMO_IMPL_FLAG_j        NCM_MODEL_3OPT2IMPL (NC_HICOSMO_IMPL_E2, NC_HICOSMO_IMPL_dE2_dz, NC_HICOSMO_IMPL_d2E2_dz2)
+#define NC_HICOSMO_IMPL_FLAG_snap     NCM_MODEL_4OPT2IMPL (NC_HICOSMO_IMPL_E2, NC_HICOSMO_IMPL_dE2_dz, NC_HICOSMO_IMPL_d2E2_dz2, NC_HICOSMO_IMPL_d3E2_dz3)
 #define NC_HICOSMO_IMPL_FLAG_Omega_k0 NCM_MODEL_OPT2IMPL  (NC_HICOSMO_IMPL_Omega_t0)
 #define NC_HICOSMO_IMPL_FLAG_wec      NCM_MODEL_2OPT2IMPL (NC_HICOSMO_IMPL_E2, NC_HICOSMO_IMPL_Omega_k0)
 #define NC_HICOSMO_IMPL_FLAG_dec      NCM_MODEL_2OPT2IMPL (NC_HICOSMO_IMPL_E2, NC_HICOSMO_IMPL_Omega_k0)
@@ -249,6 +258,7 @@ struct _NcHICosmoClass
   NcHICosmoFunc1Z E2;
   NcHICosmoFunc1Z dE2_dz;
   NcHICosmoFunc1Z d2E2_dz2;
+  NcHICosmoFunc1Z d3E2_dz3;
   NcHICosmoFunc1Z bgp_cs2;
   NcHICosmoFunc1Z Dc;
   NcHICosmoVFunc1Z E2Omega_mnu_n;
@@ -311,6 +321,7 @@ void nc_hicosmo_set_E2Omega_t_impl (NcHICosmoClass *model_class, NcHICosmoFunc1Z
 void nc_hicosmo_set_E2_impl (NcHICosmoClass *model_class, NcHICosmoFunc1Z f);
 void nc_hicosmo_set_dE2_dz_impl (NcHICosmoClass *model_class, NcHICosmoFunc1Z f);
 void nc_hicosmo_set_d2E2_dz2_impl (NcHICosmoClass *model_class, NcHICosmoFunc1Z f);
+void nc_hicosmo_set_d3E2_dz3_impl (NcHICosmoClass *model_class, NcHICosmoFunc1Z f);
 void nc_hicosmo_set_bgp_cs2_impl (NcHICosmoClass *model_class, NcHICosmoFunc1Z f);
 void nc_hicosmo_set_Dc_impl (NcHICosmoClass *model_class, NcHICosmoFunc1Z f);
 void nc_hicosmo_set_NMassNu_impl (NcHICosmoClass *model_class, NcHICosmoFuncNMassNu f);
@@ -393,6 +404,7 @@ NCM_INLINE gdouble nc_hicosmo_E2 (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_Em2 (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_dE2_dz (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_d2E2_dz2 (NcHICosmo *cosmo, const gdouble z);
+NCM_INLINE gdouble nc_hicosmo_d3E2_dz3 (NcHICosmo *cosmo, const gdouble z);
 
 NCM_INLINE gdouble nc_hicosmo_bgp_cs2 (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_Dc (NcHICosmo *cosmo, const gdouble z);
@@ -410,6 +422,7 @@ NCM_INLINE gdouble nc_hicosmo_dec (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_wec (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_qp (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_j (NcHICosmo *cosmo, const gdouble z);
+NCM_INLINE gdouble nc_hicosmo_snap (NcHICosmo *cosmo, const gdouble z);
 NCM_INLINE gdouble nc_hicosmo_kinetic_w (NcHICosmo *cosmo, const gdouble z);
 
 NCM_INLINE gdouble nc_hicosmo_mqE2 (NcHICosmo *cosmo, const gdouble z);
@@ -469,6 +482,7 @@ NCM_MODEL_FUNC1_IMPL (NC_HICOSMO, NcHICosmo, nc_hicosmo, E2Omega_t, z)
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO, NcHICosmo, nc_hicosmo, E2, z)
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO, NcHICosmo, nc_hicosmo, dE2_dz, z)
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO, NcHICosmo, nc_hicosmo, d2E2_dz2, z)
+NCM_MODEL_FUNC1_IMPL (NC_HICOSMO, NcHICosmo, nc_hicosmo, d3E2_dz3, z)
 
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO, NcHICosmo, nc_hicosmo, bgp_cs2, z)
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO, NcHICosmo, nc_hicosmo, Dc, z)
@@ -718,6 +732,23 @@ nc_hicosmo_j (NcHICosmo *cosmo, const gdouble z)
   const gdouble d2E2_dz2 = nc_hicosmo_d2E2_dz2 (cosmo, z);
 
   return gsl_pow_2 (1.0 + z) * (d2E2_dz2 - 2.0 * dE2_dz / (1.0 + z)) / (2.0 * E2) + 1.0;
+}
+
+NCM_INLINE gdouble
+nc_hicosmo_snap (NcHICosmo *cosmo, const gdouble z)
+{
+  const gdouble E2       = nc_hicosmo_E2 (cosmo, z);
+  const gdouble dE2_dz   = nc_hicosmo_dE2_dz (cosmo, z);
+  const gdouble d2E2_dz2 = nc_hicosmo_d2E2_dz2 (cosmo, z);
+  const gdouble d3E2_dz3 = nc_hicosmo_d3E2_dz3 (cosmo, z);
+  const gdouble E2_2     = E2 * E2;
+  const gdouble dE2_dz_2 = dE2_dz * dE2_dz;
+  const gdouble x        = 1.0 + z;
+  const gdouble x2       = x * x;
+  const gdouble x3       = x2 * x;
+
+  return 1.0 + (2.0 * dE2_dz_2 * x2 - d2E2_dz2 * dE2_dz * x3) / (4.0 * E2_2)
+         + (-3.0 * dE2_dz * x + d2E2_dz2 * x2 - d3E2_dz3 * x3) / (2.0 * E2);
 }
 
 NCM_INLINE gdouble

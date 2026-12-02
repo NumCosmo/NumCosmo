@@ -2039,6 +2039,10 @@
     "nick": "d2e2omega-de-dz2",
     "type": "Nc.HICosmoDEImpl"
   },
+  "NC_HICOSMO_DE_IMPL_d3E2Omega_de_dz3": {
+    "nick": "d3e2omega-de-dz3",
+    "type": "Nc.HICosmoDEImpl"
+  },
   "NC_HICOSMO_DE_IMPL_dE2Omega_de_dz": {
     "nick": "de2omega-de-dz",
     "type": "Nc.HICosmoDEImpl"
@@ -2225,6 +2229,10 @@
   },
   "NC_HICOSMO_IMPL_d2E2_dz2": {
     "nick": "d2e2-dz2",
+    "type": "Nc.HICosmoImpl"
+  },
+  "NC_HICOSMO_IMPL_d3E2_dz3": {
+    "nick": "d3e2-dz3",
     "type": "Nc.HICosmoImpl"
   },
   "NC_HICOSMO_IMPL_dE2_dz": {

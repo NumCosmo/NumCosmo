@@ -21,6 +21,11 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Contributions:
+ * Lucca Dias-Santos <luccalopes37@gmail.com> (2026)
+ * - nc_hicosmo_de_d3E2Omega_de_dz3 and the d3E2_dz3 implementation of the dark energy models.
+ */
 
 /**
  * NcHICosmoDE:
@@ -56,10 +61,13 @@ struct _NcHICosmoDEPrivate
   NcmIntegral1dPtr *nu_rho;
   NcmIntegral1dPtr *nu_p;
   NcmIntegral1dPtr *nu_k3;
+  NcmIntegral1dPtr *nu_d3;
   NcmSpline *nu_rho_s[_NC_HICOSMO_DE_MAX_MASSNU];
   NcmSpline *nu_p_s[_NC_HICOSMO_DE_MAX_MASSNU];
   NcmSpline *nu_k3_s[_NC_HICOSMO_DE_MAX_MASSNU];
+  NcmSpline *nu_d3_s[_NC_HICOSMO_DE_MAX_MASSNU];
   gboolean nu_k3_ready; /* nu_k3_s holds the integrals of the current parameters */
+  gboolean nu_d3_ready; /* nu_d3_s holds the integrals of the current parameters */
   gdouble zmax;
   gsl_min_fminimizer *min;
   gboolean CCL_comp;
@@ -84,13 +92,16 @@ nc_hicosmo_de_init (NcHICosmoDE *cosmo_de)
   cosmo_de->priv->nu_rho      = NULL;
   cosmo_de->priv->nu_p        = NULL;
   cosmo_de->priv->nu_k3       = NULL;
+  cosmo_de->priv->nu_d3       = NULL;
   cosmo_de->priv->nu_k3_ready = FALSE;
+  cosmo_de->priv->nu_d3_ready = FALSE;
 
   for (i = 0; i < _NC_HICOSMO_DE_MAX_MASSNU; i++)
   {
     cosmo_de->priv->nu_rho_s[i] = NULL;
     cosmo_de->priv->nu_p_s[i]   = NULL;
     cosmo_de->priv->nu_k3_s[i]  = NULL;
+    cosmo_de->priv->nu_d3_s[i]  = NULL;
   }
 
   cosmo_de->priv->zmax = 1.0e12;
@@ -141,6 +152,7 @@ _nc_hicosmo_de_get_property (GObject *object, guint prop_id, GValue *value, GPar
 static gdouble _nc_hicosmo_de_neutrino_rho_integrand (gpointer userdata, const gdouble v, const gdouble w);
 static gdouble _nc_hicosmo_de_neutrino_p_integrand (gpointer userdata, const gdouble v, const gdouble w);
 static gdouble _nc_hicosmo_de_neutrino_k3_integrand (gpointer userdata, const gdouble v, const gdouble w);
+static gdouble _nc_hicosmo_de_neutrino_d3_integrand (gpointer userdata, const gdouble v, const gdouble w);
 
 #define _NC_HICOSMO_DE_MNU_PREC (1.0e-6)
 
@@ -202,20 +214,24 @@ _nc_hicosmo_de_constructed (GObject *object)
       cosmo_de->priv->nu_rho = ncm_integral1d_ptr_new (&_nc_hicosmo_de_neutrino_rho_integrand, NULL);
       cosmo_de->priv->nu_p   = ncm_integral1d_ptr_new (&_nc_hicosmo_de_neutrino_p_integrand, NULL);
       cosmo_de->priv->nu_k3  = ncm_integral1d_ptr_new (&_nc_hicosmo_de_neutrino_k3_integrand, NULL);
+      cosmo_de->priv->nu_d3  = ncm_integral1d_ptr_new (&_nc_hicosmo_de_neutrino_d3_integrand, NULL);
 
       ncm_integral1d_set_reltol (NCM_INTEGRAL1D (cosmo_de->priv->nu_rho), _NC_HICOSMO_DE_MNU_PREC);
       ncm_integral1d_set_reltol (NCM_INTEGRAL1D (cosmo_de->priv->nu_p),   _NC_HICOSMO_DE_MNU_PREC);
       ncm_integral1d_set_reltol (NCM_INTEGRAL1D (cosmo_de->priv->nu_k3),  _NC_HICOSMO_DE_MNU_PREC);
+      ncm_integral1d_set_reltol (NCM_INTEGRAL1D (cosmo_de->priv->nu_d3),  _NC_HICOSMO_DE_MNU_PREC);
 
       ncm_integral1d_set_rule (NCM_INTEGRAL1D (cosmo_de->priv->nu_rho), 1);
       ncm_integral1d_set_rule (NCM_INTEGRAL1D (cosmo_de->priv->nu_p), 1);
       ncm_integral1d_set_rule (NCM_INTEGRAL1D (cosmo_de->priv->nu_k3), 1);
+      ncm_integral1d_set_rule (NCM_INTEGRAL1D (cosmo_de->priv->nu_d3), 1);
 
       for (i = 0; i < m_len; i++)
       {
         cosmo_de->priv->nu_rho_s[i] = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
         cosmo_de->priv->nu_p_s[i]   = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
         cosmo_de->priv->nu_k3_s[i]  = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
+        cosmo_de->priv->nu_d3_s[i]  = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
       }
     }
   }
@@ -231,12 +247,14 @@ _nc_hicosmo_de_dispose (GObject *object)
   ncm_integral1d_ptr_clear (&cosmo_de->priv->nu_rho);
   ncm_integral1d_ptr_clear (&cosmo_de->priv->nu_p);
   ncm_integral1d_ptr_clear (&cosmo_de->priv->nu_k3);
+  ncm_integral1d_ptr_clear (&cosmo_de->priv->nu_d3);
 
   for (i = 0; i < _NC_HICOSMO_DE_MAX_MASSNU; i++)
   {
     ncm_spline_clear (&cosmo_de->priv->nu_rho_s[i]);
     ncm_spline_clear (&cosmo_de->priv->nu_p_s[i]);
     ncm_spline_clear (&cosmo_de->priv->nu_k3_s[i]);
+    ncm_spline_clear (&cosmo_de->priv->nu_d3_s[i]);
   }
 
   /* Chain up : end */
@@ -257,6 +275,7 @@ _nc_hicosmo_de_finalize (GObject *object)
 static gdouble _nc_hicosmo_de_E2 (NcHICosmo *cosmo, gdouble z);
 static gdouble _nc_hicosmo_de_dE2_dz (NcHICosmo *cosmo, gdouble z);
 static gdouble _nc_hicosmo_de_d2E2_dz2 (NcHICosmo *cosmo, gdouble z);
+static gdouble _nc_hicosmo_de_d3E2_dz3 (NcHICosmo *cosmo, gdouble z);
 static gdouble _nc_hicosmo_de_H0 (NcHICosmo *cosmo);
 static gdouble _nc_hicosmo_de_Omega_t0 (NcHICosmo *cosmo);
 static gdouble _nc_hicosmo_de_Omega_c0 (NcHICosmo *cosmo);
@@ -279,6 +298,7 @@ static gdouble _nc_hicosmo_de_Press_mnu0_n (NcHICosmo *cosmo, const guint n);
 static gdouble _nc_hicosmo_de_E2Omega_mnu (NcHICosmo *cosmo, const gdouble z);
 static gdouble _nc_hicosmo_de_E2Press_mnu (NcHICosmo *cosmo, const gdouble z);
 static gdouble _nc_hicosmo_de_d2E2Omega_mnu_dz2 (NcHICosmo *cosmo, const gdouble z);
+static gdouble _nc_hicosmo_de_d3E2Omega_mnu_dz3 (NcHICosmo *cosmo, const gdouble z);
 
 static gdouble _nc_hicosmo_de_E2Omega_mnu_n (NcHICosmo *cosmo, const guint n, const gdouble z);
 static gdouble _nc_hicosmo_de_E2Press_mnu_n (NcHICosmo *cosmo, const guint n, const gdouble z);
@@ -289,6 +309,7 @@ static gdouble _nc_hicosmo_de_E2Omega_r (NcHICosmo *cosmo, const gdouble z);
 static gdouble _nc_hicosmo_de_E2Omega_de (NcHICosmoDE *cosmo_de, gdouble z);
 static gdouble _nc_hicosmo_de_dE2Omega_de_dz (NcHICosmoDE *cosmo_de, gdouble z);
 static gdouble _nc_hicosmo_de_d2E2Omega_de_dz2 (NcHICosmoDE *cosmo_de, gdouble z);
+static gdouble _nc_hicosmo_de_d3E2Omega_de_dz3 (NcHICosmoDE *cosmo_de, gdouble z);
 static gdouble _nc_hicosmo_de_w_de (NcHICosmoDE *cosmo_de, gdouble z);
 
 static void _nc_hicosmo_de_get_bg_var (NcHICosmo *cosmo, const gdouble t, NcHIPertBGVar *bg_var);
@@ -401,6 +422,7 @@ nc_hicosmo_de_class_init (NcHICosmoDEClass *klass)
   nc_hicosmo_set_T_gamma0_impl   (parent_class, &_nc_hicosmo_de_T_gamma0);
   nc_hicosmo_set_dE2_dz_impl     (parent_class, &_nc_hicosmo_de_dE2_dz);
   nc_hicosmo_set_d2E2_dz2_impl   (parent_class, &_nc_hicosmo_de_d2E2_dz2);
+  nc_hicosmo_set_d3E2_dz3_impl   (parent_class, &_nc_hicosmo_de_d3E2_dz3);
   nc_hicosmo_set_bgp_cs2_impl    (parent_class, &_nc_hicosmo_de_bgp_cs2);
 
   /* Massive neutrino related implementations */
@@ -427,6 +449,7 @@ nc_hicosmo_de_class_init (NcHICosmoDEClass *klass)
   klass->E2Omega_de       = &_nc_hicosmo_de_E2Omega_de;
   klass->dE2Omega_de_dz   = &_nc_hicosmo_de_dE2Omega_de_dz;
   klass->d2E2Omega_de_dz2 = &_nc_hicosmo_de_d2E2Omega_de_dz2;
+  klass->d3E2Omega_de_dz3 = &_nc_hicosmo_de_d3E2Omega_de_dz3;
   klass->w_de             = &_nc_hicosmo_de_w_de;
 
   model_class->valid = _nc_hicosmo_de_valid;
@@ -507,6 +530,24 @@ _nc_hicosmo_de_nu_k3_f (gdouble z, gpointer userdata)
   }
 }
 
+static void _nc_hicosmo_de_prepare_nu_splines (NcHICosmoDE *cosmo_de, NcmSpline **nu_s, gdouble (*nu_f) (gdouble, gpointer));
+
+static gdouble
+_nc_hicosmo_de_nu_d3_f (gdouble z, gpointer userdata)
+{
+  NcHICosmoDENuInt *nu_int = (NcHICosmoDENuInt *) userdata;
+  neutrino_int nudata      = { nu_int->xi2_0 / gsl_pow_2 (1.0 + z), nu_int->yi };
+
+  ncm_integral1d_ptr_set_userdata (nu_int->cosmo_de->priv->nu_d3, &nudata);
+
+  {
+    gdouble err          = 0.0;
+    const gdouble int_d3 = ncm_integral1d_eval_gauss_laguerre (NCM_INTEGRAL1D (nu_int->cosmo_de->priv->nu_d3), &err);
+
+    return int_d3;
+  }
+}
+
 static void
 _nc_hicosmo_de_prepare (NcHICosmoDE *cosmo_de)
 {
@@ -517,6 +558,7 @@ _nc_hicosmo_de_prepare (NcHICosmoDE *cosmo_de)
     const guint m_len = ncm_model_vparam_len (model, NC_HICOSMO_DE_MASSNU_M);
 
     cosmo_de->priv->nu_k3_ready = FALSE;
+    cosmo_de->priv->nu_d3_ready = FALSE;
 
     if ((m_len > 0) && (cosmo_de->priv->nu_rho_s[0] == NULL))
       g_error ("_nc_hicosmo_de_prepare: the massive neutrino vectors are construction-fixed -- "
@@ -559,41 +601,57 @@ _nc_hicosmo_de_prepare (NcHICosmoDE *cosmo_de)
 }
 
 /*
- * Tabulates the integral $K_3$ of the second redshift derivative of the massive-neutrino
- * density, for each species, as the density and the pressure are tabulated in
- * _nc_hicosmo_de_prepare(). Done at the first use after a change of parameters, so that a
- * model whose second derivative is never requested does not compute it.
+ * Tabulates the integrals $K_3$ of the second and $D_3$ of the third redshift derivative of
+ * the massive-neutrino density, for each species, as the density and the pressure are
+ * tabulated in _nc_hicosmo_de_prepare(). Each is done at its first use after a change of
+ * parameters, so that a model whose derivative is never requested does not compute it.
  */
 static void
 _nc_hicosmo_de_prepare_nu_k3 (NcHICosmoDE *cosmo_de)
 {
-  NcmModel *model = NCM_MODEL (cosmo_de);
-
   _nc_hicosmo_de_prepare (cosmo_de);
 
   if (!cosmo_de->priv->nu_k3_ready)
   {
-    const guint m_len = ncm_model_vparam_len (model, NC_HICOSMO_DE_MASSNU_M);
-    guint n;
-
-    for (n = 0; n < m_len; n++)
-    {
-      const gdouble m       = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_M, n);
-      const gdouble Tgamma0 = nc_hicosmo_T_gamma0 (NC_HICOSMO (cosmo_de));
-      const gdouble T0      = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_T, n) * Tgamma0;
-      const gdouble yi      = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_MU, n);
-      const gdouble xi_0    = m * ncm_c_eV () / (ncm_c_kb () * T0);
-      const gdouble xi2_0   = xi_0 * xi_0;
-
-      NcHICosmoDENuInt nu_int = {cosmo_de, xi2_0, yi};
-      gsl_function F;
-
-      F.params   = &nu_int;
-      F.function = &_nc_hicosmo_de_nu_k3_f;
-      ncm_spline_set_func (cosmo_de->priv->nu_k3_s[n], NCM_SPLINE_FUNCTION_SPLINE_SINHKNOT, &F, 0.0, cosmo_de->priv->zmax, 0, _NC_HICOSMO_DE_MNU_PREC);
-    }
-
+    _nc_hicosmo_de_prepare_nu_splines (cosmo_de, cosmo_de->priv->nu_k3_s, &_nc_hicosmo_de_nu_k3_f);
     cosmo_de->priv->nu_k3_ready = TRUE;
+  }
+}
+
+static void
+_nc_hicosmo_de_prepare_nu_d3 (NcHICosmoDE *cosmo_de)
+{
+  _nc_hicosmo_de_prepare (cosmo_de);
+
+  if (!cosmo_de->priv->nu_d3_ready)
+  {
+    _nc_hicosmo_de_prepare_nu_splines (cosmo_de, cosmo_de->priv->nu_d3_s, &_nc_hicosmo_de_nu_d3_f);
+    cosmo_de->priv->nu_d3_ready = TRUE;
+  }
+}
+
+static void
+_nc_hicosmo_de_prepare_nu_splines (NcHICosmoDE *cosmo_de, NcmSpline **nu_s, gdouble (*nu_f) (gdouble, gpointer))
+{
+  NcmModel *model   = NCM_MODEL (cosmo_de);
+  const guint m_len = ncm_model_vparam_len (model, NC_HICOSMO_DE_MASSNU_M);
+  guint n;
+
+  for (n = 0; n < m_len; n++)
+  {
+    const gdouble m       = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_M, n);
+    const gdouble Tgamma0 = nc_hicosmo_T_gamma0 (NC_HICOSMO (cosmo_de));
+    const gdouble T0      = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_T, n) * Tgamma0;
+    const gdouble yi      = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_MU, n);
+    const gdouble xi_0    = m * ncm_c_eV () / (ncm_c_kb () * T0);
+    const gdouble xi2_0   = xi_0 * xi_0;
+
+    NcHICosmoDENuInt nu_int = {cosmo_de, xi2_0, yi};
+    gsl_function F;
+
+    F.params   = &nu_int;
+    F.function = nu_f;
+    ncm_spline_set_func (nu_s[n], NCM_SPLINE_FUNCTION_SPLINE_SINHKNOT, &F, 0.0, cosmo_de->priv->zmax, 0, _NC_HICOSMO_DE_MNU_PREC);
   }
 }
 
@@ -647,6 +705,19 @@ _nc_hicosmo_de_d2E2_dz2 (NcHICosmo *cosmo, gdouble z)
 
   return (12.0 * OMEGA_R * x2 + 6.0 * OMEGA_M * x + 2.0 * omega_k + nc_hicosmo_de_d2E2Omega_de_dz2 (NC_HICOSMO_DE (cosmo), z))
          + _nc_hicosmo_de_d2E2Omega_mnu_dz2 (cosmo, z);
+}
+
+/****************************************************************************
+ * d3E2_dz3
+ ****************************************************************************/
+
+static gdouble
+_nc_hicosmo_de_d3E2_dz3 (NcHICosmo *cosmo, gdouble z)
+{
+  const gdouble x = 1.0 + z;
+
+  return (24.0 * OMEGA_R * x + 6.0 * OMEGA_M + nc_hicosmo_de_d3E2Omega_de_dz3 (NC_HICOSMO_DE (cosmo), z))
+         + _nc_hicosmo_de_d3E2Omega_mnu_dz3 (cosmo, z);
 }
 
 /****************************************************************************
@@ -831,6 +902,24 @@ _nc_hicosmo_de_neutrino_k3_integrand (gpointer userdata, const gdouble u, const 
   return u4 / (e2 * sqrt (e2)) * (1.0 / (w + exp_myi) + 1.0 / (w + exp_yi));
 }
 
+/*
+ * The integrand of $D_3 = \int u^4 (2 u^2 + 3 \xi^2) (u^2 + \xi^2)^{-5/2} F \mathrm{d}u$,
+ * the integral of the third redshift derivative of the density
+ * (_nc_hicosmo_de_d3E2Omega_mnu_dz3()).
+ */
+static gdouble
+_nc_hicosmo_de_neutrino_d3_integrand (gpointer userdata, const gdouble u, const gdouble w)
+{
+  neutrino_int *nudata  = (neutrino_int *) userdata;
+  const gdouble u2      = u * u;
+  const gdouble u4      = u2 * u2;
+  const gdouble e2      = u2 + nudata->xi2;
+  const gdouble exp_yi  = exp (nudata->yi);
+  const gdouble exp_myi = 1.0 / exp_yi;
+
+  return u4 * (2.0 * u2 + 3.0 * nudata->xi2) / (e2 * e2 * sqrt (e2)) * (1.0 / (w + exp_myi) + 1.0 / (w + exp_yi));
+}
+
 typedef struct _NcHICosmoDENeutrinoparams
 {
   NcHICosmoDE *cosmo_de;
@@ -1001,6 +1090,50 @@ _nc_hicosmo_de_d2E2Omega_mnu_dz2 (NcHICosmo *cosmo, const gdouble z)
   }
 
   return d2E2Omega_mnu;
+}
+
+/*
+ * The third redshift derivative of the density of the massive neutrinos, the sum over the
+ * species of $\mathcal{N} (6 I_\rho + 54 I_p + 3 \xi^2 D_3) / x^3$, in the notation of
+ * _nc_hicosmo_de_d2E2Omega_mnu_dz2(), with $D_3$ the integral of
+ * _nc_hicosmo_de_neutrino_d3_integrand(). It is the derivative of that function, with
+ * $\mathrm{d}(\xi^2 K_3) / \mathrm{d}\xi = \xi (2 K_3 - 3 \xi^2 K_5)$, where
+ * $K_5 = \int u^4 (u^2 + \xi^2)^{-5/2} F \mathrm{d}u$, and $D_3 = 2 K_3 + \xi^2 K_5$.
+ */
+static gdouble
+_nc_hicosmo_de_d3E2Omega_mnu_dz3 (NcHICosmo *cosmo, const gdouble z)
+{
+  NcHICosmoDE *cosmo_de = NC_HICOSMO_DE (cosmo);
+  NcmModel *model       = NCM_MODEL (cosmo);
+  const guint nmassnu   = ncm_model_vparam_len (model, NC_HICOSMO_DE_MASSNU_M);
+  const gdouble x       = 1.0 + z;
+  const gdouble Tgamma  = x * nc_hicosmo_T_gamma0 (cosmo);
+  const gdouble h2      = nc_hicosmo_h2 (cosmo);
+  const gdouble ffac    = 15.0 / (2.0 * gsl_pow_4 (M_PI));
+  const gdouble zs      = z > cosmo_de->priv->zmax ? cosmo_de->priv->zmax : z;
+  gdouble d3E2Omega_mnu = 0.0;
+  guint n;
+
+  if (nmassnu == 0)
+    return 0.0;
+
+  _nc_hicosmo_de_prepare_nu_d3 (cosmo_de);
+
+  for (n = 0; n < nmassnu; n++)
+  {
+    const gdouble m      = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_M, n);
+    const gdouble T      = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_T, n) * Tgamma;
+    const gdouble g      = ncm_model_orig_vparam_get (model, NC_HICOSMO_DE_MASSNU_G, n);
+    const gdouble xi     = m * ncm_c_eV () / (ncm_c_kb () * T);
+    const gdouble norma  = ffac * g * gsl_pow_4 (T) * ncm_c_blackbody_per_crit_density_h2 () / h2;
+    const gdouble int_Ef = ncm_spline_eval (cosmo_de->priv->nu_rho_s[n], zs);
+    const gdouble int_pf = ncm_spline_eval (cosmo_de->priv->nu_p_s[n], zs);
+    const gdouble int_d3 = ncm_spline_eval (cosmo_de->priv->nu_d3_s[n], zs);
+
+    d3E2Omega_mnu += norma * (6.0 * int_Ef + 54.0 * int_pf + 3.0 * xi * xi * int_d3) / (x * x * x);
+  }
+
+  return d3E2Omega_mnu;
 }
 
 static void
@@ -1179,6 +1312,14 @@ _nc_hicosmo_de_d2E2Omega_de_dz2 (NcHICosmoDE *cosmo_de, gdouble z)
 }
 
 static gdouble
+_nc_hicosmo_de_d3E2Omega_de_dz3 (NcHICosmoDE *cosmo_de, gdouble z)
+{
+  g_error ("nc_hicosmo_de_d3E2Omega_de_dz3: model `%s' does not implement this function.", G_OBJECT_TYPE_NAME (cosmo_de));
+
+  return 0.0;
+}
+
+static gdouble
 _nc_hicosmo_de_w_de (NcHICosmoDE *cosmo_de, gdouble z)
 {
   g_error ("nc_hicosmo_de_w_de: model `%s' does not implement this function.", G_OBJECT_TYPE_NAME (cosmo_de));
@@ -1229,6 +1370,17 @@ NCM_MODEL_SET_IMPL_FUNC (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, NcHICosmoDEF
  *
  */
 NCM_MODEL_SET_IMPL_FUNC (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, NcHICosmoDEFunc1, d2E2Omega_de_dz2)
+
+/**
+ * nc_hicosmo_de_set_d3E2Omega_de_dz3_impl: (skip)
+ * @cosmo_de_class: a #NcHICosmoDEClass
+ * @f: implementation function for $\mathrm{d}^3E^2\Omega_{\mathrm{de}}/\mathrm{d}z^3$
+ *
+ * Sets the implementation for computing the third redshift derivative of
+ * the dark energy contribution to $E^2(z)$.
+ *
+ */
+NCM_MODEL_SET_IMPL_FUNC (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, NcHICosmoDEFunc1, d3E2Omega_de_dz3)
 
 /**
  * nc_hicosmo_de_set_w_de_impl: (skip)
@@ -1298,6 +1450,15 @@ NCM_MODEL_SET_IMPL_FUNC (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, NcHICosmoDEF
  * Computes $\mathrm{d}^2[E^2\Omega_{\mathrm{de}}]/\mathrm{d}z^2$.
  *
  * Returns: $\mathrm{d}^2[E^2(z)\Omega_{\mathrm{de}}(z)]/\mathrm{d}z^2$
+ */
+/**
+ * nc_hicosmo_de_d3E2Omega_de_dz3:
+ * @cosmo_de: a #NcHICosmoDE
+ * @z: redshift $z$
+ *
+ * Computes the third redshift derivative of the dark energy contribution to $E^2(z)$.
+ *
+ * Returns: $\mathrm{d}^3[E^2(z)\Omega_{\mathrm{de}}(z)]/\mathrm{d}z^3$
  */
 
 static void
