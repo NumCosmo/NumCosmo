@@ -22,6 +22,11 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Minor contributions:
+ * Caio Lima de Oliveira <caiolimadeoliveira@pm.me> (2026)
+ * - ncm_fit_esmcmc_start_run: send the full fit to the MPI workers.
+ */
 
 /**
  * NcmFitESMCMC:
@@ -1856,8 +1861,15 @@ ncm_fit_esmcmc_start_run (NcmFitESMCMC *esmcmc, GError **error)
 
   if (self->has_mpi)
   {
-    ncm_mpi_job_init_all_slaves (self->mj, self->ser);
-    ncm_serialize_reset (self->ser, TRUE);
+    /*
+     * The workers are other processes: an object named in self->ser, such as those
+     * ncm_dataset_register_shared() registers above, would reach them as a bare name
+     * they cannot resolve. A serializer of their own sends every object in full.
+     */
+    NcmSerialize *mpi_ser = ncm_serialize_new (NCM_SERIALIZE_OPT_KEEP_SHARED);
+
+    ncm_mpi_job_init_all_slaves (self->mj, mpi_ser);
+    ncm_serialize_free (mpi_ser);
   }
 
   g_mutex_lock (&self->update_lock);
