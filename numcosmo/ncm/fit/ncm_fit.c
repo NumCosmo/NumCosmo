@@ -2589,37 +2589,70 @@ _ncm_fit_numdiff_m2lnL_hessian (NcmFit *fit, NcmMatrix *H)
   ncm_mset_fparams_get_scales (self->mset, &scale_a);
   H_a = ncm_diff_rf_Hessian_N_to_1_scaled (self->diff, x_a, scale_a, _ncm_fit_numdiff_m2lnL_val, fit, &errors_a);
 
-  if (self->mtype > NCM_FIT_RUN_MSGS_NONE)
+  /*
+   * The error estimate of entry ij relative to sqrt (|H_ii|) sqrt (|H_jj|): a zero
+   * off-diagonal entry is not a large error. Entries in a row or column with a zero
+   * diagonal have no such scale and are counted apart. A Hessian with an entry that is
+   * not finite is an error, and an estimate at or above that scale is warned about: both
+   * name the two parameters and their scales, which set the steps.
+   */
   {
-    /*
-     * The error of entry ij relative to sqrt (|H_ii|) sqrt (|H_jj|): a zero
-     * off-diagonal entry is not a large error. Entries in a row or column
-     * with a zero diagonal have no such scale and are counted apart.
-     */
     gdouble worst_error = 0.0;
     guint n_unscaled    = 0;
+    guint worst_i       = 0;
+    guint worst_j       = 0;
     guint i, j;
 
     for (i = 0; i < free_params_len; i++)
     {
       for (j = 0; j < free_params_len; j++)
       {
+        const gdouble Hij = g_array_index (H_a, gdouble, i * free_params_len + j);
         const gdouble Hii = fabs (g_array_index (H_a, gdouble, i * free_params_len + i));
         const gdouble Hjj = fabs (g_array_index (H_a, gdouble, j * free_params_len + j));
         const gdouble err = g_array_index (errors_a, gdouble, i * free_params_len + j);
 
+        if (!gsl_finite (Hij))
+          g_error ("NcmFit: the Hessian of -2lnL with respect to `%s' and `%s' is % g: -2lnL is not finite "
+                   "at the steps of the numerical derivative, NcmDiff:ini-h times the scales %.5g and %.5g "
+                   "of these parameters, and their multiples up to the move-up guard.",
+                   ncm_mset_fparam_full_name (self->mset, i), ncm_mset_fparam_full_name (self->mset, j), Hij,
+                   g_array_index (scale_a, gdouble, i), g_array_index (scale_a, gdouble, j));
+
         if ((Hii > 0.0) && (Hjj > 0.0))
-          worst_error = GSL_MAX (worst_error, err / (sqrt (Hii) * sqrt (Hjj)));
+        {
+          const gdouble rel_error = gsl_finite (err) ? err / (sqrt (Hii) * sqrt (Hjj)) : GSL_POSINF;
+
+          if (rel_error > worst_error)
+          {
+            worst_error = rel_error;
+            worst_i     = i;
+            worst_j     = j;
+          }
+        }
         else
+        {
           n_unscaled++;
+        }
       }
     }
 
-    self->end_update (fit, "");
-    _ncm_fit_message (fit, "#  - worst error relative to sqrt (|H_ii H_jj|): %.2e\n", worst_error);
+    if (self->mtype > NCM_FIT_RUN_MSGS_NONE)
+    {
+      self->end_update (fit, "");
+      _ncm_fit_message (fit, "#  - worst error relative to sqrt (|H_ii H_jj|): %.2e (`%s', `%s')\n", worst_error,
+                        ncm_mset_fparam_full_name (self->mset, worst_i), ncm_mset_fparam_full_name (self->mset, worst_j));
 
-    if (n_unscaled > 0)
-      _ncm_fit_message (fit, "#  - %u entries with a zero diagonal are not included\n", n_unscaled);
+      if (n_unscaled > 0)
+        _ncm_fit_message (fit, "#  - %u entries with a zero diagonal are not included\n", n_unscaled);
+    }
+
+    if (worst_error >= 1.0)
+      g_warning ("NcmFit: the error estimate of the Hessian of -2lnL with respect to `%s' and `%s' is %.2e times "
+                 "sqrt (|H_ii H_jj|). The scales %.5g and %.5g of these parameters, which set the steps, may be far "
+                 "from the range over which -2lnL varies, or -2lnL less precise than NcmDiff:func-precision.",
+                 ncm_mset_fparam_full_name (self->mset, worst_i), ncm_mset_fparam_full_name (self->mset, worst_j), worst_error,
+                 g_array_index (scale_a, gdouble, worst_i), g_array_index (scale_a, gdouble, worst_j));
   }
 
   ncm_matrix_set_from_array (H, H_a);
@@ -2631,6 +2664,8 @@ _ncm_fit_numdiff_m2lnL_hessian (NcmFit *fit, NcmMatrix *H)
   g_array_unref (H_a);
   ncm_vector_free (x);
 }
+
+static void _ncm_fit_fisher_LU_decomp (NcmMatrix *LU, gsl_permutation *p, gint *signum);
 
 static void
 _ncm_fit_fisher_to_covar (NcmFit *fit, NcmMatrix *fisher, gboolean decomp)
@@ -2676,8 +2711,7 @@ _ncm_fit_fisher_to_covar (NcmFit *fit, NcmMatrix *fisher, gboolean decomp)
     /* @fisher is already the Fisher matrix, as in the Cholesky branch. */
     g_warning ("_ncm_fit_fisher_to_covar: covariance matrix not positive definite, errors are not trustworthy.");
 
-    ret1 = gsl_linalg_LU_decomp (ncm_matrix_gsl (LU), p, &signum);
-    NCM_TEST_GSL_RESULT ("_ncm_fit_fisher_to_covar[gsl_linalg_LU_decomp]", ret1);
+    _ncm_fit_fisher_LU_decomp (LU, p, &signum);
 
     ret1 = gsl_linalg_LU_invert (ncm_matrix_gsl (LU), p, ncm_matrix_gsl (covar));
     NCM_TEST_GSL_RESULT ("_ncm_fit_fisher_to_covar[gsl_linalg_LU_invert]", ret1);
@@ -2691,6 +2725,32 @@ _ncm_fit_fisher_to_covar (NcmFit *fit, NcmMatrix *fisher, gboolean decomp)
   }
 
   ncm_fit_state_set_has_covar (self->fstate, TRUE);
+}
+
+/*
+ * LU decomposition of a Fisher matrix that is not positive definite. A singular matrix
+ * (a zero or NaN pivot) is an error: it has no inverse and no finite log-determinant. The
+ * return value of gsl_linalg_LU_decomp() is not a GSL error code: GSL 2.8 returns the
+ * position of the first zero pivot, earlier versions always zero.
+ */
+static void
+_ncm_fit_fisher_LU_decomp (NcmMatrix *LU, gsl_permutation *p, gint *signum)
+{
+  const guint len = ncm_matrix_nrows (LU);
+  guint i;
+
+  gsl_linalg_LU_decomp (ncm_matrix_gsl (LU), p, signum);
+
+  for (i = 0; i < len; i++)
+  {
+    const gdouble pivot = ncm_matrix_get (LU, i, i);
+
+    if (!(fabs (pivot) > 0.0))
+      g_error ("NcmFit: the Fisher matrix is singular (pivot %u of its LU decomposition is % g), the covariance "
+               "does not exist. A numerical Hessian is singular when -2lnL does not change within the steps along "
+               "a free parameter, whose scale is then too small, or when -2lnL does not depend on a combination "
+               "of the free parameters.", i, pivot);
+  }
 }
 
 static void _ncm_fit_reset_on_new_dims (NcmFit *fit);
@@ -2708,6 +2768,19 @@ static void _ncm_fit_reset_on_new_dims (NcmFit *fit);
  * It sets both the covariance matrix and the Hessian matrix in the #NcmFitState object
  * associated to the @fit object, and keeps the best fit there unless the numbers of
  * residuals or free parameters changed since the last run.
+ *
+ * The Hessian is the observed Fisher matrix at the current values of the free parameters,
+ * not its expectation over the data: it is positive definite only at an interior minimum
+ * of $-2\ln L$, so the fit must have converged there first. Its steps are #NcmDiff:ini-h
+ * times the scales of the parameters, under the assumptions stated in #NcmFit. The
+ * outcomes other than a positive-definite matrix are reported as follows. An entry that
+ * is not finite is an error naming its two parameters. An error estimate at or above
+ * $\sqrt{|H_{ii} H_{jj}|}$ for an entry gives a warning naming its two parameters and
+ * their scales: the steps do not suit these parameters, although the entry may still be
+ * accurate. A matrix that is not positive definite gives a warning, and the covariance
+ * is its inverse by LU decomposition. A singular matrix is an error. With messages
+ * enabled (ncm_fit_set_messages()) the largest relative error estimate and its
+ * parameters are logged.
  */
 void
 ncm_fit_obs_fisher (NcmFit *fit)
@@ -2910,14 +2983,12 @@ ncm_fit_numdiff_m2lnL_lndet_covar (NcmFit *fit)
     NcmMatrix *LU      = ncm_matrix_dup (hessian);
     gsl_permutation *p = gsl_permutation_alloc (ncm_mset_fparam_len (self->mset));
     gint signum;
-    gint ret1;
 
     /* The Hessian is already halved, as in the Cholesky branch. */
 
     g_warning ("ncm_fit_numdiff_m2lnL_lndet_covar: covariance matrix not positive definite, errors are not trustworthy.");
 
-    ret1 = gsl_linalg_LU_decomp (ncm_matrix_gsl (LU), p, &signum);
-    NCM_TEST_GSL_RESULT ("ncm_fit_numdiff_m2lnL_covar[gsl_linalg_LU_decomp]", ret1);
+    _ncm_fit_fisher_LU_decomp (LU, p, &signum);
 
     for (i = 0; i < len; i++)
       lndetC += log (fabs (ncm_matrix_get (LU, i, i)));

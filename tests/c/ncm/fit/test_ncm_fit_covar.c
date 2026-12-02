@@ -59,6 +59,11 @@ static void test_ncm_fit_covar_scale_step (void);
 static void test_ncm_fit_covar_scale_domain (void);
 static void test_ncm_fit_covar_scale_large_x (void);
 static void test_ncm_fit_covar_scale_accurate (void);
+static void test_ncm_fit_covar_hessian_estimate (void);
+static void test_ncm_fit_covar_hessian_non_finite (void);
+static void test_ncm_fit_covar_hessian_non_finite_subprocess (void);
+static void test_ncm_fit_covar_singular (void);
+static void test_ncm_fit_covar_singular_subprocess (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -76,6 +81,11 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/fit/covar/scale_domain", &test_ncm_fit_covar_scale_domain);
   g_test_add_func ("/ncm/fit/covar/scale_large_x", &test_ncm_fit_covar_scale_large_x);
   g_test_add_func ("/ncm/fit/covar/scale_accurate", &test_ncm_fit_covar_scale_accurate);
+  g_test_add_func ("/ncm/fit/covar/hessian_estimate", &test_ncm_fit_covar_hessian_estimate);
+  g_test_add_func ("/ncm/fit/covar/hessian_non_finite", &test_ncm_fit_covar_hessian_non_finite);
+  g_test_add_func ("/ncm/fit/covar/hessian_non_finite/subprocess", &test_ncm_fit_covar_hessian_non_finite_subprocess);
+  g_test_add_func ("/ncm/fit/covar/singular", &test_ncm_fit_covar_singular);
+  g_test_add_func ("/ncm/fit/covar/singular/subprocess", &test_ncm_fit_covar_singular_subprocess);
 
   g_test_run ();
 }
@@ -398,5 +408,81 @@ test_ncm_fit_covar_scale_accurate (void)
   ncm_vector_free (grad);
   ncm_matrix_free (J);
   _test_ncm_fit_covar_scale_free (&test);
+}
+
+/*
+ * A scale a thousand times smaller than the width: the differences of -2 ln L are close
+ * to its rounding, the error estimate of the Hessian exceeds the entry (measured: 1.64
+ * times) and a warning names the parameter. The covariance is still sigma^2 (relative
+ * error measured: 3.3e-7).
+ */
+static void
+test_ncm_fit_covar_hessian_estimate (void)
+{
+  const gdouble sigma = TEST_NCM_FIT_COVAR_SIGMA;
+  TestNcmFitCovarScale test;
+  NcmFit *fit;
+
+  _test_ncm_fit_covar_scale_new (&test, 150.0, FALSE);
+  ncm_model_param_set_scale (NCM_MODEL (test.model), 0, 1.0e-3 * sigma);
+
+  fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+
+  g_test_expect_message ("NUMCOSMO", G_LOG_LEVEL_WARNING, "*error estimate of the Hessian of -2lnL with respect to `NcmModelMVND:mu_0'*");
+  ncm_fit_obs_fisher (fit);
+  g_test_assert_expected_messages ();
+
+  ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, sigma * sigma, 1.0e-5, 0.0);
+
+  ncm_fit_free (fit);
+  _test_ncm_fit_covar_scale_free (&test);
+}
+
+/* A scale that puts the first step beyond the walls, where -2 ln L overflows: the Hessian is not finite, an error. */
+static void
+test_ncm_fit_covar_hessian_non_finite (void)
+{
+  g_test_trap_subprocess ("/ncm/fit/covar/hessian_non_finite/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*the Hessian of -2lnL with respect to `NcmModelMVND:mu_0' and `NcmModelMVND:mu_0' is*not finite at the steps*");
+}
+
+static void
+test_ncm_fit_covar_hessian_non_finite_subprocess (void)
+{
+  TestNcmFitCovarScale test;
+  NcmFit *fit;
+
+  _test_ncm_fit_covar_scale_new (&test, 150.0, TRUE);
+  ncm_model_param_set_scale (NCM_MODEL (test.model), 0, 1.0e5 * TEST_NCM_FIT_COVAR_SIGMA);
+
+  fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+  ncm_fit_obs_fisher (fit);
+}
+
+/* A free parameter -2 ln L does not depend on: the Fisher matrix is singular, an error after the warning that it is not positive definite. */
+static void
+test_ncm_fit_covar_singular (void)
+{
+  g_test_trap_subprocess ("/ncm/fit/covar/singular/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*the Fisher matrix is singular*");
+}
+
+static void
+test_ncm_fit_covar_singular_subprocess (void)
+{
+  NcmModelRosenbrock *mrb = ncm_model_rosenbrock_new ();
+  TestNcmFitCovarScale test;
+  NcmFit *fit;
+
+  _test_ncm_fit_covar_scale_new (&test, 150.0, FALSE);
+  ncm_mset_set (test.mset, NCM_MODEL (mrb), NULL);
+  ncm_mset_param_set_all_ftype (test.mset, NCM_PARAM_TYPE_FREE);
+
+  fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+
+  g_test_expect_message ("NUMCOSMO", G_LOG_LEVEL_WARNING, "*covariance matrix not positive definite*");
+  ncm_fit_obs_fisher (fit);
 }
 
