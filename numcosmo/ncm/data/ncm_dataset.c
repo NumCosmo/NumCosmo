@@ -1094,6 +1094,25 @@ ncm_dataset_mean_vector (NcmDataset *dset, NcmMSet *mset, NcmVector *mu)
 void
 ncm_dataset_fisher_matrix (NcmDataset *dset, NcmMSet *mset, NcmMatrix **IM)
 {
+  ncm_dataset_fisher_matrix_full (dset, mset, NULL, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, IM);
+}
+
+/**
+ * ncm_dataset_fisher_matrix_full:
+ * @dset: a #NcmDataset
+ * @mset: a #NcmMSet
+ * @diff: (nullable): the #NcmDiff of the derivatives, or %NULL for that of each #NcmData
+ * @method: the #NcmDiffMethod of the derivatives
+ * @IM: (inout) (allow-none) (transfer full): the Fisher matrix
+ *
+ * Calculates the Fisher-information matrix of @dset as ncm_dataset_fisher_matrix() does,
+ * with the derivatives of every #NcmData computed by @method on @diff, see
+ * ncm_data_fisher_matrix_full().
+ *
+ */
+void
+ncm_dataset_fisher_matrix_full (NcmDataset *dset, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM)
+{
   const guint fparams_len = ncm_mset_fparams_len (mset);
 
   if (fparams_len == 0)
@@ -1114,7 +1133,7 @@ ncm_dataset_fisher_matrix (NcmDataset *dset, NcmMSet *mset, NcmMatrix **IM)
     {
       NcmData *data = ncm_dataset_peek_data (dset, i);
 
-      ncm_data_fisher_matrix (data, mset, &IM0);
+      ncm_data_fisher_matrix_full (data, mset, diff, method, &IM0);
       ncm_matrix_add (*IM, IM0);
     }
 
@@ -1139,6 +1158,27 @@ ncm_dataset_fisher_matrix (NcmDataset *dset, NcmMSet *mset, NcmMatrix **IM)
  */
 void
 ncm_dataset_fisher_matrix_bias (NcmDataset *dset, NcmMSet *mset, NcmVector *f_true, NcmMatrix **IM, NcmVector **delta_theta)
+{
+  ncm_dataset_fisher_matrix_bias_full (dset, mset, f_true, NULL, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, IM, delta_theta);
+}
+
+/**
+ * ncm_dataset_fisher_matrix_bias_full:
+ * @dset: a #NcmDataset
+ * @mset: a #NcmMSet
+ * @f_true: a #NcmVector
+ * @diff: (nullable): the #NcmDiff of the derivatives, or %NULL for that of each #NcmData
+ * @method: the #NcmDiffMethod of the derivatives
+ * @IM: (inout) (allow-none) (transfer full): the Fisher matrix
+ * @delta_theta: (inout) (allow-none) (transfer full): the parameter shift vector
+ *
+ * Calculates the Fisher-information matrix and the parameter shift of @dset as
+ * ncm_dataset_fisher_matrix_bias() does, with the derivatives of every #NcmData computed
+ * by @method on @diff, see ncm_data_fisher_matrix_full().
+ *
+ */
+void
+ncm_dataset_fisher_matrix_bias_full (NcmDataset *dset, NcmMSet *mset, NcmVector *f_true, NcmDiff *diff, NcmDiffMethod method, NcmMatrix **IM, NcmVector **delta_theta)
 {
   const guint fparams_len = ncm_mset_fparams_len (mset);
   const guint total_n     = ncm_dataset_get_n (dset);
@@ -1180,7 +1220,7 @@ ncm_dataset_fisher_matrix_bias (NcmDataset *dset, NcmMSet *mset, NcmVector *f_tr
 
       ncm_vector_get_subvector2 (dset->ls_f, f_true, pos, n);
 
-      ncm_data_fisher_matrix_bias (data, mset, dset->ls_f, &IM0, &delta_theta0);
+      ncm_data_fisher_matrix_bias_full (data, mset, dset->ls_f, diff, method, &IM0, &delta_theta0);
       ncm_matrix_add (*IM, IM0);
       ncm_vector_add (*delta_theta, delta_theta0);
       pos += n;
