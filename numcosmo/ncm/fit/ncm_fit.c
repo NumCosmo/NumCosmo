@@ -2542,6 +2542,7 @@ _ncm_fit_numdiff_m2lnL_hessian (NcmFit *fit, NcmMatrix *H)
   NcmFitPrivate * const self  = ncm_fit_get_instance_private (fit);
   const guint free_params_len = ncm_mset_fparams_len (self->mset);
   GArray *x_a                 = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *scale_a             = NULL;
   GArray *errors_a            = NULL;
   NcmVector *x                = NULL;
   GArray *H_a                 = NULL;
@@ -2556,7 +2557,8 @@ _ncm_fit_numdiff_m2lnL_hessian (NcmFit *fit, NcmMatrix *H)
   }
 
   ncm_mset_fparams_get_vector (self->mset, x);
-  H_a = ncm_diff_rf_Hessian_N_to_1 (self->diff, x_a, _ncm_fit_numdiff_m2lnL_val, fit, &errors_a);
+  ncm_mset_fparams_get_scales (self->mset, &scale_a);
+  H_a = ncm_diff_rf_Hessian_N_to_1_scaled (self->diff, x_a, scale_a, _ncm_fit_numdiff_m2lnL_val, fit, &errors_a);
 
   if (self->mtype > NCM_FIT_RUN_MSGS_NONE)
   {
@@ -2595,6 +2597,7 @@ _ncm_fit_numdiff_m2lnL_hessian (NcmFit *fit, NcmMatrix *H)
   ncm_fit_params_set_vector (fit, x);
 
   g_array_unref (x_a);
+  g_array_unref (scale_a);
   g_array_unref (errors_a);
   g_array_unref (H_a);
   ncm_vector_free (x);
