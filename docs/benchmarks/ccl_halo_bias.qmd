@@ -3,9 +3,10 @@ title: "Benchmarking NumCosmo vs. CCL: Halo Bias"
 date: "2026-12-01"
 abstract: |
     This document compares the linear halo bias implemented in NumCosmo and CCL for
-    the Sheth & Tormen, Sheth, Mo & Tormen and Tinker fits, as a function of mass and
-    redshift and as a function of the mass variance $\sigma$. The second comparison
-    evaluates both codes at the same $\sigma$, so it compares the bias formulas alone.
+    three fits (Sheth & Tormen 1999; Sheth, Mo & Tormen 2001; Tinker 2010), as a
+    function of mass and redshift and as a function of the mass variance $\sigma$. The
+    second comparison evaluates both codes at the same $\sigma$, so differences in
+    $\sigma(M, z)$ do not enter.
 
 format:
   html:
@@ -55,7 +56,8 @@ The pairs of a CCL bias and a NumCosmo bias come from
   overdensities $\Delta_m$ relative to the mean matter density, and both codes take
   $\Delta_m = \Delta/\Omega_m(z)$ at a critical definition. Only mean-density and
   critical definitions are paired.
-- NumCosmo is given CCL's $\delta_c$ in all three pairs.
+
+In all three pairs NumCosmo is given CCL's $\delta_c$.
 
 ```{python}
 import sys
@@ -112,7 +114,6 @@ PAIRS = [
     ("Tinker10 200c", lambda: hbp.tinker10_pair("critical", CRITICAL, 200)),
     ("Tinker10 500c", lambda: hbp.tinker10_pair("critical", CRITICAL, 500)),
 ]
-CRITICAL_PAIRS = [label for label, _ in PAIRS[3:]]
 COMPARE_FUNCS = {"M": nc_cmp.compare_halo_bias, "sigma": nc_cmp.compare_halo_bias_sigma}
 
 M_ARR = np.geomspace(1.0e11, 1.0e15, 128)
@@ -139,14 +140,9 @@ def compare(compare_func, pair, models, z):
     return result
 
 
-def largest(label, kind, cosmologies=PARAMETERS_SET):
-    """Largest relative difference over the given cosmologies, redshifts and masses."""
-    return max(
-        p.rel_diff_max
-        for z in Z_ARR
-        for p in COMPARISONS[(label, kind, z)]
-        if p.model in cosmologies
-    )
+def largest(label, kind):
+    """Largest relative difference over all cosmologies, redshifts and masses."""
+    return max(p.rel_diff_max for z in Z_ARR for p in COMPARISONS[(label, kind, z)])
 
 
 def fmt(value):
@@ -189,10 +185,6 @@ _, label_max, model_max, z_max, m_max = max(
     if kind == "M"
     for p in result
 )
-nu = [n for n, m in zip(PARAMETERS_SET, models) if m["CCL"]["sum_nu_masses"] > 0.0]
-no_nu = [n for n in PARAMETERS_SET if n not in nu]
-bs_nu = max(largest(label, "sigma", nu) for label in CRITICAL_PAIRS)
-bs_no_nu = max(largest(label, "sigma", no_nu) for label in CRITICAL_PAIRS)
 bs_max = max(largest(label, "sigma") for label, _ in PAIRS)
 text = (
     f"The largest difference of $b(M, z)$ per pair lies between {fmt(min(bm))} and "
@@ -200,9 +192,7 @@ text = (
     f"$z = {z_max:g}$ and $M = {latex_float(m_max)}\\,\\mathrm{{M}}_\\odot$; see "
     "[CCL's $\\sigma(M, a)$ table](ccl_mass_function.qmd#ccls-sigmam-a-table). Since "
     f"$b(\\sigma)$ differs by at most {fmt(bs_max)}, the level of $b(M, z)$ comes from "
-    "the codes' $\\sigma(M, z)$. At 200c and 500c, $b(\\sigma)$ differs by up to "
-    f"{fmt(bs_nu)} in the cosmologies with massive neutrinos, against at most "
-    f"{fmt(bs_no_nu)} in the others."
+    "the codes' $\\sigma(M, z)$."
 )
 display(Markdown(text))
 ```
