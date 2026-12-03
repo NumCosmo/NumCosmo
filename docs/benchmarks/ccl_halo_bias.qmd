@@ -1,0 +1,198 @@
+---
+title: "Benchmarking NumCosmo vs. CCL: Halo Bias"
+date: "2026-12-01"
+abstract: |
+    This document compares the linear halo bias implemented in NumCosmo and CCL for
+    three fits (Sheth & Tormen 1999; Sheth, Mo & Tormen 2001; Tinker 2010), as a
+    function of mass and redshift and as a function of the mass variance $\sigma$. The
+    second comparison evaluates both codes at the same $\sigma$, so differences in
+    $\sigma(M, z)$ do not enter.
+
+format:
+  html:
+    tbl-cap-location: margin
+    fig-cap-location: margin
+  ipynb:
+    echo: true
+
+format-links: [ipynb]
+
+---
+
+## Introduction
+
+The linear halo bias $b$ relates the overdensity of halos of mass $M$ to the matter
+overdensity on large scales. In both CCL and NumCosmo the fits compared here are
+functions of the peak height $\nu = \delta_c/\sigma$, where $\delta_c$ is the critical
+density contrast and $\sigma(M, z)$ the standard deviation of the linear density field
+filtered on the scale of mass $M$; Tinker's fit also depends on the overdensity of the
+mass definition. This page compares the two implementations through the relative
+difference $|b^{\mathrm{NumCosmo}}/b^{\mathrm{CCL}} - 1|$.
+
+1. **The halo bias** $b(M, z)$. The function `compare_halo_bias` evaluates each code at
+   its own $\sigma(M, z)$, so the difference between the codes' $\sigma(M, z)$ is part
+   of the comparison.
+2. **The halo bias at a given** $\sigma$. The function `compare_halo_bias_sigma`
+   evaluates both codes at the same $\sigma$, NumCosmo's $\sigma(M, z)$, so differences
+   in $\sigma(M, z)$ do not enter.
+
+The mass variance, the multiplicity functions and CCL's settings for its
+$\sigma(M, a)$ table are compared in [CCL Halo Mass Function](ccl_mass_function.qmd),
+whose section [CCL's $\sigma(M, a)$ table](ccl_mass_function.qmd#ccls-sigmam-a-table)
+describes those settings. Both comparisons here use 128 masses between $10^{11}$ and
+$10^{15}\,\mathrm{M}_\odot$, at $z = 0$, $0.05$, $0.5$, $1$ and $1.5$, for the five
+cosmologies defined below, at CCL's default precision.
+
+The pairs of a CCL bias and a NumCosmo bias come from
+`numcosmo_py.ccl.halo_bias_pairing`, which the halo bias tests also use:
+
+- Sheth & Tormen [-@Sheth1999] (`HaloBiasSheth99` and `NcHaloBiasSTSpher`) and Sheth,
+  Mo & Tormen [-@Sheth2001] (`HaloBiasSheth01` and `NcHaloBiasSTEllip`). By default CCL
+  accepts only the friends-of-friends mass definition for them, and NumCosmo builds them
+  on the Sheth & Tormen multiplicity function; neither code's $b(\sigma)$ reads the mass
+  definition.
+- Tinker [-@Tinker2010] (`HaloBiasTinker10` and `NcHaloBiasTinker`) at 200m, 200c and
+  500c, 200 and 500 times the mean matter or the critical density. The fit is given for
+  overdensities $\Delta_m$ relative to the mean matter density, and both codes take
+  $\Delta_m = \Delta/\Omega_m(z)$ at a critical definition. Only mean-density and
+  critical definitions are paired.
+
+In all three pairs NumCosmo is given CCL's $\delta_c$.
+
+```{python}
+import sys
+import numpy as np
+import matplotlib.pyplot as plt
+from IPython.display import Markdown, display
+
+# CCL
+import pyccl
+import pandas as pd
+
+# NumCosmo
+from numcosmo_py import Nc, Ncm
+
+from numcosmo_py.plotting.tools import latex_float
+import numcosmo_py.ccl.comparison as nc_cmp
+from numcosmo_py.ccl import halo_bias_pairing as hbp
+
+Ncm.cfg_init()
+Ncm.cfg_set_log_handler(lambda msg: sys.stdout.write(msg) and sys.stdout.flush())
+```
+
+{{< include _setup_models.qmd >}}
+
+```{python}
+parameters, models = setup_models(high_precision=False)
+```
+
+### Cosmologies
+
+```{python}
+# | label: tbl-ccl-vs-nc-hb-params
+# | tbl-cap: Parameters of the five cosmologies in CCL and NumCosmo
+# | tbl-colwidths: [10, 30, 60]
+# | code-fold: true
+
+df = pd.DataFrame(parameters, columns=["Symbol", "Description", "Value"])
+display(Markdown(df.to_markdown(index=False, colalign=["left"] * len(df.columns))))
+```
+
+## Comparison at CCL defaults
+
+Each `NcHaloMassFunction` sets its power-spectrum filter on the multiplicity function it
+is given, and each cosmology has its own filter, so each comparison gets a new pair.
+
+```{python}
+MEAN = Nc.MultiplicityFuncMassDef.MEAN
+CRITICAL = Nc.MultiplicityFuncMassDef.CRITICAL
+
+PAIRS = [
+    ("Sheth99", hbp.sheth99_pair),
+    ("Sheth01", hbp.sheth01_pair),
+    ("Tinker10 200m", lambda: hbp.tinker10_pair("matter", MEAN, 200)),
+    ("Tinker10 200c", lambda: hbp.tinker10_pair("critical", CRITICAL, 200)),
+    ("Tinker10 500c", lambda: hbp.tinker10_pair("critical", CRITICAL, 500)),
+]
+COMPARE_FUNCS = {"M": nc_cmp.compare_halo_bias, "sigma": nc_cmp.compare_halo_bias_sigma}
+
+M_ARR = np.geomspace(1.0e11, 1.0e15, 128)
+Z_ARR = [0.0, 0.05, 0.5, 1.0, 1.5]
+
+
+def compare(compare_func, pair, models, z):
+    """Compare one pair in every cosmology at one redshift."""
+    result = []
+    for model, name in zip(models, PARAMETERS_SET):
+        ccl_bias, nc_mulf, nc_bias_new = pair()
+        result.append(
+            compare_func(
+                model["CCL"],
+                model["NC"],
+                ccl_bias,
+                nc_mulf,
+                nc_bias_new,
+                M_ARR,
+                z,
+                model=name,
+            )
+        )
+    return result
+
+
+def largest(label, kind):
+    """Largest relative difference over all cosmologies, redshifts and masses."""
+    return max(p.rel_diff_max for z in Z_ARR for p in COMPARISONS[(label, kind, z)])
+
+
+def fmt(value):
+    """A relative difference in the tables' format."""
+    return f"${latex_float(value, convert_g=False)}$"
+
+
+COMPARISONS = {
+    (label, kind, z): compare(compare_func, pair, models, z)
+    for label, pair in PAIRS
+    for kind, compare_func in COMPARE_FUNCS.items()
+    for z in Z_ARR
+}
+```
+
+The table gives, for each pair, the largest relative difference over the five
+cosmologies, the five redshifts and the mass range.
+
+```{python}
+# | label: tbl-ccl-vs-nc-hb-pairs
+# | tbl-cap: Largest relative difference per pair at CCL defaults, over all cosmologies, redshifts and masses
+# | tbl-colwidths: [40, 30, 30]
+# | code-fold: true
+
+rows = [
+    [label, fmt(largest(label, "M")), fmt(largest(label, "sigma"))]
+    for label, _ in PAIRS
+]
+df = pd.DataFrame(rows, columns=["Pair", r"$b(M, z)$", r"$b(\sigma)$"])
+display(Markdown(df.to_markdown(index=False, colalign=["left"] * len(df.columns))))
+```
+
+```{python}
+# | code-fold: true
+
+bm = [largest(label, "M") for label, _ in PAIRS]
+_, label_max, model_max, z_max, m_max = max(
+    (p.rel_diff_max, label, p.model, z, p.x[int(np.argmax(p.abs_diff))])
+    for (label, kind, z), result in COMPARISONS.items()
+    if kind == "M"
+    for p in result
+)
+bs_max = max(largest(label, "sigma") for label, _ in PAIRS)
+text = (
+    f"The largest difference of $b(M, z)$ per pair lies between {fmt(min(bm))} and "
+    f"{fmt(max(bm))}; the largest, for {label_max}, is in the {model_max} cosmology at "
+    f"$z = {z_max:g}$ and $M = {latex_float(m_max)}\\,\\mathrm{{M}}_\\odot$; see "
+    "[CCL's $\\sigma(M, a)$ table](ccl_mass_function.qmd#ccls-sigmam-a-table). Since "
+    f"$b(\\sigma)$ differs by at most {fmt(bs_max)}, the level of $b(M, z)$ comes from "
+    "the codes' $\\sigma(M, z)$."
+)
+display(Markdown(text))
+```
