@@ -219,6 +219,16 @@ typedef struct _NcDataClusterWLFactorPrivate
   gboolean force_data_prepare;
   gboolean skip_cheb_grid; /* a prepare for the shape interpolants: no CHEB_WEIGHTS grid */
 
+  /* The outer interpolants of the writers (NcDataClusterWLFactor:outer-mode): the box, one
+   * entry per parameter name as given, with its limits (-inf/+inf: none), in the order set;
+   * outer_built: the outer interpolants the last writer built. */
+  NcDataClusterWLOuterMode outer_mode;
+  gdouble outer_t_max;
+  GPtrArray *outer_box_names;
+  GArray *outer_box_lower;
+  GArray *outer_box_upper;
+  guint outer_built;
+
   /* TRUE while ncm_data_resample() drives prepare(), read from
    * ncm_data_is_resampling() at the top of every prepare(). That prepare()
    * only feeds gen(), which never evaluates the marginal, so the shape
@@ -337,6 +347,9 @@ enum
   PROP_CHEB_TOL,
   PROP_CHEB_LEVEL_MIN,
   PROP_MASK,
+  PROP_OUTER_MODE,
+  PROP_OUTER_T_MAX,
+  PROP_OUTER_BOX,
 };
 
 struct _NcDataClusterWLFactor
@@ -853,6 +866,13 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
   self->shared_duplicate   = FALSE;
   self->skip_cheb_grid     = FALSE;
 
+  self->outer_mode      = NC_DATA_CLUSTER_WL_OUTER_MODE_NONE;
+  self->outer_t_max     = 0.0;
+  self->outer_box_names = g_ptr_array_new_with_free_func (g_free);
+  self->outer_box_lower = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  self->outer_box_upper = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  self->outer_built     = 0;
+
   self->cheb_grid    = NULL;
   self->z_nodes      = g_ptr_array_new_with_free_func (&_z_nodes_free_entry);
   self->grid_z_cl    = GSL_NAN;
@@ -948,6 +968,36 @@ _nc_data_cluster_wl_factor_set_property (GObject *object, guint prop_id, const G
 
       break;
     }
+    case PROP_OUTER_MODE:
+      nc_data_cluster_wl_factor_set_outer_mode (dcwlf, g_value_get_enum (value));
+      break;
+    case PROP_OUTER_T_MAX:
+      nc_data_cluster_wl_factor_set_outer_t_max (dcwlf, g_value_get_double (value));
+      break;
+    case PROP_OUTER_BOX:
+    {
+      GVariant *var = g_value_get_variant (value);
+
+      nc_data_cluster_wl_factor_outer_box_clear (dcwlf);
+
+      if (var != NULL)
+      {
+        GVariantIter iter;
+        const gchar *name;
+        gdouble lo, hi;
+
+        g_variant_iter_init (&iter, var);
+
+        while (g_variant_iter_next (&iter, "{&s(dd)}", &name, &lo, &hi))
+        {
+          g_ptr_array_add (self->outer_box_names, g_strdup (name));
+          g_array_append_val (self->outer_box_lower, lo);
+          g_array_append_val (self->outer_box_upper, hi);
+        }
+      }
+
+      break;
+    }
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -1016,6 +1066,33 @@ _nc_data_cluster_wl_factor_get_property (GObject *object, guint prop_id, GValue 
 
         g_value_set_variant (value, g_variant_new_fixed_array (G_VARIANT_TYPE_BOOLEAN, bytes, self->keep->len, sizeof (guchar)));
         g_free (bytes);
+      }
+
+      break;
+    case PROP_OUTER_MODE:
+      g_value_set_enum (value, self->outer_mode);
+      break;
+    case PROP_OUTER_T_MAX:
+      g_value_set_double (value, self->outer_t_max);
+      break;
+    case PROP_OUTER_BOX:
+
+      if (self->outer_box_names->len == 0)
+      {
+        g_value_set_variant (value, NULL);
+      }
+      else
+      {
+        GVariantBuilder builder;
+        guint i;
+
+        g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{s(dd)}"));
+
+        for (i = 0; i < self->outer_box_names->len; i++)
+          g_variant_builder_add (&builder, "{s(dd)}", (const gchar *) g_ptr_array_index (self->outer_box_names, i),
+                                 g_array_index (self->outer_box_lower, gdouble, i), g_array_index (self->outer_box_upper, gdouble, i));
+
+        g_value_set_variant (value, g_variant_builder_end (&builder));
       }
 
       break;
@@ -1104,6 +1181,9 @@ _nc_data_cluster_wl_factor_finalize (GObject *object)
 
   g_clear_pointer (&self->keep, g_array_unref);
   g_clear_pointer (&self->mask, g_array_unref);
+  g_clear_pointer (&self->outer_box_names, g_ptr_array_unref);
+  g_clear_pointer (&self->outer_box_lower, g_array_unref);
+  g_clear_pointer (&self->outer_box_upper, g_array_unref);
 
   /* Chain up: end */
   G_OBJECT_CLASS (nc_data_cluster_wl_factor_parent_class)->finalize (object);
@@ -2514,6 +2594,56 @@ nc_data_cluster_wl_factor_class_init (NcDataClusterWLFactorClass *klass)
                                                          G_VARIANT_TYPE ("ab"), NULL,
                                                          G_PARAM_READWRITE | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
+  /**
+   * NcDataClusterWLFactor:outer-mode:
+   *
+   * Which outer interpolants nc_data_cluster_wl_factor_write_shape_interp() and
+   * nc_data_cluster_wl_factor_write_shape_interp_file() build after the interpolants of a
+   * #NcGalaxyShapeFactorSpectral: none (%NC_DATA_CLUSTER_WL_OUTER_MODE_NONE), or, with
+   * %NC_DATA_CLUSTER_WL_OUTER_MODE_BOX, for every galaxy whose shear can leave its
+   * interpolant inside the box of #NcDataClusterWLFactor:outer-box, up to the largest
+   * $t = \min(|g|, 1/|g|)$ it reaches there, at most #NcDataClusterWLFactor:outer-t-max.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_OUTER_MODE,
+                                   g_param_spec_enum ("outer-mode",
+                                                      NULL,
+                                                      "Outer interpolants built by the interpolant writers",
+                                                      NC_TYPE_DATA_CLUSTER_WL_OUTER_MODE,
+                                                      NC_DATA_CLUSTER_WL_OUTER_MODE_NONE,
+                                                      G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcDataClusterWLFactor:outer-t-max:
+   *
+   * The largest $t = \min(|g|, 1/|g|)$ an outer interpolant built by the writers may cover,
+   * as @t_max of nc_data_cluster_wl_factor_build_shape_interp_outer(). The cost of an outer
+   * interpolant grows as $t$ approaches 1.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_OUTER_T_MAX,
+                                   g_param_spec_double ("outer-t-max",
+                                                        NULL,
+                                                        "Largest folded shear of the outer interpolants of the writers",
+                                                        0.0, 1.0, 0.99,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcDataClusterWLFactor:outer-box:
+   *
+   * The box of the halo parameters over which #NcDataClusterWLFactor:outer-mode
+   * %NC_DATA_CLUSTER_WL_OUTER_MODE_BOX builds the outer interpolants: for each parameter
+   * name, its lower and upper limits, $-\infty$ or $+\infty$ for none. It is set with
+   * nc_data_cluster_wl_factor_outer_box_set_desc(); see there for its meaning.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_OUTER_BOX,
+                                   g_param_spec_variant ("outer-box",
+                                                         NULL,
+                                                         "Box of the halo parameters of the outer interpolants",
+                                                         G_VARIANT_TYPE ("a{s(dd)}"), NULL,
+                                                         G_PARAM_READWRITE | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
   data_class->bootstrap               = TRUE;
   data_class->resample                = &_nc_data_cluster_wl_factor_resample;
   data_class->m2lnL_val               = &_nc_data_cluster_wl_factor_m2lnL_val;
@@ -2919,6 +3049,172 @@ _data_prepare_no_grid (NcDataClusterWLFactor *dcwlf, NcmMSet *mset)
   self->skip_cheb_grid = FALSE;
 }
 
+/*
+ * The box of NcDataClusterWLFactor:outer-box as bounds on a copy of @mset: each entry is
+ * resolved to a free parameter of @mset by name, clipped to the bounds of the fit and set on
+ * the copy. Aborts on an entry that is not one free parameter, on two entries of the same
+ * parameter and on an empty entry.
+ */
+static NcmMSet *
+_outer_box_mset (NcDataClusterWLFactorPrivate *self, NcmMSet *mset)
+{
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_CLEAN_DUP);
+  NcmMSet *box      = ncm_mset_dup (mset, ser);
+  GArray *pis       = g_array_new (FALSE, FALSE, sizeof (NcmMSetPIndex));
+  guint i;
+
+  ncm_serialize_free (ser);
+  ncm_mset_prepare_fparam_map (box);
+
+  for (i = 0; i < self->outer_box_names->len; i++)
+  {
+    const gchar *name       = g_ptr_array_index (self->outer_box_names, i);
+    GError *error           = NULL;
+    const NcmMSetPIndex *pi = ncm_mset_fparam_get_pi_by_name (box, name, &error);
+    NcmModel *model;
+    gdouble lo, hi;
+    guint j;
+
+    if (error != NULL)
+      g_error ("NcDataClusterWLFactor:outer-box: the parameter `%s': %s", name, error->message);
+
+    if (pi == NULL)
+      g_error ("NcDataClusterWLFactor:outer-box: `%s' is not a free parameter of the model set.", name);
+
+    for (j = 0; j < pis->len; j++)
+    {
+      const NcmMSetPIndex *pj = &g_array_index (pis, NcmMSetPIndex, j);
+
+      if ((pj->mid == pi->mid) && (pj->pid == pi->pid))
+        g_error ("NcDataClusterWLFactor:outer-box: `%s' and `%s' are the same parameter.",
+                 (const gchar *) g_ptr_array_index (self->outer_box_names, j), name);
+    }
+
+    g_array_append_val (pis, *pi);
+
+    model = ncm_mset_peek (box, pi->mid);
+    lo    = GSL_MAX (g_array_index (self->outer_box_lower, gdouble, i), ncm_model_param_get_lower_bound (model, pi->pid));
+    hi    = GSL_MIN (g_array_index (self->outer_box_upper, gdouble, i), ncm_model_param_get_upper_bound (model, pi->pid));
+
+    if (!(lo < hi))
+      g_error ("NcDataClusterWLFactor:outer-box: the box of `%s' within the bounds of the fit is empty, [% 22.15g, % 22.15g].",
+               name, lo, hi);
+
+    ncm_model_param_set_lower_bound (model, pi->pid, lo);
+    ncm_model_param_set_upper_bound (model, pi->pid, hi);
+  }
+
+  g_array_unref (pis);
+
+  return box;
+}
+
+/* Sets the shear bound of every galaxy from the bound prepared last (_step_shape_data_prepare) */
+static void
+_set_shape_bounds (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, gdouble *t_end, NcGalaxyShapeFactorSpectral *gsfs, const gdouble t_max)
+{
+  NcHICosmo *cosmo            = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
+  NcWLSurfaceMassDensity *smd = NC_WL_SURFACE_MASS_DENSITY (ncm_mset_peek (mset, nc_wl_surface_mass_density_id ()));
+  gint gal_s;
+
+  #pragma omp parallel for schedule(dynamic, 64) if (!omp_in_parallel ())
+
+  for (gal_s = 0; gal_s < (gint) self->galaxies->len; gal_s++)
+  {
+    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_s);
+    gdouble z_lo, z_hi;
+
+    nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
+    nc_galaxy_halo_wl_set_shape_bound (self->halo_wl, smd, cosmo, gal->h_data, z_hi, gal->s_data);
+
+    if (t_end != NULL)
+      t_end[gal_s] = nc_galaxy_shape_factor_spectral_data_outer_reach (gsfs, gal->s_data, z_hi, t_max);
+  }
+}
+
+/*
+ * The reach of every galaxy over NcDataClusterWLFactor:outer-box, for the outer interpolants
+ * of the writers, after a prepare with @mset: the bound is prepared on the box, each galaxy
+ * gets its reach, and the bound of @mset is set back, so the interpolants and the next
+ * prepare see the bound of the fit. NULL with NC_DATA_CLUSTER_WL_OUTER_MODE_NONE.
+ */
+static gdouble *
+_outer_box_reach_any (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcGalaxyShapeFactorSpectral *gsfs)
+{
+  gdouble *t_end;
+  NcmMSet *box;
+
+  t_end = g_new0 (gdouble, self->galaxies->len);
+  box   = _outer_box_mset (self, mset);
+
+  nc_galaxy_halo_wl_prepare_bound (self->halo_wl, box);
+
+  if (nc_galaxy_halo_wl_bound_ready (self->halo_wl) && nc_galaxy_halo_wl_bound_holds (self->halo_wl))
+    _set_shape_bounds (self, mset, t_end, gsfs, self->outer_t_max);
+  else
+    g_warning ("NcDataClusterWLFactor:outer-mode: the shear bound of the halo model does not hold over the box "
+               "(no surface mass density, or a profile or free parameter it does not support); "
+               "no outer interpolants are built.");
+
+  nc_galaxy_halo_wl_prepare_bound (self->halo_wl, mset);
+  _set_shape_bounds (self, mset, NULL, gsfs, 0.0);
+
+  ncm_mset_free (box);
+
+  return t_end;
+}
+
+static gdouble *
+_outer_box_reach (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcGalaxyShapeFactorSpectral *gsfs)
+{
+  if (self->outer_mode == NC_DATA_CLUSTER_WL_OUTER_MODE_NONE)
+    return NULL;
+
+  return _outer_box_reach_any (self, mset, gsfs);
+}
+
+static guint _outer_write_catalog (NcDataClusterWLFactorPrivate *self, NcGalaxyWLObs *obs, GArray *built, const gboolean update_file);
+
+/* An outer interpolant goes with the interpolant it is built on: the galaxy must hold that of its row of obs */
+static void
+_outer_check_catalog (NcDataClusterWLFactorPrivate *self, NcGalaxyWLObs *obs, const guint gal_i, const gchar *func)
+{
+  NcGalaxyShapeFactorData *s_data = _galaxy_at (self, gal_i)->s_data;
+  const guint row                 = _nc_data_cluster_wl_factor_row (self, gal_i);
+
+  if ((nc_galaxy_shape_factor_spectral_data_peek_interp (s_data) != NULL) &&
+      (nc_galaxy_wl_obs_peek_shape_interp (obs, row) != nc_galaxy_shape_factor_spectral_data_peek_interp (s_data)))
+    g_error ("%s: the interpolant of row %u of the catalog is not the one "
+             "the galaxy holds; write the interpolants into the catalog of the dataset "
+             "(nc_data_cluster_wl_factor_write_shape_interp()).", func, row);
+}
+
+/* The galaxies with a reach, the largest first: the cost of an outer interpolant grows with it */
+static gint
+_outer_cmp (gconstpointer a, gconstpointer b, gpointer user_data)
+{
+  const gdouble *t_end = user_data;
+  const gdouble ta     = t_end[*(const guint *) a];
+  const gdouble tb     = t_end[*(const guint *) b];
+
+  return (ta < tb) - (ta > tb);
+}
+
+static GArray *
+_outer_order (NcDataClusterWLFactorPrivate *self, const gdouble *t_end)
+{
+  GArray *order = g_array_new (FALSE, FALSE, sizeof (guint));
+  guint i;
+
+  for (i = 0; i < self->galaxies->len; i++)
+    if ((t_end != NULL) && (t_end[i] > 0.0))
+      g_array_append_val (order, i);
+
+  g_array_sort_with_data (order, _outer_cmp, (gpointer) t_end);
+
+  return order;
+}
+
 /**
  * nc_data_cluster_wl_factor_write_shape_interp:
  * @dcwlf: a #NcDataClusterWLFactor
@@ -2935,6 +3231,15 @@ _data_prepare_no_grid (NcDataClusterWLFactor *dcwlf, NcmMSet *mset)
  * the rows of @obs uses the interpolants; it never builds them. The free parameters of the
  * population are variables of the interpolants, over their bounds.
  *
+ * With #NcDataClusterWLFactor:outer-mode %NC_DATA_CLUSTER_WL_OUTER_MODE_BOX, each galaxy whose
+ * shear can leave its interpolant for some halo parameters in #NcDataClusterWLFactor:outer-box
+ * also gets an outer interpolant up to the largest $t = \min(|g|, 1/|g|)$ it reaches there
+ * (nc_galaxy_shape_factor_spectral_data_outer_reach() and
+ * nc_galaxy_shape_factor_spectral_build_interp_outer_to()), at most
+ * #NcDataClusterWLFactor:outer-t-max, written with it;
+ * nc_data_cluster_wl_factor_get_outer_built() gives their number. The interpolants themselves
+ * still cover the whole prior; @mset is not changed.
+ *
  * The shape factor must be a #NcGalaxyShapeFactorSpectral and @obs must have as many rows as
  * the catalog of @dcwlf; otherwise the call aborts.
  */
@@ -2944,6 +3249,7 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
   NcmModel *pop                             = ncm_mset_peek (mset, nc_galaxy_shape_pop_id ());
   NcGalaxyShapeFactorSpectral *gsfs;
+  gdouble *t_end;
   gint gal_s;
   guint gal_i;
 
@@ -2958,6 +3264,8 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
     g_error ("nc_data_cluster_wl_factor_write_shape_interp: the catalog has %u rows, that of the dataset %u.",
              ncm_catalog_len (NCM_CATALOG (obs)), ncm_catalog_len (NCM_CATALOG (self->obs)));
 
+  t_end = _outer_box_reach (self, mset, gsfs);
+
   #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
 
   for (gal_s = 0; gal_s < (gint) self->galaxies->len; gal_s++)
@@ -2968,6 +3276,29 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
 
     nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
     nc_galaxy_shape_factor_spectral_build_interp (gsfs, mset, s_data, z_hi);
+  }
+
+  /* The outer interpolants, the largest reach first */
+  {
+    GArray *order = _outer_order (self, t_end);
+    guint n_built = 0;
+    gint k;
+
+    #pragma omp parallel for schedule(dynamic, 1) reduction(+:n_built) if (!omp_in_parallel ())
+
+    for (k = 0; k < (gint) order->len; k++)
+    {
+      const guint i                   = g_array_index (order, guint, k);
+      NcGalaxyShapeFactorData *s_data = _galaxy_at (self, i)->s_data;
+
+      if ((nc_galaxy_shape_factor_spectral_data_peek_interp (s_data) != NULL) &&
+          nc_galaxy_shape_factor_spectral_build_interp_outer_to (gsfs, mset, s_data, t_end[i], self->outer_t_max))
+        n_built++;
+    }
+
+    self->outer_built = n_built;
+    g_array_unref (order);
+    g_free (t_end);
   }
 
   /* Each galaxy goes to its own row: with a mask the other rows are left as they are */
@@ -3028,17 +3359,8 @@ nc_data_cluster_wl_factor_build_shape_interp_outer (NcDataClusterWLFactor *dcwlf
 
   /* An outer interpolant goes with the interpolant it is built on: checked before any build */
   for (gal_i = 0; gal_i < self->galaxies->len; gal_i++)
-  {
-    NcGalaxyShapeFactorData *s_data = _galaxy_at (self, gal_i)->s_data;
-    const guint row                 = _nc_data_cluster_wl_factor_row (self, gal_i);
-
-    if ((nc_galaxy_shape_factor_spectral_data_get_direct (s_data, NULL) > 0) &&
-        (nc_galaxy_shape_factor_spectral_data_peek_interp (s_data) != NULL) &&
-        (nc_galaxy_wl_obs_peek_shape_interp (obs, row) != nc_galaxy_shape_factor_spectral_data_peek_interp (s_data)))
-      g_error ("nc_data_cluster_wl_factor_build_shape_interp_outer: the interpolant of row %u of the catalog is not the one "
-               "the galaxy holds; write the interpolants into the catalog of the dataset "
-               "(nc_data_cluster_wl_factor_write_shape_interp()).", row);
-  }
+    if (nc_galaxy_shape_factor_spectral_data_get_direct (_galaxy_at (self, gal_i)->s_data, NULL) > 0)
+      _outer_check_catalog (self, obs, gal_i, "nc_data_cluster_wl_factor_build_shape_interp_outer");
 
   built = g_array_sized_new (FALSE, TRUE, sizeof (gboolean), self->galaxies->len);
   g_array_set_size (built, self->galaxies->len);
@@ -3051,6 +3373,89 @@ nc_data_cluster_wl_factor_build_shape_interp_outer (NcDataClusterWLFactor *dcwlf
 
     g_array_index (built, gboolean, gal_s) = nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, mset, gal->s_data, t_max);
   }
+
+  n_built = _outer_write_catalog (self, obs, built, update_file);
+  g_array_unref (built);
+
+  return n_built;
+}
+
+/**
+ * nc_data_cluster_wl_factor_build_shape_interp_outer_box:
+ * @dcwlf: a #NcDataClusterWLFactor
+ * @mset: a #NcmMSet
+ * @update_file: whether a file that holds the interpolants of the catalog gets the outer ones
+ *
+ * Builds, in parallel, the outer interpolants that nc_data_cluster_wl_factor_write_shape_interp()
+ * builds with #NcDataClusterWLFactor:outer-mode %NC_DATA_CLUSTER_WL_OUTER_MODE_BOX, over
+ * #NcDataClusterWLFactor:outer-box up to #NcDataClusterWLFactor:outer-t-max, for galaxies that
+ * already hold the interpolants of the catalog of @dcwlf, whatever the outer-mode: the
+ * interpolants are not built again. It is the way to add the outer interpolants of a box known
+ * only after the interpolants were written, such as one around the maximum of the likelihood.
+ * An outer interpolant a galaxy holds that covers its reach is kept. The outer interpolants
+ * go to the catalog as in nc_data_cluster_wl_factor_build_shape_interp_outer(), with the same
+ * meaning of @update_file, and the same conditions abort the call; the box is resolved as in
+ * the writers (nc_data_cluster_wl_factor_outer_box_set_desc()).
+ *
+ * Returns: the number of outer interpolants built, also given by
+ *   nc_data_cluster_wl_factor_get_outer_built().
+ */
+guint
+nc_data_cluster_wl_factor_build_shape_interp_outer_box (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, const gboolean update_file)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+  NcGalaxyShapeFactorSpectral *gsfs;
+  GArray *built, *order;
+  gdouble *t_end;
+  guint n_built;
+  gint k;
+
+  if (!NC_IS_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor))
+    g_error ("nc_data_cluster_wl_factor_build_shape_interp_outer_box: the shape factor %s is not a NcGalaxyShapeFactorSpectral.",
+             G_OBJECT_TYPE_NAME (self->shape_factor));
+
+  gsfs = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor);
+  _data_prepare_no_grid (dcwlf, mset);
+
+  t_end = _outer_box_reach_any (self, mset, gsfs);
+  order = _outer_order (self, t_end);
+
+  for (k = 0; k < (gint) order->len; k++)
+    _outer_check_catalog (self, self->obs, g_array_index (order, guint, k), "nc_data_cluster_wl_factor_build_shape_interp_outer_box");
+
+  built = g_array_sized_new (FALSE, TRUE, sizeof (gboolean), self->galaxies->len);
+  g_array_set_size (built, self->galaxies->len);
+
+  #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
+
+  for (k = 0; k < (gint) order->len; k++)
+  {
+    const guint i                   = g_array_index (order, guint, k);
+    NcGalaxyShapeFactorData *s_data = _galaxy_at (self, i)->s_data;
+
+    if (nc_galaxy_shape_factor_spectral_data_peek_interp (s_data) != NULL)
+      g_array_index (built, gboolean, i) = nc_galaxy_shape_factor_spectral_build_interp_outer_to (gsfs, mset, s_data, t_end[i], self->outer_t_max);
+  }
+
+  n_built           = _outer_write_catalog (self, self->obs, built, update_file);
+  self->outer_built = n_built;
+
+  g_array_unref (built);
+  g_array_unref (order);
+  g_free (t_end);
+
+  return n_built;
+}
+
+/*
+ * The outer interpolants of the galaxies marked in built go to the rows of obs (see
+ * nc_data_cluster_wl_factor_build_shape_interp_outer()). Returns their number.
+ */
+static guint
+_outer_write_catalog (NcDataClusterWLFactorPrivate *self, NcGalaxyWLObs *obs, GArray *built, const gboolean update_file)
+{
+  guint n_built = 0;
+  guint gal_i;
 
   {
     GArray *rows   = g_array_new (FALSE, FALSE, sizeof (guint));
@@ -3089,8 +3494,6 @@ nc_data_cluster_wl_factor_build_shape_interp_outer (NcDataClusterWLFactor *dcwlf
     g_array_unref (rows);
     g_ptr_array_unref (sts);
   }
-
-  g_array_unref (built);
 
   return n_built;
 }
@@ -3159,6 +3562,9 @@ nc_data_cluster_wl_factor_write_cheb_grid (NcDataClusterWLFactor *dcwlf, NcmMSet
  * %NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS, which the interpolants do not use; the
  * next prepare() builds or takes it.
  *
+ * #NcDataClusterWLFactor:outer-mode applies as in nc_data_cluster_wl_factor_write_shape_interp():
+ * the outer interpolant of a galaxy is built and written to @filename with its interpolant.
+ *
  * The shape factor must be a #NcGalaxyShapeFactorSpectral, @dcwlf must have no mask
  * (nc_data_cluster_wl_factor_set_mask()) and @obs must have as many rows as the catalog of
  * @dcwlf; otherwise, or when a file cannot be written, the call aborts. A dataset with a mask
@@ -3171,7 +3577,7 @@ nc_data_cluster_wl_factor_write_shape_interp_file (NcDataClusterWLFactor *dcwlf,
   NcmModel *pop                             = ncm_mset_peek (mset, nc_galaxy_shape_pop_id ());
   NcGalaxyShapeFactorSpectral *gsfs;
   NcGalaxyWLObsShapeInterp *si;
-  gint gal_s;
+  gdouble *t_end;
 
   /* The file holds one interpolant per row of the catalog */
   if (self->mask != NULL)
@@ -3189,27 +3595,68 @@ nc_data_cluster_wl_factor_write_shape_interp_file (NcDataClusterWLFactor *dcwlf,
     g_error ("nc_data_cluster_wl_factor_write_shape_interp_file: the catalog has %u rows, the dataset %u galaxies.",
              ncm_catalog_len (NCM_CATALOG (obs)), self->galaxies->len);
 
-  si = nc_galaxy_wl_obs_shape_interp_create_empty (filename, NULL);
+  t_end = _outer_box_reach (self, mset, gsfs);
+  si    = nc_galaxy_wl_obs_shape_interp_create_empty (filename, NULL);
 
-  #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
-
-  for (gal_s = 0; gal_s < (gint) self->galaxies->len; gal_s++)
+  /* The galaxies with an outer interpolant first, the largest reach first, then the others */
   {
-    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_s);
-    NcGalaxyShapeFactorData *s_data  = gal->s_data;
-    NcmSpectralTensor *st;
-    gdouble z_lo, z_hi;
+    GArray *order = _outer_order (self, t_end);
+    GArray *seen  = g_array_sized_new (FALSE, TRUE, sizeof (gboolean), self->galaxies->len);
+    guint n_built = 0;
+    guint i;
+    gint k;
 
-    nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
-    nc_galaxy_shape_factor_spectral_build_interp (gsfs, mset, s_data, z_hi);
+    g_array_set_size (seen, self->galaxies->len);
 
-    st = nc_galaxy_shape_factor_spectral_data_take_interp (s_data);
+    for (i = 0; i < order->len; i++)
+      g_array_index (seen, gboolean, g_array_index (order, guint, i)) = TRUE;
 
-    if (st != NULL)
+    for (i = 0; i < self->galaxies->len; i++)
+      if (!g_array_index (seen, gboolean, i))
+        g_array_append_val (order, i);
+
+    g_array_unref (seen);
+
+    #pragma omp parallel for schedule(dynamic, 1) reduction(+:n_built) if (!omp_in_parallel ())
+
+    for (k = 0; k < (gint) order->len; k++)
     {
-      nc_galaxy_wl_obs_shape_interp_set_interp (si, gal_s, st, NULL);
-      ncm_spectral_tensor_free (st);
+      const guint gal_s                = g_array_index (order, guint, k);
+      NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_s);
+      NcGalaxyShapeFactorData *s_data  = gal->s_data;
+      NcmSpectralTensor *st_outer      = NULL;
+      NcmSpectralTensor *st;
+      gdouble z_lo, z_hi;
+
+      nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
+      nc_galaxy_shape_factor_spectral_build_interp (gsfs, mset, s_data, z_hi);
+
+      if ((t_end != NULL) && (t_end[gal_s] > 0.0) && (nc_galaxy_shape_factor_spectral_data_peek_interp (s_data) != NULL) &&
+          nc_galaxy_shape_factor_spectral_build_interp_outer_to (gsfs, mset, s_data, t_end[gal_s], self->outer_t_max))
+        n_built++;
+
+      /* Taking the interpolant drops the outer one: kept first */
+      if (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (s_data) != NULL)
+        st_outer = ncm_spectral_tensor_ref (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (s_data));
+
+      st = nc_galaxy_shape_factor_spectral_data_take_interp (s_data);
+
+      if (st != NULL)
+      {
+        nc_galaxy_wl_obs_shape_interp_set_interp (si, gal_s, st, NULL);
+        ncm_spectral_tensor_free (st);
+
+        if (st_outer != NULL)
+          nc_galaxy_wl_obs_shape_interp_set_interp_outer (si, gal_s, st_outer, NULL);
+      }
+
+      if (st_outer != NULL)
+        ncm_spectral_tensor_free (st_outer);
     }
+
+    self->outer_built = n_built;
+    g_array_unref (order);
+    g_free (t_end);
   }
 
   /* The record and the data hash are set on si by the shape factor, through obs */
@@ -3412,3 +3859,262 @@ nc_data_cluster_wl_factor_get_cheb_level_min (NcDataClusterWLFactor *dcwlf)
   return self->cheb_level_min;
 }
 
+
+/**
+ * nc_data_cluster_wl_factor_set_outer_mode:
+ * @dcwlf: a #NcDataClusterWLFactor
+ * @outer_mode: a #NcDataClusterWLOuterMode
+ *
+ * Sets #NcDataClusterWLFactor:outer-mode.
+ */
+void
+nc_data_cluster_wl_factor_set_outer_mode (NcDataClusterWLFactor *dcwlf, NcDataClusterWLOuterMode outer_mode)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  self->outer_mode = outer_mode;
+}
+
+/**
+ * nc_data_cluster_wl_factor_get_outer_mode:
+ * @dcwlf: a #NcDataClusterWLFactor
+ *
+ * Returns: #NcDataClusterWLFactor:outer-mode.
+ */
+NcDataClusterWLOuterMode
+nc_data_cluster_wl_factor_get_outer_mode (NcDataClusterWLFactor *dcwlf)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  return self->outer_mode;
+}
+
+/**
+ * nc_data_cluster_wl_factor_set_outer_t_max:
+ * @dcwlf: a #NcDataClusterWLFactor
+ * @t_max: the largest folded shear of an outer interpolant, in $[0, 1]$
+ *
+ * Sets #NcDataClusterWLFactor:outer-t-max.
+ */
+void
+nc_data_cluster_wl_factor_set_outer_t_max (NcDataClusterWLFactor *dcwlf, const gdouble t_max)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  g_return_if_fail ((t_max >= 0.0) && (t_max <= 1.0));
+
+  self->outer_t_max = t_max;
+}
+
+/**
+ * nc_data_cluster_wl_factor_get_outer_t_max:
+ * @dcwlf: a #NcDataClusterWLFactor
+ *
+ * Returns: #NcDataClusterWLFactor:outer-t-max.
+ */
+gdouble
+nc_data_cluster_wl_factor_get_outer_t_max (NcDataClusterWLFactor *dcwlf)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  return self->outer_t_max;
+}
+
+static gint
+_outer_box_find (NcDataClusterWLFactorPrivate *self, const gchar *param)
+{
+  guint i;
+
+  for (i = 0; i < self->outer_box_names->len; i++)
+    if (g_strcmp0 (g_ptr_array_index (self->outer_box_names, i), param) == 0)
+      return i;
+
+  return -1;
+}
+
+/**
+ * nc_data_cluster_wl_factor_outer_box_set_desc:
+ * @dcwlf: a #NcDataClusterWLFactor
+ * @param: a parameter name
+ * @desc: (element-type utf8 GValue): the limits of @param in the box
+ * @error: a #GError
+ *
+ * Sets the limits of @param in the box of #NcDataClusterWLFactor:outer-box, as
+ * ncm_model_param_set_desc() sets the bounds of a parameter of a model: @desc may hold
+ * "lower-bound" and "upper-bound", doubles; a limit not given is left as it was, none at
+ * first ($\mp\infty$), and a second call for @param changes only the limits it gives.
+ * Another key, or a value that is not a double, sets @error and leaves the box as it was.
+ *
+ * @param is kept as given and resolved by the writers
+ * (nc_data_cluster_wl_factor_write_shape_interp(),
+ * nc_data_cluster_wl_factor_write_shape_interp_file()) as a free parameter of their
+ * #NcmMSet, by its name or its full name (ncm_mset_fparam_get_pi_by_name()). There each
+ * limit is clipped to the bounds of the parameter, and a free parameter not in the box
+ * keeps its bounds: the box is never larger than the prior. The writers abort when a name
+ * is not that of exactly one free parameter, when two names are the same parameter, or when
+ * a clipped box is empty. Only the parameters of the shear bound change the outer
+ * interpolants: the center, the mass and the concentration of the halo.
+ */
+void
+nc_data_cluster_wl_factor_outer_box_set_desc (NcDataClusterWLFactor *dcwlf, const gchar *param, GHashTable *desc, GError **error)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+  GHashTableIter iter;
+  gpointer key, value;
+  gint i;
+
+  g_return_if_fail (error == NULL || *error == NULL);
+  g_return_if_fail (param != NULL);
+
+  /* Checked first: a descriptor in error changes nothing */
+  g_hash_table_iter_init (&iter, desc);
+
+  while (g_hash_table_iter_next (&iter, &key, &value))
+  {
+    const gchar *k = key;
+
+    if ((g_strcmp0 (k, "lower-bound") != 0) && (g_strcmp0 (k, "upper-bound") != 0))
+    {
+      ncm_util_set_or_call_error (error, NCM_MODEL_ERROR, NCM_MODEL_ERROR_PARAM_INVALID_KEY,
+                                  "nc_data_cluster_wl_factor_outer_box_set_desc: invalid key `%s' for `%s'; "
+                                  "the box takes only lower-bound and upper-bound.", k, param);
+
+      return;
+    }
+
+    if (!G_VALUE_HOLDS_DOUBLE (value))
+    {
+      ncm_util_set_or_call_error (error, NCM_MODEL_ERROR, NCM_MODEL_ERROR_PARAM_INVALID_TYPE,
+                                  "nc_data_cluster_wl_factor_outer_box_set_desc: %s must be a double.", k);
+
+      return;
+    }
+  }
+
+  i = _outer_box_find (self, param);
+
+  if (i < 0)
+  {
+    const gdouble lo = -GSL_POSINF;
+    const gdouble hi = GSL_POSINF;
+
+    g_ptr_array_add (self->outer_box_names, g_strdup (param));
+    g_array_append_val (self->outer_box_lower, lo);
+    g_array_append_val (self->outer_box_upper, hi);
+    i = self->outer_box_names->len - 1;
+  }
+
+  g_hash_table_iter_init (&iter, desc);
+
+  while (g_hash_table_iter_next (&iter, &key, &value))
+  {
+    GArray *limit = (g_strcmp0 (key, "lower-bound") == 0) ? self->outer_box_lower : self->outer_box_upper;
+
+    g_array_index (limit, gdouble, i) = g_value_get_double (value);
+  }
+}
+
+static void
+_outer_box_gvalue_free (gpointer data)
+{
+  GValue *value = data;
+
+  g_value_unset (value);
+  g_free (value);
+}
+
+/**
+ * nc_data_cluster_wl_factor_outer_box_get_desc:
+ * @dcwlf: a #NcDataClusterWLFactor
+ * @param: a parameter name, as given to nc_data_cluster_wl_factor_outer_box_set_desc()
+ * @error: a #GError
+ *
+ * Gets the limits of @param in the box of #NcDataClusterWLFactor:outer-box, "lower-bound"
+ * and "upper-bound", $\mp\infty$ for none. A @param not in the box sets @error.
+ *
+ * Returns: (transfer full) (element-type utf8 GValue) (nullable): the limits of @param.
+ */
+GHashTable *
+nc_data_cluster_wl_factor_outer_box_get_desc (NcDataClusterWLFactor *dcwlf, const gchar *param, GError **error)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+  const gint i                              = _outer_box_find (self, param);
+  GHashTable *desc;
+  GValue *value;
+
+  g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+  if (i < 0)
+  {
+    ncm_util_set_or_call_error (error, NCM_MODEL_ERROR, NCM_MODEL_ERROR_PARAM_NAME_NOT_FOUND,
+                                "nc_data_cluster_wl_factor_outer_box_get_desc: `%s' is not in the box.", param);
+
+    return NULL;
+  }
+
+  desc  = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, _outer_box_gvalue_free);
+  value = g_new0 (GValue, 1);
+  g_value_init (value, G_TYPE_DOUBLE);
+  g_value_set_double (value, g_array_index (self->outer_box_lower, gdouble, i));
+  g_hash_table_insert (desc, g_strdup ("lower-bound"), value);
+
+  value = g_new0 (GValue, 1);
+  g_value_init (value, G_TYPE_DOUBLE);
+  g_value_set_double (value, g_array_index (self->outer_box_upper, gdouble, i));
+  g_hash_table_insert (desc, g_strdup ("upper-bound"), value);
+
+  return desc;
+}
+
+/**
+ * nc_data_cluster_wl_factor_outer_box_clear:
+ * @dcwlf: a #NcDataClusterWLFactor
+ *
+ * Removes every parameter from the box of #NcDataClusterWLFactor:outer-box: the box is then
+ * the bounds of the free parameters.
+ */
+void
+nc_data_cluster_wl_factor_outer_box_clear (NcDataClusterWLFactor *dcwlf)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  g_ptr_array_set_size (self->outer_box_names, 0);
+  g_array_set_size (self->outer_box_lower, 0);
+  g_array_set_size (self->outer_box_upper, 0);
+}
+
+/**
+ * nc_data_cluster_wl_factor_outer_box_list:
+ * @dcwlf: a #NcDataClusterWLFactor
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the names of the parameters in the box of
+ *   #NcDataClusterWLFactor:outer-box, in the order they were set.
+ */
+GStrv
+nc_data_cluster_wl_factor_outer_box_list (NcDataClusterWLFactor *dcwlf)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+  GStrv names                               = g_new0 (gchar *, self->outer_box_names->len + 1);
+  guint i;
+
+  for (i = 0; i < self->outer_box_names->len; i++)
+    names[i] = g_strdup (g_ptr_array_index (self->outer_box_names, i));
+
+  return names;
+}
+
+/**
+ * nc_data_cluster_wl_factor_get_outer_built:
+ * @dcwlf: a #NcDataClusterWLFactor
+ *
+ * Returns: the number of outer interpolants the last call of
+ *   nc_data_cluster_wl_factor_write_shape_interp() or
+ *   nc_data_cluster_wl_factor_write_shape_interp_file() built.
+ */
+guint
+nc_data_cluster_wl_factor_get_outer_built (NcDataClusterWLFactor *dcwlf)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  return self->outer_built;
+}
