@@ -44,7 +44,8 @@
  * From then on they describe the rows as they are, by the key of #NcmCatalog
  * (ncm_catalog_key_is_current()): a later change of the rows makes the two functions return
  * %NULL and the property return %NULL, so a serialized catalog never carries interpolants of
- * other rows.
+ * other rows. A row may also carry an outer interpolant (nc_galaxy_wl_obs_set_shape_interp_outer()),
+ * under the same conditions.
  *
  */
 
@@ -824,6 +825,52 @@ nc_galaxy_wl_obs_peek_shape_interp (NcGalaxyWLObs *obs, const guint i)
     return NULL;
 
   return nc_galaxy_wl_obs_shape_interp_peek_interp (self->shape_interp, i, NULL);
+}
+
+/**
+ * nc_galaxy_wl_obs_set_shape_interp_outer:
+ * @obs: a #NcGalaxyWLObs
+ * @i: row index
+ * @st: (nullable): the outer interpolant of row @i, or %NULL for none
+ *
+ * Sets the outer interpolant of $\ln P(\epsilon_\mathrm{obs} \mid g)$ of row @i
+ * (nc_galaxy_shape_factor_spectral_build_interp_outer()), referencing @st, or removes it when @st is
+ * %NULL (nc_galaxy_wl_obs_shape_interp_set_interp_outer()). It is returned by
+ * nc_galaxy_wl_obs_peek_shape_interp_outer() under the conditions of
+ * nc_galaxy_wl_obs_peek_shape_interp().
+ */
+void
+nc_galaxy_wl_obs_set_shape_interp_outer (NcGalaxyWLObs *obs, const guint i, NcmSpectralTensor *st)
+{
+  NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
+
+  /* Nothing to remove from a catalog without interpolants */
+  if ((st == NULL) && (self->shape_interp == NULL))
+    return;
+
+  nc_galaxy_wl_obs_shape_interp_set_interp_outer (_nc_galaxy_wl_obs_peek_or_new_shape_interp (self), i, st, NULL);
+}
+
+/**
+ * nc_galaxy_wl_obs_peek_shape_interp_outer:
+ * @obs: a #NcGalaxyWLObs
+ * @i: row index
+ *
+ * Gets the outer interpolant of row @i (nc_galaxy_wl_obs_shape_interp_peek_interp_outer()),
+ * as nc_galaxy_wl_obs_peek_shape_interp() gets its interpolant.
+ *
+ * Returns: (transfer none) (nullable): the outer interpolant of row @i, or %NULL when the row
+ * has none, there is no record or the rows changed after the record was set.
+ */
+NcmSpectralTensor *
+nc_galaxy_wl_obs_peek_shape_interp_outer (NcGalaxyWLObs *obs, const guint i)
+{
+  NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
+
+  if (!_nc_galaxy_wl_obs_shape_interp_current (obs))
+    return NULL;
+
+  return nc_galaxy_wl_obs_shape_interp_peek_interp_outer (self->shape_interp, i, NULL);
 }
 
 /**

@@ -2808,6 +2808,119 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
 }
 
 /**
+ * nc_data_cluster_wl_factor_build_shape_interp_outer:
+ * @dcwlf: a #NcDataClusterWLFactor
+ * @mset: a #NcmMSet
+ * @t_max: the largest $t = \min(|g|, 1/|g|)$, the folded shear, an outer interpolant may cover
+ * @update_file: whether a file that holds the interpolants of the catalog gets the outer ones
+ *
+ * Builds, in parallel, the outer interpolant of every galaxy some of whose shears took the
+ * integral since its interpolant was built, or since the last call: the evaluations of the
+ * likelihood before the call (a search of the maximum, say) select the galaxies and the range
+ * (nc_galaxy_shape_factor_spectral_build_interp_outer()). The outer interpolants built go to
+ * the catalog of @dcwlf (#NcGalaxyWLObs:shape-interp), so that the copies of the dataset made
+ * afterwards (the threads of a sampler) load them; its record is kept. When the interpolants
+ * of the catalog are in a file (nc_data_cluster_wl_factor_write_shape_interp_file()), with
+ * @update_file the file is written again with the outer interpolants and stays the one the
+ * catalog refers to (nc_galaxy_wl_obs_shape_interp_add_interp_outer()); without it the file
+ * is left as it is and the catalog holds its interpolants, with the outer ones, in memory.
+ *
+ * The galaxies must hold the interpolants of the catalog of @dcwlf
+ * (nc_data_cluster_wl_factor_write_shape_interp() into it, or loaded from it), checked before
+ * any build for the galaxies that get one, and the shape factor must be a
+ * #NcGalaxyShapeFactorSpectral; otherwise, or when the file cannot be written (as when it was
+ * written again by another build since the catalog read it), the call aborts.
+ *
+ * Returns: the number of outer interpolants built.
+ */
+guint
+nc_data_cluster_wl_factor_build_shape_interp_outer (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, const gdouble t_max, const gboolean update_file)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+  NcGalaxyWLObs *obs                        = self->obs;
+  NcGalaxyShapeFactorSpectral *gsfs;
+  GArray *built;
+  guint n_built = 0;
+  gint gal_s;
+  guint gal_i;
+
+  if (!NC_IS_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor))
+    g_error ("nc_data_cluster_wl_factor_build_shape_interp_outer: the shape factor %s is not a NcGalaxyShapeFactorSpectral.",
+             G_OBJECT_TYPE_NAME (self->shape_factor));
+
+  gsfs = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor);
+  _data_prepare_no_grid (dcwlf, mset);
+
+  /* An outer interpolant goes with the interpolant it is built on: checked before any build */
+  for (gal_i = 0; gal_i < self->galaxies->len; gal_i++)
+  {
+    NcGalaxyShapeFactorData *s_data = _galaxy_at (self, gal_i)->s_data;
+    const guint row                 = _nc_data_cluster_wl_factor_row (self, gal_i);
+
+    if ((nc_galaxy_shape_factor_spectral_data_get_direct (s_data, NULL) > 0) &&
+        (nc_galaxy_shape_factor_spectral_data_peek_interp (s_data) != NULL) &&
+        (nc_galaxy_wl_obs_peek_shape_interp (obs, row) != nc_galaxy_shape_factor_spectral_data_peek_interp (s_data)))
+      g_error ("nc_data_cluster_wl_factor_build_shape_interp_outer: the interpolant of row %u of the catalog is not the one "
+               "the galaxy holds; write the interpolants into the catalog of the dataset "
+               "(nc_data_cluster_wl_factor_write_shape_interp()).", row);
+  }
+
+  built = g_array_sized_new (FALSE, TRUE, sizeof (gboolean), self->galaxies->len);
+  g_array_set_size (built, self->galaxies->len);
+
+  #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
+
+  for (gal_s = 0; gal_s < (gint) self->galaxies->len; gal_s++)
+  {
+    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_s);
+
+    g_array_index (built, gboolean, gal_s) = nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, mset, gal->s_data, t_max);
+  }
+
+  {
+    GArray *rows   = g_array_new (FALSE, FALSE, sizeof (guint));
+    GPtrArray *sts = g_ptr_array_new ();
+    NcGalaxyWLObsShapeInterp *si;
+
+    for (gal_i = 0; gal_i < self->galaxies->len; gal_i++)
+    {
+      if (g_array_index (built, gboolean, gal_i))
+      {
+        const guint row = _nc_data_cluster_wl_factor_row (self, gal_i);
+
+        g_array_append_val (rows, row);
+        g_ptr_array_add (sts, nc_galaxy_shape_factor_spectral_data_peek_interp_outer (_galaxy_at (self, gal_i)->s_data));
+        n_built++;
+      }
+    }
+
+    g_object_get (obs, "shape-interp", &si, NULL);
+
+    if ((si != NULL) && update_file && (nc_galaxy_wl_obs_shape_interp_peek_filename (si) != NULL))
+    {
+      if (n_built > 0)
+        nc_galaxy_wl_obs_shape_interp_add_interp_outer (si, rows, sts, NULL);
+    }
+    else
+    {
+      /* In memory: a catalog backed by a file reads it and keeps its interpolants in memory */
+      for (gal_i = 0; gal_i < rows->len; gal_i++)
+        nc_galaxy_wl_obs_set_shape_interp_outer (obs, g_array_index (rows, guint, gal_i), g_ptr_array_index (sts, gal_i));
+    }
+
+    if (si != NULL)
+      nc_galaxy_wl_obs_shape_interp_free (si);
+
+    g_array_unref (rows);
+    g_ptr_array_unref (sts);
+  }
+
+  g_array_unref (built);
+
+  return n_built;
+}
+
+/**
  * nc_data_cluster_wl_factor_write_cheb_grid:
  * @dcwlf: a #NcDataClusterWLFactor
  * @mset: a #NcmMSet

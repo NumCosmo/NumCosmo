@@ -60,6 +60,11 @@ typedef struct _TestNcDataClusterWLFactorShapeInterp
 void test_nc_data_cluster_wl_factor_shape_interp_new (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_free (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_write (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_shape_interp_outer (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_shape_interp_outer_free_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_shape_interp_outer_file (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+static void _test_nc_data_cluster_wl_factor_shape_interp_move_halo (TestNcDataClusterWLFactorShapeInterp *test);
+static void _test_nc_data_cluster_wl_factor_shape_interp_outer (TestNcDataClusterWLFactorShapeInterp *test, const gdouble abstol);
 void test_nc_data_cluster_wl_factor_shape_interp_shape_factor (void);
 void test_nc_data_cluster_wl_factor_shape_interp_shape_factor_subprocess (void);
 void test_nc_data_cluster_wl_factor_shape_interp_free_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
@@ -81,6 +86,18 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/write", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
               &test_nc_data_cluster_wl_factor_shape_interp_write,
+              &test_nc_data_cluster_wl_factor_shape_interp_free);
+  g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
+              &test_nc_data_cluster_wl_factor_shape_interp_new,
+              &test_nc_data_cluster_wl_factor_shape_interp_outer,
+              &test_nc_data_cluster_wl_factor_shape_interp_free);
+  g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/free_pop", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
+              &test_nc_data_cluster_wl_factor_shape_interp_new,
+              &test_nc_data_cluster_wl_factor_shape_interp_outer_free_pop,
+              &test_nc_data_cluster_wl_factor_shape_interp_free);
+  g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/file", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
+              &test_nc_data_cluster_wl_factor_shape_interp_new,
+              &test_nc_data_cluster_wl_factor_shape_interp_outer_file,
               &test_nc_data_cluster_wl_factor_shape_interp_free);
   g_test_add_func ("/nc/data_cluster_wl_factor/shape_interp/shape_factor", &test_nc_data_cluster_wl_factor_shape_interp_shape_factor);
   g_test_add_func ("/nc/data_cluster_wl_factor/shape_interp/shape_factor/subprocess",
@@ -286,6 +303,230 @@ test_nc_data_cluster_wl_factor_shape_interp_write (TestNcDataClusterWLFactorShap
   nc_data_cluster_wl_factor_data_prepare (test->dcwlf, test->mset);
   ncm_data_m2lnL_val (data, test->mset, &m2lnL_dup);
   g_assert_cmpfloat (m2lnL_dup, ==, m2lnL);
+
+  g_variant_unref (obs_ser);
+  nc_galaxy_wl_obs_free (obs_dup);
+  ncm_serialize_free (ser);
+}
+
+/*
+ * The outer interpolants: with the halo at log10MDelta 16 and its center 2e-3 degrees from the
+ * first galaxy (the cut is applied only by resample()), shears of the galaxies
+ * close to the center take the integral. nc_data_cluster_wl_factor_build_shape_interp_outer()
+ * after that evaluation builds outer interpolants for them and writes them into the catalog;
+ * -2 ln L changes by at most 2 times the number of galaxies times interp-abstol, a second
+ * evaluation and a second call build nothing more, and the catalog read back from its
+ * serialization, outer interpolants included, gives the same -2 ln L.
+ */
+void
+test_nc_data_cluster_wl_factor_shape_interp_outer (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
+{
+  _test_nc_data_cluster_wl_factor_shape_interp_outer (test, 1.0e-5);
+}
+
+/*
+ * The same with sigma a variable of the interpolants (_test_nc_data_cluster_wl_factor_shape_interp_free_sigma()),
+ * at interp-abstol SHAPE_INTERP_POP_ABSTOL: the outer interpolants have sigma as a third variable.
+ */
+void
+test_nc_data_cluster_wl_factor_shape_interp_outer_free_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
+{
+  _test_nc_data_cluster_wl_factor_shape_interp_free_sigma (test);
+  _test_nc_data_cluster_wl_factor_shape_interp_outer (test, SHAPE_INTERP_POP_ABSTOL);
+}
+
+/* The halo at log10MDelta 16 and its center 2e-3 degrees from the first galaxy */
+static void
+_test_nc_data_cluster_wl_factor_shape_interp_move_halo (TestNcDataClusterWLFactorShapeInterp *test)
+{
+  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (ncm_mset_peek (test->mset, nc_halo_density_profile_id ()));
+
+  ncm_model_param_set_by_name (NCM_MODEL (nc_halo_density_profile_peek_mass_summary (dp)), "log10MDelta", 16.0, NULL);
+  ncm_mset_param_set (test->mset, nc_halo_position_id (), NC_HALO_POSITION_RA,
+                      ncm_catalog_get (NCM_CATALOG (test->obs), NC_GALAXY_POSITION_FACTOR_COL_RA, 0, NULL));
+  ncm_mset_param_set (test->mset, nc_halo_position_id (), NC_HALO_POSITION_DEC,
+                      ncm_catalog_get (NCM_CATALOG (test->obs), NC_GALAXY_POSITION_FACTOR_COL_DEC, 0, NULL) + 2.0e-3);
+}
+
+/*
+ * The outer interpolants of a catalog whose interpolants are in a file
+ * (nc_data_cluster_wl_factor_write_shape_interp_file()): without update_file the file stays as
+ * it is and the catalog holds its interpolants in memory; with it, after the evaluation that selects the
+ * galaxies, nc_data_cluster_wl_factor_build_shape_interp_outer() writes them into the file,
+ * which the catalog still refers to, leaving no other file; -2 ln L changes by at most 2
+ * times the number of galaxies times interp-abstol; and the catalog read back from its file,
+ * whose interpolants are then read from the file, has the same outer interpolants and gives
+ * the same -2 ln L.
+ */
+void
+test_nc_data_cluster_wl_factor_shape_interp_outer_file (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
+{
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcmData *data     = NCM_DATA (test->dcwlf);
+  GError *error     = NULL;
+  gchar *dir        = g_dir_make_tmp ("nc_shape_interp_XXXXXX", &error);
+  gchar *tables, *catalog;
+  NcGalaxyWLObs *obs_file;
+  NcGalaxyWLObsShapeInterp *si;
+  gdouble m2lnL_0, m2lnL_1, m2lnL_file;
+  guint n_built, i;
+
+  g_assert_no_error (error);
+  tables  = g_build_filename (dir, "catalog.shape_interp.gvar", NULL);
+  catalog = g_build_filename (dir, "catalog.gvar", NULL);
+
+  nc_data_cluster_wl_factor_write_shape_interp_file (test->dcwlf, test->mset, test->obs, tables);
+  nc_data_cluster_wl_factor_set_obs (test->dcwlf, test->obs);
+  _test_nc_data_cluster_wl_factor_shape_interp_move_halo (test);
+
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_0);
+  g_assert_true (gsl_finite (m2lnL_0));
+
+  /* Without update_file the file stays as it is, and the catalog holds the interpolants in memory */
+  {
+    NcGalaxyWLObs *obs_mem = NC_GALAXY_WL_OBS (ncm_serialize_dup_obj (ser, G_OBJECT (test->obs)));
+    gchar *before, *after;
+    gsize len_before, len_after;
+    gdouble m2lnL_mem;
+
+    ncm_serialize_reset (ser, TRUE);
+    nc_data_cluster_wl_factor_set_obs (test->dcwlf, obs_mem);
+    ncm_data_m2lnL_val (data, test->mset, &m2lnL_mem);
+    g_assert_cmpfloat (m2lnL_mem, ==, m2lnL_0);
+
+    g_assert_true (g_file_get_contents (tables, &before, &len_before, NULL));
+    g_assert_cmpuint (nc_data_cluster_wl_factor_build_shape_interp_outer (test->dcwlf, test->mset, 0.99, FALSE), >, 0);
+    g_assert_true (g_file_get_contents (tables, &after, &len_after, NULL));
+    g_assert_cmpuint (len_before, ==, len_after);
+    g_assert_cmpint (memcmp (before, after, len_before), ==, 0);
+
+    g_object_get (obs_mem, "shape-interp", &si, NULL);
+    g_assert_null (nc_galaxy_wl_obs_shape_interp_peek_filename (si));
+    nc_galaxy_wl_obs_shape_interp_free (si);
+
+    g_free (before);
+    g_free (after);
+    nc_data_cluster_wl_factor_set_obs (test->dcwlf, test->obs);
+    nc_galaxy_wl_obs_free (obs_mem);
+  }
+
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_0);
+  n_built = nc_data_cluster_wl_factor_build_shape_interp_outer (test->dcwlf, test->mset, 0.99, TRUE);
+  g_assert_cmpuint (n_built, >, 0);
+  {
+    GDir *d = g_dir_open (dir, 0, &error);
+    const gchar *name;
+    guint n_entries = 0;
+
+    g_assert_no_error (error);
+
+    while ((name = g_dir_read_name (d)) != NULL)
+    {
+      g_assert_cmpstr (name, ==, "catalog.shape_interp.gvar");
+      n_entries++;
+    }
+
+    g_assert_cmpuint (n_entries, ==, 1);
+    g_dir_close (d);
+  }
+
+  g_object_get (test->obs, "shape-interp", &si, NULL);
+  g_assert_cmpstr (nc_galaxy_wl_obs_shape_interp_peek_filename (si), ==, tables);
+  nc_galaxy_wl_obs_shape_interp_free (si);
+
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_1);
+  g_assert_cmpfloat (fabs (m2lnL_1 - m2lnL_0), <=, 2.0 * SHAPE_INTERP_NROWS * 1.0e-5);
+
+  ncm_serialize_to_binfile (ser, G_OBJECT (test->obs), catalog);
+  ncm_serialize_reset (ser, TRUE);
+  obs_file = NC_GALAXY_WL_OBS (ncm_serialize_from_binfile (ser, catalog));
+  ncm_serialize_reset (ser, TRUE);
+
+  for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+  {
+    NcmSpectralTensor *st_file = nc_galaxy_wl_obs_peek_shape_interp_outer (obs_file, i);
+    NcmSpectralTensor *st_obs  = nc_galaxy_wl_obs_peek_shape_interp_outer (test->obs, i);
+
+    g_assert_true ((st_file != NULL) == (st_obs != NULL));
+
+    if (st_file != NULL)
+    {
+      GVariant *tree_file, *tree_obs;
+
+      g_object_get (st_file, "tree", &tree_file, NULL);
+      g_object_get (st_obs, "tree", &tree_obs, NULL);
+      g_assert_true (g_variant_equal (tree_file, tree_obs));
+      g_variant_unref (tree_file);
+      g_variant_unref (tree_obs);
+    }
+  }
+
+  nc_data_cluster_wl_factor_set_obs (test->dcwlf, obs_file);
+  nc_data_cluster_wl_factor_data_prepare (test->dcwlf, test->mset);
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_file);
+  g_assert_cmpfloat (m2lnL_file, ==, m2lnL_1);
+
+  g_assert_cmpint (g_remove (tables), ==, 0);
+  g_assert_cmpint (g_remove (catalog), ==, 0);
+  g_assert_cmpint (g_rmdir (dir), ==, 0);
+
+  nc_galaxy_wl_obs_free (obs_file);
+  ncm_serialize_free (ser);
+  g_free (catalog);
+  g_free (tables);
+  g_free (dir);
+}
+
+static void
+_test_nc_data_cluster_wl_factor_shape_interp_outer (TestNcDataClusterWLFactorShapeInterp *test, const gdouble abstol)
+{
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcmData *data     = NCM_DATA (test->dcwlf);
+  NcGalaxyWLObs *obs_dup;
+  GVariant *obs_ser;
+  gdouble m2lnL_0, m2lnL_1, m2lnL_dup;
+  guint n_built, n_outer = 0;
+  guint i;
+
+  nc_data_cluster_wl_factor_write_shape_interp (test->dcwlf, test->mset, test->obs);
+  _test_nc_data_cluster_wl_factor_shape_interp_move_halo (test);
+
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_0);
+  g_assert_true (gsl_finite (m2lnL_0));
+
+  n_built = nc_data_cluster_wl_factor_build_shape_interp_outer (test->dcwlf, test->mset, 0.99, TRUE);
+  g_test_message ("outer interpolants built: %u", n_built);
+  g_assert_cmpuint (n_built, >, 0);
+
+  for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+  {
+    NcmSpectralTensor *st_outer = nc_galaxy_wl_obs_peek_shape_interp_outer (test->obs, i);
+
+    if (st_outer != NULL)
+    {
+      g_assert_cmpuint (ncm_spectral_tensor_get_n_vars (st_outer), ==, ncm_spectral_tensor_get_n_vars (nc_galaxy_wl_obs_peek_shape_interp (test->obs, i)));
+      n_outer++;
+    }
+  }
+
+  g_assert_cmpuint (n_outer, ==, n_built);
+
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_1);
+  g_test_message ("-2lnL %.15g, before the outer interpolants %.15g, difference %.3e", m2lnL_1, m2lnL_0, m2lnL_1 - m2lnL_0);
+  g_assert_cmpfloat (fabs (m2lnL_1 - m2lnL_0), <=, 2.0 * SHAPE_INTERP_NROWS * abstol);
+  g_assert_cmpuint (nc_data_cluster_wl_factor_build_shape_interp_outer (test->dcwlf, test->mset, 0.99, TRUE), ==, 0);
+
+  obs_ser = ncm_serialize_to_variant (ser, G_OBJECT (test->obs));
+  ncm_serialize_reset (ser, FALSE);
+  obs_dup = NC_GALAXY_WL_OBS (ncm_serialize_from_variant (ser, obs_ser));
+
+  for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+    g_assert_true ((nc_galaxy_wl_obs_peek_shape_interp_outer (obs_dup, i) != NULL) == (nc_galaxy_wl_obs_peek_shape_interp_outer (test->obs, i) != NULL));
+
+  nc_data_cluster_wl_factor_set_obs (test->dcwlf, obs_dup);
+  nc_data_cluster_wl_factor_data_prepare (test->dcwlf, test->mset);
+  ncm_data_m2lnL_val (data, test->mset, &m2lnL_dup);
+  g_assert_cmpfloat (m2lnL_dup, ==, m2lnL_1);
 
   g_variant_unref (obs_ser);
   nc_galaxy_wl_obs_free (obs_dup);

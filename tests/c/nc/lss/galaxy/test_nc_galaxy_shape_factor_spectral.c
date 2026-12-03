@@ -141,6 +141,7 @@ void test_nc_galaxy_shape_factor_spectral_panels (void);
 void test_nc_galaxy_shape_factor_spectral_serialize (void);
 void test_nc_galaxy_shape_factor_spectral_hooks (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
+void test_nc_galaxy_shape_factor_spectral_interp_outer (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_array (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_nodes (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_integ (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
@@ -231,6 +232,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/galaxy_shape_factor_spectral/interp", TestNcGalaxyShapeFactorSpectral, NULL,
               &test_nc_galaxy_shape_factor_spectral_new,
               &test_nc_galaxy_shape_factor_spectral_interp,
+              &test_nc_galaxy_shape_factor_spectral_free);
+  g_test_add ("/nc/galaxy_shape_factor_spectral/interp/outer", TestNcGalaxyShapeFactorSpectral, NULL,
+              &test_nc_galaxy_shape_factor_spectral_new,
+              &test_nc_galaxy_shape_factor_spectral_interp_outer,
               &test_nc_galaxy_shape_factor_spectral_free);
   g_test_add ("/nc/galaxy_shape_factor_spectral/interp/rebuild", TestNcGalaxyShapeFactorSpectral, NULL,
               &test_nc_galaxy_shape_factor_spectral_new,
@@ -762,7 +767,12 @@ test_nc_galaxy_shape_factor_spectral_hooks (TestNcGalaxyShapeFactorSpectral *tes
  * galaxies: one with the center g_c of the interpolant inside |g| <= interp-g-max, one
  * with it outside, and one with |eps_obs| > 1. At shears of the disk the two agree within
  * TEST_SPECTRAL_INTERP_TOL and the value does not change under the reflection of g on
- * the direction of eps_obs; outside the disk the value is the one of the integral.
+ * the direction of eps_obs. Outside the disk, at |g| = 0.32 and 0.45 and at the shears
+ * |g| = 1 / 0.29 and 1 / 0.05, whose duals g / |g|^2 are in the disk, the value, from the
+ * interpolant where the shear or its dual is in the region on which it was built and from
+ * the integral elsewhere, agrees with the integral within the same tolerance; the dual of a
+ * shear in the disk gives the value at that shear. At |g| = 0.99, outside that region for
+ * the first galaxy, the value is the one of the integral.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
@@ -817,8 +827,36 @@ test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *te
         }
       }
 
-      g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, 0.25, 0.2, e1, e2), ==,
-                         nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), 0.25, 0.2, e1, e2, s));
+      {
+        const gdouble abs_g_out[] = {0.32, 0.45, 1.0 / 0.29, 1.0 / 0.05};
+
+        for (l = 0; l < G_N_ELEMENTS (abs_g_out); l++)
+        {
+          for (m = 0; m < 8; m++)
+          {
+            const gdouble angle  = 0.1 + 2.0 * M_PI * m / 8.0;
+            const gdouble g1     = abs_g_out[l] * cos (angle);
+            const gdouble g2     = abs_g_out[l] * sin (angle);
+            const gdouble ln_int = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s);
+            const gdouble ln_P   = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
+
+            g_assert_cmpfloat_with_epsilon (ln_P, ln_int, TEST_SPECTRAL_INTERP_TOL);
+
+            if (abs_g_out[l] > 1.0)
+            {
+              const gdouble a2 = g1 * g1 + g2 * g2;
+
+              g_assert_cmpfloat_with_epsilon (ln_P,
+                                              nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1 / a2, g2 / a2, e1, e2),
+                                              1.0e-12);
+            }
+          }
+        }
+      }
+
+      if (k == 0)
+        g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, 0.99 * 0.6, -0.99 * 0.8, e1, e2), ==,
+                           nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), 0.99 * 0.6, -0.99 * 0.8, e1, e2, s));
 
       g_ptr_array_unref (data_array);
       nc_galaxy_shape_factor_data_unref (data);
@@ -2045,7 +2083,8 @@ test_nc_galaxy_shape_factor_spectral_eval_line (TestNcGalaxyShapeFactorSpectral 
 /*
  * The eval_nodes of the class gives, for one galaxy, what eval_ln_marginal and eval_marginal
  * give shear by shear, at 40 shears on a line and around it, inside and outside
- * interp-g-max (0.3). ln P by integration is the same value. ln P from the interpolant agrees
+ * interp-g-max (0.3). ln P by integration is the same value. ln P from the interpolant, which
+ * also takes the shears outside the disk inside the region on which it was built, agrees
  * to rounding (the array evaluation of NcmSpectralTensor sums in another order): measured
  * 4.4e-16, bound 1e-14. P from eval_nodes is the exponential of ln P in a loop that calls the
  * vector exp of libmvec, within 4 ulp of exp (): measured 4.4e-16 of P, bound 1e-14 of P.
@@ -2090,7 +2129,7 @@ test_nc_galaxy_shape_factor_spectral_eval_nodes (TestNcGalaxyShapeFactorSpectral
 
       g_assert_true (gsl_finite (ln_P));
 
-      if ((j == 0) || (g_1[i] * g_1[i] + g_2[i] * g_2[i] > 0.09))
+      if (j == 0)
       {
         g_assert_cmpfloat (ln_out[i], ==, ln_P);
         g_assert_cmpfloat (fabs (lin_out[i] / P - 1.0), <=, 1.0e-14);
@@ -2242,6 +2281,213 @@ _restrict_range_build_at (TestNcGalaxyShapeFactorSpectral *test, const gboolean 
 
 /* _restrict_range_build_at() for a galaxy at right ascension ra (degrees from the halo
  * center) on the equator */
+
+/*
+ * The outer interpolant, for both conventions and three galaxies: one with g_c inside the
+ * disk of the interpolant, one with it outside and one with |eps_obs| > 1. Shears outside the
+ * region of the interpolant, at |g| in {0.5, 0.7, 0.9, 0.97} and at their duals g / |g|^2, take
+ * the integral, which the count of nc_galaxy_shape_factor_spectral_data_get_direct() records,
+ * with the largest t. nc_galaxy_shape_factor_spectral_build_interp_outer() with t_max = 0.99
+ * then builds the outer interpolant and restarts the count; the same shears agree with the
+ * integral within TEST_SPECTRAL_INTERP_TOL, the dual of a shear gives its value, and none
+ * takes the integral. A shear at |g| = 0.9999, above t_max, still takes the integral, exactly,
+ * and a second call, whose range is then above t_max, builds nothing. Without any shear that
+ * took the integral nothing is built, and shears at |g| = 1 and within 2e-5 of it alone build
+ * nothing either; a band of the count qualifies only when one of its shears is at most t_max.
+ * A build, of the interpolant or of an extension of the outer one, makes a new tensor and
+ * leaves the one held before unchanged.
+ */
+void
+test_nc_galaxy_shape_factor_spectral_interp_outer (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
+{
+  const gdouble gal[][3] = {
+    {
+      0.3, 0.2, 0.1
+    }, {
+      -0.55, 0.45, 0.05
+    }, {
+      1.05, 0.1, 0.2
+    }
+  };
+  const gdouble abs_g[] = {0.5, 0.7, 0.9, 0.97, 1.0 / 0.5, 1.0 / 0.9, 1.0 / 0.97};
+  const guint n_ang     = 6;
+  guint j, k, l, m;
+
+  for (j = 0; j < 2; j++)
+  {
+    NcGalaxyShapeFactorSpectral *gsfs = nc_galaxy_shape_factor_spectral_new ((j == 0) ? NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE : NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET);
+    NcGalaxyShapeFactor *gsf          = NC_GALAXY_SHAPE_FACTOR (gsfs);
+    NcGalaxyShapeFactorIntrinsic *gsi = NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf);
+
+    for (k = 0; k < G_N_ELEMENTS (gal); k++)
+    {
+      const gdouble e1              = gal[k][0];
+      const gdouble e2              = gal[k][1];
+      const gdouble s               = gal[k][2];
+      GPtrArray *data_array         = g_ptr_array_new ();
+      NcGalaxyShapeFactorData *data = nc_galaxy_shape_factor_data_new (gsf, test->mset);
+      gdouble ln_int[7 * 6];
+      gdouble t_direct;
+      guint n_direct;
+
+      nc_galaxy_shape_factor_data_set (gsf, data, e1, e2, s, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
+      g_ptr_array_add (data_array, data);
+      g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
+      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+
+      /* No shear took the integral: nothing to build */
+      g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, NULL), ==, 0);
+      g_assert_false (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+      g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+
+      for (l = 0; l < G_N_ELEMENTS (abs_g); l++)
+      {
+        for (m = 0; m < n_ang; m++)
+        {
+          const gdouble angle = 0.2 + 2.0 * M_PI * m / n_ang;
+          const gdouble g1    = abs_g[l] * cos (angle);
+          const gdouble g2    = abs_g[l] * sin (angle);
+          const gdouble ln_P  = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, g1, g2, e1, e2);
+
+          ln_int[l * n_ang + m] = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s);
+          g_assert_cmpfloat_with_epsilon (ln_P, ln_int[l * n_ang + m], TEST_SPECTRAL_INTERP_TOL);
+        }
+      }
+
+      n_direct = nc_galaxy_shape_factor_spectral_data_get_direct (data, &t_direct);
+      g_assert_cmpuint (n_direct, >, 0);
+      g_assert_cmpfloat_with_epsilon (t_direct, 0.97, 1.0e-12);
+
+      g_assert_true (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+      g_assert_nonnull (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+      g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, NULL), ==, 0);
+
+      for (l = 0; l < G_N_ELEMENTS (abs_g); l++)
+      {
+        for (m = 0; m < n_ang; m++)
+        {
+          const gdouble angle = 0.2 + 2.0 * M_PI * m / n_ang;
+          const gdouble g1    = abs_g[l] * cos (angle);
+          const gdouble g2    = abs_g[l] * sin (angle);
+          const gdouble a2    = g1 * g1 + g2 * g2;
+          const gdouble ln_P  = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, g1, g2, e1, e2);
+          gdouble ln_n;
+
+          g_assert_cmpfloat_with_epsilon (ln_P, ln_int[l * n_ang + m], TEST_SPECTRAL_INTERP_TOL);
+          g_assert_cmpfloat_with_epsilon (ln_P, nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, g1 / a2, g2 / a2, e1, e2), 1.0e-11);
+
+          NC_GALAXY_SHAPE_FACTOR_INTRINSIC_GET_CLASS (gsi)->eval_nodes (gsi, test->pop, data, NULL, 1, &g1, &g2, e1, e2, TRUE, &ln_n);
+          g_assert_cmpfloat_with_epsilon (ln_n, ln_P, 1.0e-14);
+        }
+      }
+
+      g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, NULL), ==, 0);
+
+      /* Above t_max: the integral, and a second call builds nothing */
+      {
+        const gdouble g1 = 0.9999 * 0.6;
+        const gdouble g2 = -0.9999 * 0.8;
+
+        g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, g1, g2, e1, e2), ==,
+                           nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s));
+        g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, &t_direct), ==, 1);
+        g_assert_cmpfloat_with_epsilon (t_direct, 0.9999, 1.0e-12);
+        g_assert_false (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+        g_assert_nonnull (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+      }
+
+      /* A new build of the interpolant drops the outer one, and is a new tensor: the former stays as it was */
+      {
+        NcmSpectralTensor *st_in = ncm_spectral_tensor_ref (nc_galaxy_shape_factor_spectral_data_peek_interp (data));
+        GVariant *tree_in, *tree_in_after;
+
+        g_object_get (st_in, "tree", &tree_in, NULL);
+        nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+        g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+        g_assert_true (nc_galaxy_shape_factor_spectral_data_peek_interp (data) != st_in);
+        g_object_get (st_in, "tree", &tree_in_after, NULL);
+        g_assert_true (g_variant_equal (tree_in, tree_in_after));
+        g_variant_unref (tree_in);
+        g_variant_unref (tree_in_after);
+        ncm_spectral_tensor_free (st_in);
+      }
+
+      /*
+       * A band of the count qualifies when one of its shears is at most t_max: t = 0.991 alone,
+       * in the band (0.969, 0.992], builds nothing with t_max = 0.99, and with 0.989 the outer
+       * interpolant reaches 0.99
+       */
+      {
+        gdouble t_direct;
+
+        for (m = 0; m < n_ang; m++)
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.991 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.991 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+
+        g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, &t_direct), >, 0);
+        g_assert_cmpfloat_with_epsilon (t_direct, 0.991, 1.0e-12);
+        g_assert_false (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+        g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+
+        for (m = 0; m < n_ang; m++)
+        {
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.989 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.989 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.991 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.991 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+        }
+
+        g_assert_true (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+        {
+          gdouble lo, hi;
+
+          ncm_spectral_tensor_get_range (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data), 0, &lo, &hi);
+          g_assert_cmpfloat_with_epsilon (lo, log (0.01 / 1.99), 1.0e-12);
+        }
+
+        nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+      }
+
+      /* Shears at |g| = 1 and within 2e-5 of it, which no outer interpolant takes, alone build nothing */
+      nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.6, 0.8, e1, e2);
+      nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.999995 * 0.6, -0.999995 * 0.8, e1, e2);
+      g_assert_cmpuint (nc_galaxy_shape_factor_spectral_data_get_direct (data, NULL), ==, 2);
+      g_assert_false (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 1.0));
+      g_assert_null (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+
+      /*
+       * An extension is a new tensor: the outer interpolant held before, which a catalog may
+       * reference, stays as it was
+       */
+      {
+        NcmSpectralTensor *st_0;
+        GVariant *tree_0, *tree_0_after;
+
+        for (m = 0; m < n_ang; m++)
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.75 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.75 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+
+        g_assert_true (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.8));
+        st_0 = ncm_spectral_tensor_ref (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data));
+        g_object_get (st_0, "tree", &tree_0, NULL);
+
+        for (m = 0; m < n_ang; m++)
+          nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (gsi, test->pop, data, 0.97 * cos (0.2 + 2.0 * M_PI * m / n_ang), 0.97 * sin (0.2 + 2.0 * M_PI * m / n_ang), e1, e2);
+
+        g_assert_true (nc_galaxy_shape_factor_spectral_build_interp_outer (gsfs, test->mset, data, 0.99));
+        g_assert_true (nc_galaxy_shape_factor_spectral_data_peek_interp_outer (data) != st_0);
+
+        g_object_get (st_0, "tree", &tree_0_after, NULL);
+        g_assert_true (g_variant_equal (tree_0, tree_0_after));
+        g_variant_unref (tree_0);
+        g_variant_unref (tree_0_after);
+        ncm_spectral_tensor_free (st_0);
+      }
+
+      g_ptr_array_unref (data_array);
+      nc_galaxy_shape_factor_data_unref (data);
+    }
+
+    nc_galaxy_shape_factor_spectral_free (gsfs);
+  }
+}
+
 static NcGalaxyShapeFactorSpectral *
 _restrict_range_build (TestNcGalaxyShapeFactorSpectral *test, const gboolean restrict_range, const gdouble ra, NcGalaxyShapeFactorData **data)
 {
