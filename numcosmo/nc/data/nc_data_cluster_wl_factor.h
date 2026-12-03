@@ -60,6 +60,12 @@ typedef enum _NcDataClusterWLIntegMethod /*< enum,underscore_name=NC_DATA_CLUSTE
   NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS = 3,
 } NcDataClusterWLIntegMethod;
 
+typedef enum _NcDataClusterWLOuterMode /*< enum,underscore_name=NC_DATA_CLUSTER_WL_OUTER_MODE,prefix=NC_DATA_CLUSTER_WL_OUTER_MODE >*/
+{
+  NC_DATA_CLUSTER_WL_OUTER_MODE_NONE = 0,
+  NC_DATA_CLUSTER_WL_OUTER_MODE_BOX  = 1,
+} NcDataClusterWLOuterMode;
+
 NcDataClusterWLFactor *nc_data_cluster_wl_factor_new (NcGalaxyPositionFactor *position_factor, NcGalaxyRedshiftFactor *redshift_factor, NcGalaxyShapeFactor *shape_factor);
 NcDataClusterWLFactor *nc_data_cluster_wl_factor_ref (NcDataClusterWLFactor *dcwlf);
 
@@ -79,6 +85,15 @@ void nc_data_cluster_wl_factor_data_prepare (NcDataClusterWLFactor *dcwlf, NcmMS
 void nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs);
 guint nc_data_cluster_wl_factor_build_shape_interp_outer (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, const gdouble t_max, const gboolean update_file);
 void nc_data_cluster_wl_factor_write_shape_interp_file (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs, const gchar *filename);
+void nc_data_cluster_wl_factor_set_outer_mode (NcDataClusterWLFactor *dcwlf, NcDataClusterWLOuterMode outer_mode);
+NcDataClusterWLOuterMode nc_data_cluster_wl_factor_get_outer_mode (NcDataClusterWLFactor *dcwlf);
+void nc_data_cluster_wl_factor_set_outer_t_max (NcDataClusterWLFactor *dcwlf, const gdouble t_max);
+gdouble nc_data_cluster_wl_factor_get_outer_t_max (NcDataClusterWLFactor *dcwlf);
+void nc_data_cluster_wl_factor_outer_box_set_desc (NcDataClusterWLFactor *dcwlf, const gchar *param, GHashTable *desc, GError **error);
+GHashTable *nc_data_cluster_wl_factor_outer_box_get_desc (NcDataClusterWLFactor *dcwlf, const gchar *param, GError **error);
+void nc_data_cluster_wl_factor_outer_box_clear (NcDataClusterWLFactor *dcwlf);
+GStrv nc_data_cluster_wl_factor_outer_box_list (NcDataClusterWLFactor *dcwlf);
+guint nc_data_cluster_wl_factor_get_outer_built (NcDataClusterWLFactor *dcwlf);
 void nc_data_cluster_wl_factor_write_cheb_grid (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs);
 gboolean nc_data_cluster_wl_factor_is_data_prepared (NcDataClusterWLFactor *dcwlf);
 
