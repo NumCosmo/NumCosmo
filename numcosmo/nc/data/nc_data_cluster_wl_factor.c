@@ -215,6 +215,7 @@ typedef struct _NcDataClusterWLFactorPrivate
    * the per-galaxy steps even when the staleness checks would skip them, in
    * parallel, and clears the flag. */
   gboolean force_data_prepare;
+  gboolean skip_cheb_grid; /* a prepare for the shape interpolants: no CHEB_WEIGHTS grid */
 
   /* TRUE while ncm_data_resample() drives prepare(), read from
    * ncm_data_is_resampling() at the top of every prepare(). That prepare()
@@ -822,6 +823,7 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
 
   self->force_data_prepare = FALSE;
   self->shared_duplicate   = FALSE;
+  self->skip_cheb_grid     = FALSE;
 
   self->cheb_grid  = NULL;
   self->z_nodes    = g_ptr_array_new_with_free_func (&_z_nodes_free_entry);
@@ -1322,7 +1324,10 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
    *                        so it is dropped when one of those changes; the halo radius
    *                        value also changes with the RA/Dec of a miscentering model,
    *                        which leave the grid unchanged. The resampling prepare() feeds
-   *                        resample() only and takes no grid.
+   *                        resample() only and takes no grid. Neither does the prepare of
+   *                        the interpolant writers (skip_cheb_grid): the interpolants
+   *                        need the redshift limits, not the grid, and the next prepare
+   *                        of a fit takes it.
    */
   pos_changed   = obs_was_changed || (nc_galaxy_position_factor_get_hash (self->position_factor) != self->pos_hash);
   z_changed     = obs_was_changed || (nc_galaxy_redshift_factor_get_hash (self->redshift_factor) != self->z_hash);
@@ -1336,7 +1341,7 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
     _cheb_grid_clear (self);
 
   grid_changed = (self->integ_method == NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS) &&
-                 (self->cheb_grid == NULL) && !self->resampling;
+                 (self->cheb_grid == NULL) && !self->resampling && !self->skip_cheb_grid;
 
   self->pos_hash           = nc_galaxy_position_factor_get_hash (self->position_factor);
   self->z_hash             = nc_galaxy_redshift_factor_get_hash (self->redshift_factor);
@@ -2724,14 +2729,30 @@ nc_data_cluster_wl_factor_data_prepare (NcDataClusterWLFactor *dcwlf, NcmMSet *m
   ncm_data_prepare (NCM_DATA (dcwlf), mset);
 }
 
+/*
+ * nc_data_cluster_wl_factor_data_prepare() for the interpolant writers: the interpolants
+ * need the redshift limits of each galaxy, not the CHEB_WEIGHTS grid, so no grid is built
+ * (a grid already held is kept). The next prepare of a fit takes the grid.
+ */
+static void
+_data_prepare_no_grid (NcDataClusterWLFactor *dcwlf, NcmMSet *mset)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  self->skip_cheb_grid = TRUE;
+  nc_data_cluster_wl_factor_data_prepare (dcwlf, mset);
+  self->skip_cheb_grid = FALSE;
+}
+
 /**
  * nc_data_cluster_wl_factor_write_shape_interp:
  * @dcwlf: a #NcDataClusterWLFactor
  * @mset: a #NcmMSet
  * @obs: a #NcGalaxyWLObs with the rows of the catalog of @dcwlf
  *
- * Prepares the per-galaxy data with nc_data_cluster_wl_factor_data_prepare(), builds the
- * interpolant of every galaxy with nc_galaxy_shape_factor_spectral_build_interp(), in
+ * Prepares the per-galaxy data as nc_data_cluster_wl_factor_data_prepare() does, without the
+ * redshift grid of %NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS (the next prepare() builds
+ * or takes it), builds the interpolant of every galaxy with nc_galaxy_shape_factor_spectral_build_interp(), in
  * parallel, writes them into @obs (#NcGalaxyWLObs:shape-interp) and records the shape factor
  * and the population of @mset that built them
  * (nc_galaxy_shape_factor_spectral_set_obs_source()). The columns of @obs are not written;
@@ -2756,7 +2777,7 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
              G_OBJECT_TYPE_NAME (self->shape_factor));
 
   gsfs = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor);
-  nc_data_cluster_wl_factor_data_prepare (dcwlf, mset);
+  _data_prepare_no_grid (dcwlf, mset);
 
   if (ncm_catalog_len (NCM_CATALOG (obs)) != ncm_catalog_len (NCM_CATALOG (self->obs)))
     g_error ("nc_data_cluster_wl_factor_write_shape_interp: the catalog has %u rows, that of the dataset %u.",
@@ -2846,6 +2867,9 @@ nc_data_cluster_wl_factor_write_cheb_grid (NcDataClusterWLFactor *dcwlf, NcmMSet
  * @obs then writes the name of @filename and the record, not the interpolants. The galaxies
  * are built in parallel and each interpolant is freed once it is appended to the records
  * file, so the call keeps in memory only the interpolants being built, one per thread.
+ * The per-galaxy data are prepared without the redshift grid of
+ * %NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS, which the interpolants do not use; the
+ * next prepare() builds or takes it.
  *
  * The shape factor must be a #NcGalaxyShapeFactorSpectral, @dcwlf must have no mask
  * (nc_data_cluster_wl_factor_set_mask()) and @obs must have as many rows as the catalog of
@@ -2871,7 +2895,7 @@ nc_data_cluster_wl_factor_write_shape_interp_file (NcDataClusterWLFactor *dcwlf,
              G_OBJECT_TYPE_NAME (self->shape_factor));
 
   gsfs = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor);
-  nc_data_cluster_wl_factor_data_prepare (dcwlf, mset);
+  _data_prepare_no_grid (dcwlf, mset);
 
   if (ncm_catalog_len (NCM_CATALOG (obs)) != self->galaxies->len)
     g_error ("nc_data_cluster_wl_factor_write_shape_interp_file: the catalog has %u rows, the dataset %u galaxies.",

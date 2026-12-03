@@ -145,7 +145,11 @@ not change it.
 ## Refinement
 
 A panel that does not satisfy Eq. (5) is refined in the direction with the larger change:
-the radial one when $D_r \ge D_\theta$, the angular one otherwise.
+the radial one when $D_r \ge D_\theta$, the angular one otherwise. When both $D_r$ and
+$D_\theta$ are above the right-hand side of Eq. (5) and both levels are below
+`level-cap` minus one, both directions are doubled before the next test: the panel cannot
+pass before both are doubled, since a doubling in one direction leaves the change in the
+other about the same. This saves the transform and the test of the intermediate grid.
 
 - The level of that direction is raised by one, unless one of the two cases below holds.
 - When the level of that direction is `level-cap`, the panel is bisected in that
