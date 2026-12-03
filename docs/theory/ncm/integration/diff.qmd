@@ -4,7 +4,7 @@ title: Numerical Differentiation
 
 This page derives the methods of [[numcosmo-math|NcmDiff]]: finite-difference quotients with
 Richardson extrapolation, their error estimates and step control, the Hessian, the dual-series
-scheme, and derivatives from Chebyshev fits.
+scheme, derivatives from Chebyshev fits, and the Hessian from Chebyshev fits in two variables.
 
 ```{python}
 #| echo: false
@@ -477,7 +477,8 @@ $\eta\,|x| \approx 1.7$, whatever the range over which $f$ varies. Every Richard
 function of $N$ variables has a form ending in `_scaled`, for example
 `ncm_diff_rc_d1_N_to_M_scaled()` and `ncm_diff_rf_Hessian_N_to_1_scaled()`, that takes the
 scale $s_i > 0$ of each coordinate $x_i$ from the caller; a function of one variable is the
-case $N = 1$, and the Chebyshev-fit functions have no such form. The initial step and the
+case $N = 1$. The Chebyshev-fit functions of $N$ variables have the same form, described in
+their sections. The initial step and the
 bound of the enlargement of coordinate $i$ are then
 $$
 h_0 = \eta s_i, \qquad h \le r_s^3\,\eta s_i,
@@ -542,7 +543,11 @@ scale of each parameter (`NcmSParam:scale`): the accurate gradient and the Hessi
 [[numcosmo-math|NcmFit]], the Fisher matrix of [[numcosmo-math|NcmData]] and
 `ncm_mset_func_numdiff_fparams()`. The Fisher matrix differentiates the mean of the data by
 the central functions; `NcmFit:fisher-diff-method` and `ncm_data_fisher_matrix_full()` select
-the forward ones, which take fewer evaluations and have a larger error.
+the forward ones, which take fewer evaluations and have a larger error, or the Chebyshev-fit
+ones. For the Hessian of [[numcosmo-math|NcmFit]] the same property selects the Hessian from
+Chebyshev fits; both Richardson values give the Richardson Hessian. The Chebyshev fits evaluate
+$-2\ln L$ up to `NcmDiff:spectral-window` scales from the point, so the likelihood must be
+computable there.
 
 ## Domains
 
@@ -767,7 +772,9 @@ plt.show()
    old node values.
 
 The window never exceeds `NcmDiff:spectral-window` times $\max(1,|x|)$, nor half the available
-symmetric room when a domain is present.
+symmetric room when a domain is present. The functions of $N$ variables with the suffix
+`_scaled` take the scale $s_i$ of each coordinate from the caller: the search then starts at
+$\eta s_i$ and the window never exceeds `NcmDiff:spectral-window` times $s_i$.
 
 For a 17-node probe, the score is the sum over output components of
 `tail + coefficient-rounding`, normalized by a fixed component scale taken from the first
@@ -793,6 +800,115 @@ edge, if the selected window is already close to the largest allowed symmetric w
 best derivative estimate is still worse than about $10^{-3}$ relative to the derivative, the
 call is repeated with the central Richardson driver. That driver can fall back to one-sided
 finite differences. A warning is emitted unless `NcmDiff:domain-warnings` is false.
+
+## Hessian from Chebyshev fits
+
+The entries $\partial_i^2 f$, $\partial_i\partial_j f$ and $\partial_j^2 f$ of a Hessian depend
+only on $f$ on the plane of the coordinates $i$ and $j$ through the point. The Hessian of $N$
+variables is therefore assembled from fits in two variables, one per pair $i < j$. For one
+pair, with the other coordinates fixed at the point, let $F(x, y)$ be the function and
+$(x_0, y_0)$ the point. On the box of half-widths $R_x$ and $R_y$ centered at the point, the
+values of $F$ on the tensor product of $2^{l_x}+1$ and $2^{l_y}+1$ Chebyshev--Lobatto points
+give the coefficients $c^{kl}$ of
+$$
+F(x_0 + R_x s,\, y_0 + R_y t) \simeq \sum_{k=0}^{2^{l_x}}\sum_{l=0}^{2^{l_y}} c^{kl}\,T_k(s)\,T_l(t),
+$$
+where $s, t \in [-1,1]$ and $l_x$, $l_y$ are the levels of the two variables. The second
+derivatives at the point are the sums
+$$
+F_{xx} = \frac{1}{R_x^2}\sum_{k,l} c^{kl}\,T''_k(0)\,T_l(0), \qquad
+F_{xy} = \frac{1}{R_xR_y}\sum_{k,l} c^{kl}\,T'_k(0)\,T'_l(0), \qquad
+F_{yy} = \frac{1}{R_y^2}\sum_{k,l} c^{kl}\,T_k(0)\,T''_l(0),
+$$
+with $T_k(0) = (-1)^{k/2}$ for even $k$, $T'_k(0) = k\,(-1)^{(k-1)/2}$ for odd $k$, both zero
+otherwise, and $T''_k(0) = -k^2\,T_k(0)$.
+
+**Estimates.** Each derivative has two estimates, and their sum is the error returned. The
+truncation estimate is the larger of the changes of the derivative when the points of $x$, or
+of $y$, are replaced by those of the level below. These are a subset of the points, so no value
+of $F$ is added. This is the error of the level below; the error of the level in use is smaller.
+The noise estimate is $\nu$ times the sum of the absolute values of the weights of the
+derivative, for example $\sum_{k,l}|T''_k(0)\,T_l(0)|$ for $F_{xx}$, with
+$$
+\nu = 2\epsilon\sum_{k,l}\left(1 + k^2\,\frac{|x_0|+R_x}{R_x} + l^2\,\frac{|y_0|+R_y}{R_y}\right)|c^{kl}| + 4\delta_a ,
+$$
+where $\epsilon$ is the machine epsilon and $\delta_a$ is `NcmDiff:func-abs-precision`. A
+coefficient is a sum of the values with weights of total absolute value at most 4. The three
+terms of $\nu$ are that sum for the rounding $\epsilon|F|/2$ of the values, for the rounding
+$\epsilon|x|/2$ and $\epsilon|y|/2$ of the points, which changes a value by that distance times
+a first derivative of the series, bounded with $|T'_k| \le k^2$, and for the precision
+$\delta_a$.
+
+**Refinement.** Both levels start at 2. A derivative passes when its truncation estimate is at
+most
+$$
+\max\left(\varepsilon_{\rm rel}\,S,\ \text{noise estimate}\right),
+$$
+where $\varepsilon_{\rm rel}$ is `NcmDiff:spectral-reltol` and $S$ is $|F_{xx}|$,
+$\sqrt{|F_{xx}F_{yy}|}$ or $|F_{yy}|$. With $\varepsilon_{\rm rel} = 0$, the default, the fit is
+refined to the noise estimates; a larger value stops earlier and takes fewer values of $F$.
+While a derivative does not pass, the level of the variable whose lower level changes the
+derivatives the most, in units of their targets, is raised by one, keeping the values already
+computed. At level 4 the other variable is raised if it also leaves a derivative above its
+target; otherwise the box is halved in each variable that does, and the fit restarts at level 2.
+A box with a value that is not finite is halved in both variables.
+
+**No result.** A pair has no result in three cases: the box needs a halving after 30 of them;
+two points of the box are closer than the spacing of the floating point numbers at the point;
+or the derivatives pass on a halved box with an estimated error above the largest of
+$R_x^2|F_{xx}|$, $R_xR_y|F_{xy}|$ and $R_y^2|F_{yy}|$. The third case occurs when the values
+have an error above $\delta_a$, or when a second derivative does not exist at the point: the
+halvings then raise the noise estimate without lowering the changes between levels.
+
+**Assembly.** The half-width $R_i$ of coordinate $i$ is the result of the outward search of
+the previous section: it starts at $\eta|x_i|$, or $\eta s_i$ with scales, and is at most
+`NcmDiff:spectral-window` times $\max(1,|x_i|)$, or $s_i$, and half the room in the domain.
+A diagonal entry is taken from the pair with the smallest estimate. The whole call is repeated
+with the Richardson Hessian, with a warning, when a pair has no result, when a coordinate is on
+an edge of the domain, and when the box of a pair is limited by the domain and an estimate is
+above $10^{-3}$ of its derivative.
+
+@tbl-sc-hessian compares the two Hessians on $f = e^{0.3x_0-0.2x_1} + x_1x_2^2 + \sin(x_0x_2)$
+at $(0.4, -0.7, 1.3)$. The errors and estimates are the largest over the entries, in units of
+$\sqrt{|H_{ii}H_{jj}|}$.
+
+```{python}
+#| label: tbl-sc-hessian
+#| tbl-cap: "Richardson Hessian and Hessian from Chebyshev fits of a function of three variables."
+#| code-fold: true
+point = [0.4, -0.7, 1.3]
+e, s, c = math.exp(0.3 * point[0] - 0.2 * point[1]), math.sin(point[0] * point[2]), math.cos(point[0] * point[2])
+exact = np.array([
+    [0.09 * e - point[2] ** 2 * s, -0.06 * e, c - point[0] * point[2] * s],
+    [-0.06 * e, 0.04 * e, 2.0 * point[2]],
+    [c - point[0] * point[2] * s, 2.0 * point[2], 2.0 * point[1] - point[0] ** 2 * s],
+])
+norm = np.sqrt(np.abs(np.outer(np.diag(exact), np.diag(exact))))
+count = [0]
+
+
+def three_variables(x, _):
+    count[0] += 1
+    x0, x1, x2 = x.dup_array()
+    return math.exp(0.3 * x0 - 0.2 * x1) + x1 * x2 * x2 + math.sin(x0 * x2)
+
+
+rows = ["| method | error | estimate | evaluations |", "|---|---|---|---|"]
+for label, reltol in (("Richardson", None), ("Chebyshev fits, `spectral-reltol` 0", 0.0), ("Chebyshev fits, `spectral-reltol` $10^{-4}$", 1.0e-4)):
+    diff = Ncm.Diff.new()
+    count[0] = 0
+    if reltol is None:
+        H, err = diff.rf_Hessian_N_to_1(point, three_variables, None)
+    else:
+        diff.set_spectral_reltol(reltol)
+        H, err = diff.sc_Hessian_N_to_1(point, three_variables, None)
+    H, err = np.array(H).reshape(3, 3), np.array(err).reshape(3, 3)
+    rows.append(f"| {label} | {np.max(np.abs(H - exact) / norm):.1e} | {np.max(err / norm):.1e} | {count[0]} |")
+Markdown("\n".join(rows))
+```
+
+The class [[numcosmo-math|NcmSpectralDiff2D]] implements the fit of one pair, and
+`ncm_diff_sc_Hessian_N_to_1()` and `ncm_diff_sc_Hessian_N_to_1_scaled()` the assembly.
 
 ## Limits of the error model
 

@@ -55,11 +55,13 @@ static void _test_ncm_fit_covar_scale_free (TestNcmFitCovarScale *test);
 static void test_ncm_fit_covar_indefinite (void);
 static void test_ncm_fit_covar_ls_J_accurate (void);
 static void test_ncm_fit_covar_sub_fit_accurate (void);
-static void test_ncm_fit_covar_scale_step (void);
-static void test_ncm_fit_covar_scale_domain (void);
-static void test_ncm_fit_covar_scale_large_x (void);
+static void test_ncm_fit_covar_scale_step (gconstpointer pdata);
+static void test_ncm_fit_covar_scale_domain (gconstpointer pdata);
+static void test_ncm_fit_covar_scale_large_x (gconstpointer pdata);
 static void test_ncm_fit_covar_scale_accurate (void);
+static void test_ncm_fit_covar_two_params (gconstpointer pdata);
 static void test_ncm_fit_covar_hessian_estimate (void);
+static void test_ncm_fit_covar_hessian_estimate_spectral (void);
 static void test_ncm_fit_covar_hessian_non_finite (void);
 static void test_ncm_fit_covar_hessian_non_finite_subprocess (void);
 static void test_ncm_fit_covar_singular (void);
@@ -77,11 +79,17 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/fit/covar/indefinite", &test_ncm_fit_covar_indefinite);
   g_test_add_func ("/ncm/fit/covar/ls_J_accurate", &test_ncm_fit_covar_ls_J_accurate);
   g_test_add_func ("/ncm/fit/covar/sub_fit_accurate", &test_ncm_fit_covar_sub_fit_accurate);
-  g_test_add_func ("/ncm/fit/covar/scale_step", &test_ncm_fit_covar_scale_step);
-  g_test_add_func ("/ncm/fit/covar/scale_domain", &test_ncm_fit_covar_scale_domain);
-  g_test_add_func ("/ncm/fit/covar/scale_large_x", &test_ncm_fit_covar_scale_large_x);
+  g_test_add_data_func ("/ncm/fit/covar/scale_step", GINT_TO_POINTER (NCM_DIFF_METHOD_RICHARDSON_CENTRAL), &test_ncm_fit_covar_scale_step);
+  g_test_add_data_func ("/ncm/fit/covar/spectral/scale_step", GINT_TO_POINTER (NCM_DIFF_METHOD_SPECTRAL), &test_ncm_fit_covar_scale_step);
+  g_test_add_data_func ("/ncm/fit/covar/scale_domain", GINT_TO_POINTER (NCM_DIFF_METHOD_RICHARDSON_CENTRAL), &test_ncm_fit_covar_scale_domain);
+  g_test_add_data_func ("/ncm/fit/covar/spectral/scale_domain", GINT_TO_POINTER (NCM_DIFF_METHOD_SPECTRAL), &test_ncm_fit_covar_scale_domain);
+  g_test_add_data_func ("/ncm/fit/covar/scale_large_x", GINT_TO_POINTER (NCM_DIFF_METHOD_RICHARDSON_CENTRAL), &test_ncm_fit_covar_scale_large_x);
+  g_test_add_data_func ("/ncm/fit/covar/spectral/scale_large_x", GINT_TO_POINTER (NCM_DIFF_METHOD_SPECTRAL), &test_ncm_fit_covar_scale_large_x);
   g_test_add_func ("/ncm/fit/covar/scale_accurate", &test_ncm_fit_covar_scale_accurate);
+  g_test_add_data_func ("/ncm/fit/covar/two_params", GINT_TO_POINTER (NCM_DIFF_METHOD_RICHARDSON_CENTRAL), &test_ncm_fit_covar_two_params);
+  g_test_add_data_func ("/ncm/fit/covar/spectral/two_params", GINT_TO_POINTER (NCM_DIFF_METHOD_SPECTRAL), &test_ncm_fit_covar_two_params);
   g_test_add_func ("/ncm/fit/covar/hessian_estimate", &test_ncm_fit_covar_hessian_estimate);
+  g_test_add_func ("/ncm/fit/covar/spectral/hessian_estimate", &test_ncm_fit_covar_hessian_estimate_spectral);
   g_test_add_func ("/ncm/fit/covar/hessian_non_finite", &test_ncm_fit_covar_hessian_non_finite);
   g_test_add_func ("/ncm/fit/covar/hessian_non_finite/subprocess", &test_ncm_fit_covar_hessian_non_finite_subprocess);
   g_test_add_func ("/ncm/fit/covar/singular", &test_ncm_fit_covar_singular);
@@ -299,7 +307,7 @@ test_ncm_fit_covar_sub_fit_accurate (void)
  * covariance is sigma^2 whatever the value of the parameter.
  */
 static void
-test_ncm_fit_covar_scale_step (void)
+test_ncm_fit_covar_scale_step (gconstpointer pdata)
 {
   const gdouble mu0   = 150.0;
   const gdouble sigma = TEST_NCM_FIT_COVAR_SIGMA;
@@ -309,6 +317,7 @@ test_ncm_fit_covar_scale_step (void)
   _test_ncm_fit_covar_scale_new (&test, mu0, TRUE);
 
   fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+  ncm_fit_set_fisher_diff_method (fit, GPOINTER_TO_INT (pdata));
   ncm_fit_obs_fisher (fit);
 
   ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, sigma * sigma, 1.0e-6, 0.0);
@@ -324,7 +333,7 @@ test_ncm_fit_covar_scale_step (void)
  * domain mu0 -+ 10 sigma the covariance is sigma^2 (relative error measured: 2.1e-11).
  */
 static void
-test_ncm_fit_covar_scale_domain (void)
+test_ncm_fit_covar_scale_domain (gconstpointer pdata)
 {
   const gdouble mu0   = 150.0;
   const gdouble sigma = TEST_NCM_FIT_COVAR_SIGMA;
@@ -339,6 +348,7 @@ test_ncm_fit_covar_scale_domain (void)
   ncm_vector_set (ub, 0, mu0 + 10.0 * sigma);
 
   fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+  ncm_fit_set_fisher_diff_method (fit, GPOINTER_TO_INT (pdata));
   ncm_diff_set_domain (ncm_fit_peek_diff (fit), lb, ub);
   ncm_fit_obs_fisher (fit);
 
@@ -352,10 +362,12 @@ test_ncm_fit_covar_scale_domain (void)
 
 /*
  * The steps are exact in the parameter: at mu0 = 1e7, 1e10 scales from the origin, the
- * covariance is sigma^2 (relative error measured: 5.4e-11).
+ * covariance is sigma^2 (relative error measured: 5.4e-11). The points of the spectral
+ * window are rounded to the doubles at 1e7, 1.9e-6 scales apart: its relative error is
+ * 7.4e-8.
  */
 static void
-test_ncm_fit_covar_scale_large_x (void)
+test_ncm_fit_covar_scale_large_x (gconstpointer pdata)
 {
   const gdouble mu0   = 1.0e7;
   const gdouble sigma = TEST_NCM_FIT_COVAR_SIGMA;
@@ -365,9 +377,10 @@ test_ncm_fit_covar_scale_large_x (void)
   _test_ncm_fit_covar_scale_new (&test, mu0, FALSE);
 
   fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+  ncm_fit_set_fisher_diff_method (fit, GPOINTER_TO_INT (pdata));
   ncm_fit_obs_fisher (fit);
 
-  ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, sigma * sigma, 1.0e-8, 0.0);
+  ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, sigma * sigma, (GPOINTER_TO_INT (pdata) == NCM_DIFF_METHOD_SPECTRAL) ? 1.0e-6 : 1.0e-8, 0.0);
   g_assert_cmpfloat (ncm_model_param_get (NCM_MODEL (test.model), 0), ==, mu0);
 
   ncm_fit_free (fit);
@@ -411,6 +424,81 @@ test_ncm_fit_covar_scale_accurate (void)
 }
 
 /*
+ * Two free parameters with the covariance sigma^2 [[1, 0.9], [0.9, 4]] and scales equal to
+ * their widths: the covariance of ncm_fit_obs_fisher is the one of the data, for the
+ * Richardson and for the spectral Hessian of NcmFit:fisher-diff-method (relative errors
+ * measured: 3.1e-11 and 1.4e-13).
+ */
+static void
+test_ncm_fit_covar_two_params (gconstpointer pdata)
+{
+  const gdouble sigma   = TEST_NCM_FIT_COVAR_SIGMA;
+  const gdouble mu0[2]  = {150.0, -3.0};
+  const gdouble C[2][2] = {
+    {
+      1.0, 0.9
+    }, {
+      0.9, 4.0
+    }
+  };
+  NcmDataGaussCovMVND *data = ncm_data_gauss_cov_mvnd_new (2);
+  NcmModelMVND *model       = ncm_model_mvnd_new (2);
+  NcmMSet *mset             = ncm_mset_new (NCM_MODEL (model), NULL, NULL);
+  NcmDataset *dset          = ncm_dataset_new_list (data, NULL);
+  NcmLikelihood *lh         = ncm_likelihood_new (dset);
+  NcmVector *mean           = ncm_vector_new (2);
+  NcmMatrix *cov            = ncm_matrix_new (2, 2);
+  NcmMatrix *covar;
+  NcmFit *fit;
+  guint i, j;
+
+  for (i = 0; i < 2; i++)
+  {
+    ncm_vector_set (mean, i, mu0[i]);
+
+    for (j = 0; j < 2; j++)
+      ncm_matrix_set (cov, i, j, C[i][j] * sigma * sigma);
+  }
+
+  ncm_data_gauss_cov_mvnd_set_cov_mean (data, mean, cov);
+
+  for (i = 0; i < 2; i++)
+  {
+    ncm_model_param_set_upper_bound (NCM_MODEL (model), i, mu0[i] + 50.0);
+    ncm_model_param_set_lower_bound (NCM_MODEL (model), i, mu0[i] - 50.0);
+    ncm_model_param_set_scale (NCM_MODEL (model), i, sqrt (C[i][i]) * sigma);
+    ncm_model_param_set (NCM_MODEL (model), i, mu0[i]);
+  }
+
+  ncm_mset_param_set_all_ftype (mset, NCM_PARAM_TYPE_FREE);
+
+  fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", lh, mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+  ncm_fit_set_fisher_diff_method (fit, GPOINTER_TO_INT (pdata));
+  ncm_fit_obs_fisher (fit);
+
+  covar = ncm_fit_state_peek_covar (ncm_fit_peek_state (fit));
+
+  for (i = 0; i < 2; i++)
+  {
+    for (j = 0; j < 2; j++)
+    {
+      ncm_assert_cmpdouble_e (ncm_matrix_get (covar, i, j), ==, C[i][j] * sigma * sigma, 1.0e-6, 0.0);
+    }
+
+    g_assert_cmpfloat (ncm_model_param_get (NCM_MODEL (model), i), ==, mu0[i]);
+  }
+
+  ncm_fit_free (fit);
+  ncm_vector_free (mean);
+  ncm_matrix_free (cov);
+  ncm_likelihood_free (lh);
+  ncm_dataset_free (dset);
+  ncm_mset_free (mset);
+  ncm_model_mvnd_free (model);
+  ncm_data_gauss_cov_mvnd_free (data);
+}
+
+/*
  * A scale a thousand times smaller than the width: the differences of -2 ln L are close
  * to its rounding, the error estimate of the Hessian exceeds the entry (measured: 1.64
  * times) and a warning names the parameter. The covariance is still sigma^2 (relative
@@ -433,6 +521,35 @@ test_ncm_fit_covar_hessian_estimate (void)
   g_test_assert_expected_messages ();
 
   ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, sigma * sigma, 1.0e-5, 0.0);
+
+  ncm_fit_free (fit);
+  _test_ncm_fit_covar_scale_free (&test);
+}
+
+/*
+ * With the spectral Hessian and a stated absolute precision of -2 ln L far above its
+ * values, the error estimate exceeds the entry and the warning names
+ * NcmDiff:func-abs-precision. The values have no such error and the covariance is
+ * sigma^2 (relative error measured: 2.5e-12).
+ */
+static void
+test_ncm_fit_covar_hessian_estimate_spectral (void)
+{
+  const gdouble sigma = TEST_NCM_FIT_COVAR_SIGMA;
+  TestNcmFitCovarScale test;
+  NcmFit *fit;
+
+  _test_ncm_fit_covar_scale_new (&test, 150.0, FALSE);
+
+  fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", test.lh, test.mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+  ncm_fit_set_fisher_diff_method (fit, NCM_DIFF_METHOD_SPECTRAL);
+  ncm_diff_set_func_abs_precision (ncm_fit_peek_diff (fit), 1.0e6);
+
+  g_test_expect_message ("NUMCOSMO", G_LOG_LEVEL_WARNING, "*error estimate of the Hessian of -2lnL with respect to `NcmModelMVND:mu_0'*less precise than NcmDiff:func-abs-precision*");
+  ncm_fit_obs_fisher (fit);
+  g_test_assert_expected_messages ();
+
+  ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, sigma * sigma, 1.0e-8, 0.0);
 
   ncm_fit_free (fit);
   _test_ncm_fit_covar_scale_free (&test);

@@ -40,6 +40,7 @@ project:
     - theory/ncm/spline/spline_func.qmd
     - theory/ncm/spline/hermite.qmd
     - benchmarks/ccl_background.qmd
+    - benchmarks/ccl_halo_bias.qmd
     - benchmarks/ccl_mass_function.qmd
     - benchmarks/ccl_power_spectrum.qmd
     - benchmarks/ccl_two_point.qmd
@@ -262,6 +263,8 @@ website:
             text: "CCL Background"
           - href: benchmarks/ccl_mass_function.qmd
             text: "CCL Halo Mass Function"
+          - href: benchmarks/ccl_halo_bias.qmd
+            text: "CCL Halo Bias"
           - href: benchmarks/ccl_power_spectrum.qmd
             text: "CCL Power Spectrum"
           - href: benchmarks/ccl_two_point.qmd
