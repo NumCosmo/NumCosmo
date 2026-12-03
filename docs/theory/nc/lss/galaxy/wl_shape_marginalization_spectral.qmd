@@ -213,7 +213,9 @@ $\sigma_\mathrm{noise}$ is small. The peak is searched on one ray.
 The edges are those of [[numcosmo-math|ncm_spectral_polar_peak_edges]] for a peak at
 $(r_*, \theta_0)$ with the radial half width
 $L \equiv \sigma_\mathrm{noise} \min (J_1, J_2)$ and the angular half width $L / r_*$, with
-the default `min-radial-panels`, 2. They cover the whole disk.
+`edge-ratio` 8 (the default of [[numcosmo-math|NcmSpectralPolar]] is 4) and the default
+`min-radial-panels`, 2. They cover the whole disk. The panel next to the peak, from $L$ to
+$8 L$, reaches the distance where the noise factor is $e^{-32}$ of its peak.
 
 The scan places the panels and sets $d_0$. It does not decide what is integrated: every
 panel is accepted by the test of [[numcosmo-math|NcmSpectralPolar]], and a panel where
@@ -391,7 +393,8 @@ change of the rows of the catalog, as a resample, drops its tables.
   [The Test](../../../ncm/algebra/spectral_tensor.qmd#the-test) is at most
   [[numcosmo|NcGalaxyShapeFactorSpectral:interp-abstol]], the absolute tolerance of the
   construction, in the units of $\ln P$. The relative tolerance is zero. The values at the
-  points are those of the integral at `reltol`.
+  points are those of the fixed grid described below and, for a galaxy that does not take
+  it, those of the integral at `reltol`.
 - Stored coefficients: the coefficients of highest index are removed from each panel while
   their $\ell_1$ norm is at most $f$ times `interp-abstol`
   ([Stored Coefficients](../../../ncm/algebra/spectral_tensor.qmd#stored-coefficients)),
@@ -413,7 +416,7 @@ change of the rows of the catalog, as a resample, drops its tables.
   $\sigma$ of a few hundredths is such a case. The default bounds are chosen for this,
   $[1, 4]$ for $\alpha$ and $\beta$ of the Beta population and $[0.2, 1]$ for $\sigma$ of
   the truncated Gaussian, where the mean of $|\chi_I|$ goes from 0.25 to 0.63.
-- One integral per shear: with
+- One integral per shear: in a table built with the adaptive integrals and
   [[numcosmo|NcGalaxyShapeFactorSpectral:interp-pop-one-integral]] (default on), the values
   at the population points of one call of the builder come from one integral per shear. In
   Eq. (5) the population enters through the exponents $a$ and $b$ and through
@@ -431,6 +434,29 @@ change of the rows of the catalog, as a resample, drops its tables.
   those of the population at the center. They do not resolve the integrand of a population
   whose density differs from it by many orders of magnitude, so the bounds must not contain
   such populations.
+- Fixed grid: with [[numcosmo|NcGalaxyShapeFactorSpectral:interp-fixed-tol]] positive
+  (default $10^{-10}$), Eq. (5) is computed on one grid of $\zeta$ for every shear of the
+  table: $K$ equal radial panels of $[0, 1]$ times $n_\theta$ angles $2\pi j / n_\theta$ with
+  equal weights. In $\zeta$ the two ends of the density of $r$ stay at $r = 0$ and $r = 1$
+  for every shear, and only the noise factor depends on $g$; it is analytic in $g$ for
+  $|g| < 1$, so the quadrature error of the grid is an analytic function of $g$ there.
+  Without population variables each panel holds a Gauss--Jacobi rule of 12 points, with the
+  exponent $a$ on the first panel, $b$ on the last (both when $K = 1$) and 0 on the others.
+  With population variables each panel holds 24 Chebyshev points, whose weights against
+  $r^a (1 - r)^b$ are those of the interpolating polynomial. These points do not depend on
+  the population: for
+  each shear the sums over $\theta$ at each radius are computed once, and each population
+  point of the call is one sum over the radii with its own weights. The grid of a galaxy is
+  chosen once, at nine test shears: the ends and the midpoint of the ranges of $\rho$ and
+  $\psi$ of the table. The number $K$ starts at
+  $2^{\lfloor \log_2 (0.4 / \sigma_\mathrm{noise}) \rfloor}$, between 1 and 64, and $n_\theta$
+  at 16. They double until $\ln P$ on the grid kept, $K$ panels and $n_\theta / 2$ angles,
+  differs at every test shear by at most the tolerance from $\ln P$ with $n_\theta$ angles
+  and from $\ln P$ with $2 K$ panels. With population variables the choice is repeated for
+  the populations at the corners (for at most three variables) and at the center of their
+  box, each starting from the grid of the one before. The two differences are not evaluated
+  at other shears. A galaxy whose region reaches $|g| > 0.9$, or whose grid would exceed
+  $2^{16}$ points, takes the adaptive integrals; so does every galaxy with the tolerance 0.
 - Compression: a table with population variables is compressed after its build. Each of
   its panels is replaced by a Tucker panel when one holds fewer numbers and changes
   $\ln P$ by at most $f_\mathrm{c}$ times `interp-abstol`
@@ -448,8 +474,9 @@ change of the rows of the catalog, as a resample, drops its tables.
   population variables is never compressed.
 
 A table holds for the $\epsilon_\mathrm{obs}$ and $\sigma_\mathrm{noise}$ of its galaxy and
-for the `reltol`, `interp-g-max`, `interp-abstol`, `interp-min-radial-panels`,
-`interp-trim-frac`, the values of the fixed parameters of the population, the set of its
+for the `reltol`, `interp-g-max`, `interp-abstol`, `interp-fixed-tol`,
+`interp-min-radial-panels`, `interp-trim-frac`, the values of the fixed parameters of the
+population, the set of its
 free parameters and their bounds it was built with, and, with population variables, for
 `interp-pop-level-min`, `interp-pop-level-cap`, `interp-pop-one-integral` and
 `interp-compress-frac`. A change of a free parameter inside its bounds uses the same table;
@@ -457,9 +484,9 @@ any other difference aborts the evaluation, and the table must be built again. I
 the one it was built with. A table without
 population variables computes of the order of $10^3$ integrals. One with population
 variables needs that number of values at each point of the grids of the population, at least
-$5^d$ points for $d$ free parameters at the default `interp-pop-level-min`; with
-`interp-pop-one-integral` the population points of a call take one integral per shear, and
-without it one integral each. A table replaces the integrals of the shears at which the
+$5^d$ points for $d$ free parameters at the default `interp-pop-level-min`; with the
+adaptive integrals and `interp-pop-one-integral` the population points of a call take one
+integral per shear, and without it one integral each. A table replaces the integrals of the shears at which the
 galaxy is evaluated while it holds, so it reduces the cost when these outnumber the
 integrals of its build.
 
@@ -499,14 +526,14 @@ $|\ln P - \ln P_\mathrm{Arb}|$ per convention is:
 | `reltol` | `TRACE` | `TRACE_DET` |
 |---|---|---|
 | $10^{-3}$ | $5.5 \times 10^{-6}$ | $5.0 \times 10^{-7}$ |
-| $10^{-4}$ | $8.6 \times 10^{-8}$ | $2.2 \times 10^{-7}$ |
-| $10^{-5}$ (default) | $6.9 \times 10^{-9}$ | $3.9 \times 10^{-9}$ |
+| $10^{-4}$ | $6.3 \times 10^{-8}$ | $2.2 \times 10^{-7}$ |
+| $10^{-5}$ (default) | $6.9 \times 10^{-9}$ | $2.3 \times 10^{-9}$ |
 
 No point failed. The tolerance bounds the change of the interpolant between grids, which
 is why the differences are below it. The points with
 $(|\epsilon_\mathrm{obs}| - 1) / \sigma_\mathrm{noise} > 8$ are observations more than
 eight noise standard deviations outside the disk; at the 3,057 certified ones the largest
-difference at the default `reltol` is $2.5 \times 10^{-10}$, and at the 2,904 certified
+difference at the default `reltol` is $2.7 \times 10^{-10}$, and at the 2,904 certified
 points with $|g| = 1$ it is $2.9 \times 10^{-11}$. The unit test compares 23 certified
 points, six of them at a complex $g$ not aligned with $\epsilon_\mathrm{obs}$, within
 $10^{-7}$. The acceptance test `test_nc_galaxy_shape_factor_spectral_cert.c` compares all
