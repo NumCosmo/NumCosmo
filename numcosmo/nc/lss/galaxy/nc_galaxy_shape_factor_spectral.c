@@ -178,6 +178,9 @@
 #include <gsl/gsl_integration.h>
 #include <string.h>
 #include <complex.h>
+
+/* The widest vector of doubles (AVX-512): eval_nodes pads its point loop to a multiple of it */
+#define NC_GALAXY_SHAPE_FACTOR_SPECTRAL_SIMD_PAD 8
 #endif /* NUMCOSMO_GIR_SCAN */
 
 /* The radii of the scan of the ray: a uniform grid, the two ends, and the peak of the noise */
@@ -1400,7 +1403,8 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
   _nc_galaxy_shape_factor_spectral_interp_check (gsfs, pop, data, epsilon_obs_1, epsilon_obs_2);
   g_max2 = gsl_pow_2 (ldata->g_max);
 
-  g_array_set_size (work->g_arr, 2 * n);
+  /* Room for the padding of the point loop below to a multiple of NC_GALAXY_SHAPE_FACTOR_SPECTRAL_SIMD_PAD */
+  g_array_set_size (work->g_arr, 2 * (n + NC_GALAXY_SHAPE_FACTOR_SPECTRAL_SIMD_PAD));
   g_array_set_size (work->j_arr, n);
   g_buf = &g_array_index (work->g_arr, gdouble, 0);
   j_buf = &g_array_index (work->j_arr, guint, 0);
@@ -1455,19 +1459,29 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
 
   if (m_in > 0)
   {
+    /*
+     * The loop runs over m rounded up to a multiple of the widest vector (zero shears fill
+     * the padding), so every point takes the vector atan2: the iterations left after the
+     * vector body would call the one of libm, several times slower, and with tens of
+     * points per galaxy they are a large part of the loop.
+     */
     const guint m       = m_in;
+    const guint m_pad   = (m + NC_GALAXY_SHAPE_FACTOR_SPECTRAL_SIMD_PAD - 1) / NC_GALAXY_SHAPE_FACTOR_SPECTRAL_SIMD_PAD * NC_GALAXY_SHAPE_FACTOR_SPECTRAL_SIMD_PAD;
     const gdouble cos_e = ldata->cos_e;
     const gdouble sin_e = ldata->sin_e;
     const gdouble g_c   = ldata->g_c;
     const gdouble *g    = &g_array_index (work->g_arr, gdouble, 0);
     gdouble *x;
 
-    g_array_set_size (work->x_arr, 2 * m);
+    for (q = 2 * m; q < 2 * m_pad; q++)
+      g_buf[q] = 0.0;
+
+    g_array_set_size (work->x_arr, 2 * m_pad);
     x = &g_array_index (work->x_arr, gdouble, 0);
 
     #pragma omp simd
 
-    for (q = 0; q < m; q++)
+    for (q = 0; q < m_pad; q++)
     {
       const gdouble gf_1 = g[2 * q] * cos_e + g[2 * q + 1] * sin_e - g_c;
       const gdouble gf_2 = g[2 * q + 1] * cos_e - g[2 * q] * sin_e;
@@ -1476,6 +1490,7 @@ _nc_galaxy_shape_factor_spectral_eval_nodes (NcGalaxyShapeFactorIntrinsic *gsfi,
       x[2 * q + 1] = atan2 (fabs (gf_2), gf_1);
     }
 
+    g_array_set_size (work->x_arr, 2 * m);
     ncm_spectral_tensor_eval_slice_array (ldata->st, work->x_pop, work->x_arr, &work->f_arr);
 
     for (q = 0; q < m; q++)
