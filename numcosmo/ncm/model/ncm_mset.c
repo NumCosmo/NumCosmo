@@ -67,6 +67,7 @@
 #include "build_cfg.h"
 
 #include "ncm/model/ncm_mset.h"
+#include "ncm/model/ncm_model_private.h"
 #include "ncm/core/ncm_serialize.h"
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_util.h"
@@ -1155,6 +1156,8 @@ _ncm_mset_set_pos_intern (NcmMSet *mset, NcmModel *model, guint stackpos_id, GEr
     GArray *fpi_array;
     NcmMSetItem *item0;
     guint i;
+
+    _ncm_model_check_ready (model);
 
     if ((stackpos_id > 0) && !(NCM_MODEL_GET_CLASS (model)->can_stack))
     {
@@ -2519,6 +2522,10 @@ ncm_mset_param_set_vector (NcmMSet *mset, NcmVector *params)
 
   g_assert_cmpuint (ncm_vector_len (params), ==, ncm_mset_total_len (mset));
 
+  /* One batch for each host: every model is written before any conversion runs. */
+  for (i = 0; i < self->model_array->len; i++)
+    _ncm_model_batch_begin (((NcmMSetItem *) g_ptr_array_index (self->model_array, i))->model);
+
   for (i = 0; i < self->model_array->len; i++)
   {
     NcmMSetItem *item = g_ptr_array_index (self->model_array, i);
@@ -2536,6 +2543,9 @@ ncm_mset_param_set_vector (NcmMSet *mset, NcmVector *params)
       j += item->added_total_params;
     }
   }
+
+  for (i = 0; i < self->model_array->len; i++)
+    _ncm_model_batch_end (((NcmMSetItem *) g_ptr_array_index (self->model_array, i))->model);
 }
 
 /**
@@ -2645,8 +2655,15 @@ ncm_mset_param_set_pi (NcmMSet *mset, NcmMSetPIndex *pi, const gdouble *x, guint
 {
   guint fpi;
 
+  /* One batch for each host: every parameter is written before any conversion runs. */
+  for (fpi = 0; fpi < n; fpi++)
+    _ncm_model_batch_begin (ncm_mset_peek (mset, pi[fpi].mid));
+
   for (fpi = 0; fpi < n; fpi++)
     ncm_mset_param_set (mset, pi[fpi].mid, pi[fpi].pid, x[fpi]);
+
+  for (fpi = 0; fpi < n; fpi++)
+    _ncm_model_batch_end (ncm_mset_peek (mset, pi[fpi].mid));
 }
 
 /**
@@ -2720,40 +2737,25 @@ ncm_mset_fparams_get_vector_offset (NcmMSet *mset, NcmVector *x, guint offset)
 }
 
 /*
- * Calls ncm_model_params_update() (hence any attached reparam's new2old)
- * once for every model in @self->mid_array, after a full batch of raw
- * values has already been written into every model's own vector (by the
- * ncm_mset_param_set0() loop that always runs immediately before this).
- *
- * Processes non-submodel models first, then submodels -- required so that
- * a submodel's reparam (if it reads its host via ncm_model_peek_host())
- * always sees the host's own already-updated state, never a value that's
- * about to change later in the same batch. mid_array's own order is sorted
- * by class-registration id, unrelated to the host/submodel relationship,
- * so this can't be relied on without the explicit two-pass split below.
- * A submodel of a submodel has no order relative to its host.
+ * Completes the writes of the ncm_mset_param_set0() loop that runs before this call:
+ * ncm_model_params_update() on every model with a free parameter, inside one batch for
+ * each host. A host and its submodels are then updated in one pass, each
+ * reparametrization converted once and after the models it reads.
  */
 static void
 _ncm_mset_fparams_update_models (NcmMSet *mset)
 {
   NcmMSetPrivate * const self = ncm_mset_get_instance_private (mset);
-  guint fpi;
+  guint i;
 
-  for (fpi = 0; fpi < self->mid_array->len; fpi++)
-  {
-    NcmModel *model = ncm_mset_peek (mset, g_array_index (self->mid_array, NcmModelID, fpi));
+  for (i = 0; i < self->mid_array->len; i++)
+    _ncm_model_batch_begin (ncm_mset_peek (mset, g_array_index (self->mid_array, NcmModelID, i)));
 
-    if (!ncm_model_is_submodel (model))
-      ncm_model_params_update (model);
-  }
+  for (i = 0; i < self->mid_array->len; i++)
+    ncm_model_params_update (ncm_mset_peek (mset, g_array_index (self->mid_array, NcmModelID, i)));
 
-  for (fpi = 0; fpi < self->mid_array->len; fpi++)
-  {
-    NcmModel *model = ncm_mset_peek (mset, g_array_index (self->mid_array, NcmModelID, fpi));
-
-    if (ncm_model_is_submodel (model))
-      ncm_model_params_update (model);
-  }
+  for (i = 0; i < self->mid_array->len; i++)
+    _ncm_model_batch_end (ncm_mset_peek (mset, g_array_index (self->mid_array, NcmModelID, i)));
 }
 
 /**

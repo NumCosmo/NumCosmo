@@ -34,6 +34,7 @@
  */
 
 #include "nc/reion/nc_hireion_camb_reparam_tau.h"
+#include "nc/bbn/nc_bbn.h"
 #include "nc/reion/nc_hireion_camb.h"
 
 G_DEFINE_TYPE (NcHIReionCambReparamTau, nc_hireion_camb_reparam_tau, NCM_TYPE_REPARAM)
@@ -56,6 +57,10 @@ nc_hireion_camb_reparam_tau_constructed (GObject *object)
                                      NC_HICOSMO_DEFAULT_PARAMS_ABSTOL, 0.0, NCM_PARAM_TYPE_FIXED);
 
     ncm_reparam_set_compat_type (NCM_REPARAM (reparam_tau), NC_TYPE_HIREION_CAMB);
+
+    /* The optical depth reads the cosmology and, through it, the helium fraction of NcBBN. */
+    ncm_reparam_add_input_model (NCM_REPARAM (reparam_tau), nc_hicosmo_id ());
+    ncm_reparam_add_input_model (NCM_REPARAM (reparam_tau), nc_bbn_id ());
   }
 }
 
@@ -86,8 +91,9 @@ nc_hireion_camb_reparam_tau_class_init (NcHIReionCambReparamTauClass *klass)
   object_class->dispose     = &nc_hireion_camb_reparam_tau_dispose;
   object_class->finalize    = &nc_hireion_camb_reparam_tau_finalize;
 
-  reparam_class->old2new = &_nc_hireion_camb_reparam_tau_old2new;
-  reparam_class->new2old = &_nc_hireion_camb_reparam_tau_new2old;
+  reparam_class->old2new       = &_nc_hireion_camb_reparam_tau_old2new;
+  reparam_class->new2old       = &_nc_hireion_camb_reparam_tau_new2old;
+  reparam_class->requires_host = TRUE;
 }
 
 static gboolean

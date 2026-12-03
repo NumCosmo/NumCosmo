@@ -57,6 +57,7 @@ struct _NcmReparamClass
   GObjectClass parent_class;
   NcmReparamV old2new;
   NcmReparamV new2old;
+  gboolean requires_host;
 
   /* Padding to allow adding up to 16 more virtual functions without breaking ABI. */
   gpointer padding[16];
@@ -68,6 +69,11 @@ void ncm_reparam_clear (NcmReparam **reparam);
 
 void ncm_reparam_set_compat_type (NcmReparam *reparam, GType compat_type);
 GType ncm_reparam_get_compat_type (NcmReparam *reparam);
+
+void ncm_reparam_add_input_model (NcmReparam *reparam, gint32 mid);
+guint ncm_reparam_get_input_models_len (NcmReparam *reparam);
+gint32 ncm_reparam_get_input_model (NcmReparam *reparam, guint i);
+gboolean ncm_reparam_requires_host (NcmReparam *reparam);
 
 void ncm_reparam_old2new (NcmReparam *reparam, struct _NcmModel *model);
 void ncm_reparam_new2old (NcmReparam *reparam, struct _NcmModel *model);

@@ -254,6 +254,7 @@
 #include "nc/recomb/nc_recomb_seager.h"
 #include "nc/reion/nc_hireion.h"
 #include "nc/reion/nc_hireion_camb.h"
+#include "nc/reion/nc_hireion_camb_reparam_tau.h"
 #include "nc/powspec/nc_powspec_ml_cbe.h"
 #include "nc/powspec/nc_powspec_ml_spline.h"
 #include "nc/powspec/nc_powspec_ml_transfer.h"
@@ -1118,6 +1119,7 @@ ncm_cfg_register_objects (void)
 
   ncm_cfg_register_obj (NC_TYPE_HIREION);
   ncm_cfg_register_obj (NC_TYPE_HIREION_CAMB);
+  ncm_cfg_register_obj (NC_TYPE_HIREION_CAMB_REPARAM_TAU);
 
   ncm_cfg_register_obj (NC_TYPE_POWSPEC_ML);
   ncm_cfg_register_obj (NC_TYPE_POWSPEC_ML_SPLINE);

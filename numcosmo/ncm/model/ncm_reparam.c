@@ -32,7 +32,12 @@
  * and ncm_reparam_new2old()). Each new parameter may carry its own #NcmSParam
  * description (ncm_reparam_set_param_desc()), found by name with
  * ncm_reparam_index_from_name(); the names are unique. A reparametrization applies
- * to models of NcmReparam:compat-type (see ncm_model_set_reparam()).
+ * to models of NcmReparam:compat-type (see ncm_model_set_reparam()). An implementation
+ * whose conversion reads other models declares them with ncm_reparam_add_input_model().
+ * An implementation whose conversion reads the host of the model sets the class field
+ * requires_host (ncm_reparam_requires_host()); a model without a host keeps such a
+ * reparametrization, given as its NcmModel:reparam property, until it is attached to a
+ * host and that host is constructed.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -54,6 +59,8 @@ typedef struct _NcmReparamPrivate
   NcmObjDictInt *sparams;
   GHashTable *sparams_name_id;
   GType compat_type;
+  GArray *input_mids;
+  gboolean input_mids_read;
 } NcmReparamPrivate;
 
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (NcmReparam, ncm_reparam, G_TYPE_OBJECT)
@@ -76,6 +83,8 @@ ncm_reparam_init (NcmReparam *reparam)
   self->new_params      = NULL;
   self->sparams_name_id = g_hash_table_new_full (&g_str_hash, &g_str_equal, &g_free, NULL);
   self->compat_type     = G_TYPE_INVALID;
+  self->input_mids      = g_array_new (FALSE, FALSE, sizeof (gint32));
+  self->input_mids_read = FALSE;
 }
 
 static void
@@ -188,6 +197,7 @@ _ncm_reparam_finalize (GObject *object)
 
   g_clear_pointer (&self->sparams_name_id, g_hash_table_unref);
   g_clear_pointer (&self->sparams, ncm_obj_dict_int_unref);
+  g_clear_pointer (&self->input_mids, g_array_unref);
   ncm_vector_clear (&self->new_params);
 
   /* Chain up : end */
@@ -243,8 +253,9 @@ ncm_reparam_class_init (NcmReparamClass *klass)
                                                         g_type_name (NCM_TYPE_MODEL),
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
-  klass->old2new = NULL;
-  klass->new2old = NULL;
+  klass->old2new       = NULL;
+  klass->new2old       = NULL;
+  klass->requires_host = FALSE;
 }
 
 /**
@@ -313,6 +324,89 @@ ncm_reparam_get_compat_type (NcmReparam *reparam)
   NcmReparamPrivate * const self = ncm_reparam_get_instance_private (reparam);
 
   return self->compat_type;
+}
+
+/**
+ * ncm_reparam_add_input_model:
+ * @reparam: a #NcmReparam
+ * @mid: a model id (#NcmModelID)
+ *
+ * For implementations whose conversion reads another model: declares that
+ * ncm_reparam_new2old() reads the model of id @mid, which is the host of the
+ * reparametrized model or another submodel of that host. A change of the parameters of a
+ * declared model reruns ncm_reparam_new2old(), see ncm_model_params_update(). To be called
+ * in the `constructed` method of the implementation: it aborts after the declared ids
+ * were read with ncm_reparam_get_input_models_len(). An id already declared is ignored.
+ */
+void
+ncm_reparam_add_input_model (NcmReparam *reparam, gint32 mid)
+{
+  NcmReparamPrivate * const self = ncm_reparam_get_instance_private (reparam);
+  guint i;
+
+  if (self->input_mids_read)
+    g_error ("ncm_reparam_add_input_model: the input models of `%s' were already read.",
+             G_OBJECT_TYPE_NAME (reparam));
+
+  for (i = 0; i < self->input_mids->len; i++)
+  {
+    if (g_array_index (self->input_mids, gint32, i) == mid)
+      return;
+  }
+
+  g_array_append_val (self->input_mids, mid);
+}
+
+/**
+ * ncm_reparam_get_input_models_len:
+ * @reparam: a #NcmReparam
+ *
+ * Reads the number of models declared with ncm_reparam_add_input_model(). After this
+ * call the declared ids are fixed.
+ *
+ * Returns: the number of declared input models
+ */
+guint
+ncm_reparam_get_input_models_len (NcmReparam *reparam)
+{
+  NcmReparamPrivate * const self = ncm_reparam_get_instance_private (reparam);
+
+  self->input_mids_read = TRUE;
+
+  return self->input_mids->len;
+}
+
+/**
+ * ncm_reparam_get_input_model:
+ * @reparam: a #NcmReparam
+ * @i: index of the declared input model, smaller than ncm_reparam_get_input_models_len()
+ *
+ * Returns: the model id (#NcmModelID) of the @i-th declared input model
+ */
+gint32
+ncm_reparam_get_input_model (NcmReparam *reparam, guint i)
+{
+  NcmReparamPrivate * const self = ncm_reparam_get_instance_private (reparam);
+
+  g_assert_cmpuint (i, <, self->input_mids->len);
+
+  return g_array_index (self->input_mids, gint32, i);
+}
+
+/**
+ * ncm_reparam_requires_host:
+ * @reparam: a #NcmReparam
+ *
+ * Whether the conversions of @reparam read the host of the model, set by the class
+ * field requires_host of its implementation. ncm_model_set_reparam() refuses such a
+ * reparametrization on a model without a host.
+ *
+ * Returns: %TRUE if the class of @reparam requires a host
+ */
+gboolean
+ncm_reparam_requires_host (NcmReparam *reparam)
+{
+  return NCM_REPARAM_GET_CLASS (reparam)->requires_host;
 }
 
 /**

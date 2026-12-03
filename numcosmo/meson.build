@@ -351,6 +351,7 @@ ncm_headers_internal = files(
     'ncm/core/ncm_serialize_private.h',
     'ncm/core/ncm_vmath_private.h',
     'ncm/data/ncm_data_private.h',
+    'ncm/model/ncm_model_private.h',
     'ncm/mpi/ncm_mpi_slave.h',
     'ncm/spline/ncm_bspline_private.h',
     'ncm/stats/ncm_stats_dist_kde_private.h',
