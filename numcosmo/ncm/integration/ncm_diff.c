@@ -89,6 +89,7 @@
 
 #include "ncm/integration/ncm_diff.h"
 #include "ncm/algebra/ncm_spectral_private.h"
+#include "ncm/algebra/ncm_spectral_diff2d.h"
 #include "ncm/core/ncm_memory_pool.h"
 #include "ncm/core/ncm_cfg.h"
 
@@ -107,6 +108,7 @@ typedef struct _NcmDiffPrivate
   gdouble ini_h;
   gboolean dual_series;
   gdouble spectral_window;
+  gdouble spectral_reltol;
   NcmVector *lb;
   NcmVector *ub;
   gboolean domain_warnings;
@@ -138,6 +140,7 @@ enum
   PROP_SPECTRAL_WINDOW,
   PROP_DOMAIN_WARNINGS,
   PROP_FUNC_ABS_PRECISION,
+  PROP_SPECTRAL_RELTOL,
   PROP_SIZE,
 };
 
@@ -164,6 +167,7 @@ ncm_diff_init (NcmDiff *diff)
   self->ini_h           = 0.0;
   self->dual_series     = FALSE;
   self->spectral_window = 0.0;
+  self->spectral_reltol = 0.0;
   self->lb              = NULL;
   self->ub              = NULL;
   self->domain_warnings = FALSE;
@@ -214,6 +218,9 @@ _ncm_diff_set_property (GObject *object, guint prop_id, const GValue *value, GPa
     case PROP_FUNC_ABS_PRECISION:
       ncm_diff_set_func_abs_precision (diff, g_value_get_double (value));
       break;
+    case PROP_SPECTRAL_RELTOL:
+      ncm_diff_set_spectral_reltol (diff, g_value_get_double (value));
+      break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -255,6 +262,9 @@ _ncm_diff_get_property (GObject *object, guint prop_id, GValue *value, GParamSpe
       break;
     case PROP_FUNC_ABS_PRECISION:
       g_value_set_double (value, ncm_diff_get_func_abs_precision (diff));
+      break;
+    case PROP_SPECTRAL_RELTOL:
+      g_value_set_double (value, ncm_diff_get_spectral_reltol (diff));
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -380,6 +390,13 @@ ncm_diff_class_init (NcmDiffClass *klass)
                                                         NULL,
                                                         "Absolute precision of the values of f",
                                                         0.0, G_MAXDOUBLE, 0.0,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+  g_object_class_install_property (object_class,
+                                   PROP_SPECTRAL_RELTOL,
+                                   g_param_spec_double ("spectral-reltol",
+                                                        NULL,
+                                                        "Relative tolerance of the spectral Hessian",
+                                                        0.0, 1.0, 0.0,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 }
 
@@ -971,6 +988,41 @@ ncm_diff_get_spectral_window (NcmDiff *diff)
 }
 
 /**
+ * ncm_diff_set_spectral_reltol:
+ * @diff: a #NcmDiff
+ * @spectral_reltol: the relative tolerance of the spectral Hessian
+ *
+ * Sets the relative tolerance of ncm_diff_sc_Hessian_N_to_1(): with 0, the default,
+ * each pair of coordinates is refined to its noise estimates, and a larger value takes
+ * fewer function evaluations. Requires $0 \leq$ @spectral_reltol $\leq 1$.
+ */
+void
+ncm_diff_set_spectral_reltol (NcmDiff *diff, const gdouble spectral_reltol)
+{
+  NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
+
+  g_assert_cmpfloat (spectral_reltol, >=, 0.0);
+  g_assert_cmpfloat (spectral_reltol, <=, 1.0);
+  self->spectral_reltol = spectral_reltol;
+}
+
+/**
+ * ncm_diff_get_spectral_reltol:
+ * @diff: a #NcmDiff
+ *
+ * Gets the relative tolerance of the spectral Hessian, see ncm_diff_set_spectral_reltol().
+ *
+ * Returns: the relative tolerance of the spectral Hessian.
+ */
+gdouble
+ncm_diff_get_spectral_reltol (NcmDiff *diff)
+{
+  NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
+
+  return self->spectral_reltol;
+}
+
+/**
  * ncm_diff_log_central_tables:
  * @diff: a #NcmDiff
  *
@@ -1375,6 +1427,11 @@ struct _NcmDiffWork
   gdouble *sc_tr_coeffs;
   NcmSpectral *sc_spectral;
   GArray *sc_est;
+  NcmSpectralDiff2D *sc_diff2d;
+  GArray *sc_R;
+  GArray *sc_edge;
+  GArray *sc_deriv;
+  GArray *sc_deriv_err;
 };
 
 G_DEFINE_BOXED_TYPE (NcmDiffWork, ncm_diff_work, ncm_diff_work_ref, ncm_diff_work_unref)
@@ -1463,6 +1520,11 @@ ncm_diff_work_unref (NcmDiffWork *work)
     g_clear_pointer (&work->sc_tr_coeffs, fftw_free);
     ncm_spectral_clear (&work->sc_spectral);
     g_clear_pointer (&work->sc_est, g_array_unref);
+    ncm_spectral_diff2d_clear (&work->sc_diff2d);
+    g_clear_pointer (&work->sc_R, g_array_unref);
+    g_clear_pointer (&work->sc_edge, g_array_unref);
+    g_clear_pointer (&work->sc_deriv, g_array_unref);
+    g_clear_pointer (&work->sc_deriv_err, g_array_unref);
     g_free (work);
   }
 }
@@ -3765,14 +3827,47 @@ _ncm_diff_sc_scan_window (NcmDiffSCData *data, const gdouble x, const gdouble R0
   return R_best;
 }
 
-static GArray *_ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
+/*
+ * The half-widths of coordinate a at x for the spectral drivers. With the scales of the
+ * caller, s = scale[a]: the outward search starts at ini_h s and the window is at most
+ * spectral_window s. Without them the search starts at ini_h |x| (ini_h at x = 0), jumps
+ * to ini_h max (1, |x|) when the first probe is at the rounding level, and the window is
+ * at most spectral_window max (1, |x|).
+ */
+static gdouble
+_ncm_diff_sc_R0 (NcmDiffPrivate *self, const gdouble *scale, const guint a, const gdouble x)
+{
+  const gdouble base = (scale != NULL) ? scale[a] : ((x == 0.0) ? 1.0 : fabs (x));
+
+  return GSL_MAX (self->ini_h * base, GSL_DBL_MIN);
+}
+
+static gdouble
+_ncm_diff_sc_R_jump (NcmDiffPrivate *self, const gdouble *scale, const guint a, const gdouble x)
+{
+  return self->ini_h * ((scale != NULL) ? scale[a] : GSL_MAX (1.0, fabs (x)));
+}
+
+/* Largest half-width: the smaller of half the room in the domain, stored in lo and hi, and the largest window. */
+static gdouble
+_ncm_diff_sc_cap (NcmDiffPrivate *self, const gdouble *scale, const guint a, const gdouble x, gdouble *lo, gdouble *hi)
+{
+  gdouble cap;
+
+  _ncm_diff_room (self, a, x, lo, hi);
+  cap = GSL_MIN (GSL_MIN (lo[0], hi[0]) * 0.5, self->spectral_window * ((scale != NULL) ? scale[a] : GSL_MAX (1.0, fabs (x))));
+
+  return GSL_MIN (cap, GSL_DBL_MAX * 0.25);
+}
+
+static GArray *_ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
 
 static GArray *
-_ncm_diff_sc_dn (NcmDiff *diff, const guint order, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+_ncm_diff_sc_dn (NcmDiff *diff, const guint order, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   NcmDiffWork **work_ptr      = ncm_memory_pool_get (self->work_pool);
-  GArray *df                  = _ncm_diff_sc_dn_work (diff, *work_ptr, order, x_a, dim, f, user_data, Eerr);
+  GArray *df                  = _ncm_diff_sc_dn_work (diff, *work_ptr, order, x_a, scale_a, dim, f, user_data, Eerr);
 
   ncm_memory_pool_return (work_ptr);
 
@@ -3780,10 +3875,11 @@ _ncm_diff_sc_dn (NcmDiff *diff, const guint order, GArray *x_a, const guint dim,
 }
 
 static GArray *
-_ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+_ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
   NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
   const guint nvar            = x_a->len;
+  const gdouble *scale        = (scale_a != NULL) ? &g_array_index (scale_a, gdouble, 0) : NULL;
   GArray *df                  = g_array_new (FALSE, FALSE, sizeof (gdouble));
   gboolean fallback           = FALSE;
   NcmDiffSCData data;
@@ -3831,9 +3927,8 @@ _ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArra
   for (a = 0; a < nvar; a++)
   {
     const gdouble x      = g_array_index (x_a, gdouble, a);
-    const gdouble scale  = (x == 0.0) ? 1.0 : fabs (x);
-    const gdouble R0     = GSL_MAX (self->ini_h * scale, GSL_DBL_MIN);
-    const gdouble R_jump = self->ini_h * GSL_MAX (1.0, scale);
+    const gdouble R0     = _ncm_diff_sc_R0 (self, scale, a, x);
+    const gdouble R_jump = _ncm_diff_sc_R_jump (self, scale, a, x);
     gdouble lo, hi, cap, seed;
     gdouble R;
     guint N_cur = 0;
@@ -3841,9 +3936,7 @@ _ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArra
 
     data.a = a;
 
-    _ncm_diff_room (self, a, x, &lo, &hi);
-    cap = GSL_MIN (GSL_MIN (lo, hi) * 0.5, self->spectral_window * GSL_MAX (1.0, scale));
-    cap = GSL_MIN (cap, GSL_DBL_MAX * 0.25);
+    cap = _ncm_diff_sc_cap (self, scale, a, x, &lo, &hi);
 
     if (!(cap > 0.0))
     {
@@ -3966,8 +4059,8 @@ _ncm_diff_sc_dn_work (NcmDiff *diff, NcmDiffWork *work, const guint order, GArra
       if (Eerr != NULL)
         g_clear_pointer (Eerr, g_array_unref);
 
-      return (order == 1) ? ncm_diff_rc_d1_N_to_M (diff, x_a, dim, f, user_data, Eerr)
-                         : ncm_diff_rc_d2_N_to_M (diff, x_a, dim, f, user_data, Eerr);
+      return (order == 1) ? ncm_diff_rc_d1_N_to_M_scaled (diff, x_a, scale_a, dim, f, user_data, Eerr)
+                         : ncm_diff_rc_d2_N_to_M_scaled (diff, x_a, scale_a, dim, f, user_data, Eerr);
     }
 
     return df;
@@ -4662,7 +4755,32 @@ ncm_diff_rc_d2_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpoint
 GArray *
 ncm_diff_sc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
-  return _ncm_diff_sc_dn (diff, 1, x_a, dim, f, user_data, Eerr);
+  return ncm_diff_sc_d1_N_to_M_scaled (diff, x_a, NULL, dim, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_sc_d1_N_to_M_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @dim: dimension of @f
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_sc_d1_N_to_M() does, with @scale_a[i] in
+ * place of $|x_i|$ as the scale of coordinate $i$: the window is at most
+ * #NcmDiff:spectral-window times @scale_a[i]. The scales are positive and finite; %NULL
+ * for @scale_a gives ncm_diff_sc_d1_N_to_M().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_sc_d1_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  _ncm_diff_scale_data ("ncm_diff_sc_d1_N_to_M_scaled", x_a, scale_a);
+
+  return _ncm_diff_sc_dn (diff, 1, x_a, scale_a, dim, f, user_data, Eerr);
 }
 
 /**
@@ -4683,7 +4801,32 @@ ncm_diff_sc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncN
 GArray *
 ncm_diff_sc_d2_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
 {
-  return _ncm_diff_sc_dn (diff, 2, x_a, dim, f, user_data, Eerr);
+  return ncm_diff_sc_d2_N_to_M_scaled (diff, x_a, NULL, dim, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_sc_d2_N_to_M_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @dim: dimension of @f
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the second derivatives as ncm_diff_sc_d2_N_to_M() does, with @scale_a[i] in
+ * place of $|x_i|$ as the scale of coordinate $i$: the window is at most
+ * #NcmDiff:spectral-window times @scale_a[i]. The scales are positive and finite; %NULL
+ * for @scale_a gives ncm_diff_sc_d2_N_to_M().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_sc_d2_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr)
+{
+  _ncm_diff_scale_data ("ncm_diff_sc_d2_N_to_M_scaled", x_a, scale_a);
+
+  return _ncm_diff_sc_dn (diff, 2, x_a, scale_a, dim, f, user_data, Eerr);
 }
 
 /**
@@ -4710,7 +4853,7 @@ ncm_diff_sc_d1_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffF
   g_array_set_size (x_a, 1);
   g_array_index (x_a, gdouble, 0) = x;
 
-  df_a = _ncm_diff_sc_dn (diff, 1, x_a, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
+  df_a = _ncm_diff_sc_dn (diff, 1, x_a, NULL, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
 
   g_array_unref (x_a);
 
@@ -4741,7 +4884,7 @@ ncm_diff_sc_d2_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffF
   g_array_set_size (x_a, 1);
   g_array_index (x_a, gdouble, 0) = x;
 
-  df_a = _ncm_diff_sc_dn (diff, 2, x_a, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
+  df_a = _ncm_diff_sc_dn (diff, 2, x_a, NULL, dim, &_ncm_diff_trans_1_to_M, &fp, Eerr);
 
   g_array_unref (x_a);
 
@@ -4764,9 +4907,31 @@ ncm_diff_sc_d2_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffF
 GArray *
 ncm_diff_sc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_sc_d1_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_sc_d1_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the first derivatives as ncm_diff_sc_d1_N_to_1() does, with the window
+ * of coordinate $i$ set by @scale_a[i] as in ncm_diff_sc_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_sc_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
 
-  return _ncm_diff_sc_dn (diff, 1, x_a, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+  _ncm_diff_scale_data ("ncm_diff_sc_d1_N_to_1_scaled", x_a, scale_a);
+
+  return _ncm_diff_sc_dn (diff, 1, x_a, scale_a, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
 }
 
 /**
@@ -4786,9 +4951,31 @@ ncm_diff_sc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer u
 GArray *
 ncm_diff_sc_d2_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
 {
+  return ncm_diff_sc_d2_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/**
+ * ncm_diff_sc_d2_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the second derivatives as ncm_diff_sc_d2_N_to_1() does, with the window
+ * of coordinate $i$ set by @scale_a[i] as in ncm_diff_sc_d1_N_to_M_scaled().
+ *
+ * Returns: (transfer full) (array) (element-type double): the derivatives of @f at @x_a.
+ */
+GArray *
+ncm_diff_sc_d2_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
   NcmDiffFuncParams fp = {NULL, f, NULL, user_data};
 
-  return _ncm_diff_sc_dn (diff, 2, x_a, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+  _ncm_diff_scale_data ("ncm_diff_sc_d2_N_to_1_scaled", x_a, scale_a);
+
+  return _ncm_diff_sc_dn (diff, 2, x_a, scale_a, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
 }
 
 /**
@@ -4816,7 +5003,7 @@ ncm_diff_sc_d1_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpoint
   g_array_set_size (x_a, 1);
   g_array_index (x_a, gdouble, 0) = x;
 
-  df_a = _ncm_diff_sc_dn (diff, 1, x_a, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
+  df_a = _ncm_diff_sc_dn (diff, 1, x_a, NULL, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
 
   df = g_array_index (df_a, gdouble, 0);
 
@@ -4856,7 +5043,7 @@ ncm_diff_sc_d2_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpoint
   g_array_set_size (x_a, 1);
   g_array_index (x_a, gdouble, 0) = x;
 
-  df_a = _ncm_diff_sc_dn (diff, 2, x_a, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
+  df_a = _ncm_diff_sc_dn (diff, 2, x_a, NULL, 1, &_ncm_diff_trans_1_to_1, &fp, &Eerr);
 
   df = g_array_index (df_a, gdouble, 0);
 
@@ -4869,5 +5056,246 @@ ncm_diff_sc_d2_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpoint
   g_array_unref (Eerr);
 
   return df;
+}
+
+/**
+ * ncm_diff_sc_Hessian_N_to_1:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the Hessian matrix $\partial_i \partial_j f$ of
+ * $f:\mathbb{R}^N \to \mathbb{R}$ at @x_a from a Chebyshev fit of each pair of
+ * coordinates. Element $i N + j$ of the result and of @Eerr is the value and the estimated
+ * absolute error of $\partial_i \partial_j f$. When a pair has no result the call
+ * returns the Hessian of ncm_diff_rf_Hessian_N_to_1(), with a warning.
+ *
+ * See <a href="../../theory/ncm/integration/diff.html#hessian-from-chebyshev-fits">Hessian from
+ * Chebyshev fits</a>.
+ *
+ * Returns: (transfer full) (array) (element-type double): the Hessian of @f at @x_a.
+ */
+GArray *
+ncm_diff_sc_Hessian_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  return ncm_diff_sc_Hessian_N_to_1_scaled (diff, x_a, NULL, f, user_data, Eerr);
+}
+
+/* The function of the pair (i, j) of a spectral Hessian, the other coordinates at the point. */
+typedef struct _NcmDiffSCHessian
+{
+  NcmDiffFuncNto1 f;
+  gpointer user_data;
+  NcmVector *x_v;
+  guint i;
+  guint j;
+} NcmDiffSCHessian;
+
+static gdouble _ncm_diff_sc_Hessian_F (gdouble x, gdouble y, gpointer user_data);
+
+/**
+ * ncm_diff_sc_Hessian_N_to_1_scaled:
+ * @diff: a #NcmDiff
+ * @x_a: (array) (element-type double) (in): function argument
+ * @scale_a: (array) (element-type double) (in) (nullable): scale of each coordinate
+ * @f: (scope call): function to differentiate
+ * @user_data: (nullable): function user data
+ * @Eerr: (array) (element-type double) (out) (transfer full): estimated errors
+ *
+ * Calculates the Hessian matrix as ncm_diff_sc_Hessian_N_to_1() does, with @scale_a[i]
+ * in place of $|x_i|$ as the scale of coordinate $i$. %NULL for @scale_a gives
+ * ncm_diff_sc_Hessian_N_to_1().
+ *
+ * Returns: (transfer full) (array) (element-type double): the Hessian of @f at @x_a.
+ */
+GArray *
+ncm_diff_sc_Hessian_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr)
+{
+  NcmDiffPrivate * const self = ncm_diff_get_instance_private (diff);
+  const gdouble *scale        = _ncm_diff_scale_data ("ncm_diff_sc_Hessian_N_to_1_scaled", x_a, scale_a);
+  const guint nvar            = x_a->len;
+  NcmDiffFuncParams fp        = {NULL, f, NULL, user_data};
+  gboolean fallback           = FALSE;
+  gboolean fallback_warn      = self->domain_warnings;
+  gchar *fallback_msg         = NULL;
+  NcmDiffWork **work_ptr;
+  NcmDiffWork *work;
+  NcmDiffSCHessian hess;
+  NcmDiffSCData data;
+  GArray *H, *E;
+  guint a, i, j;
+
+  if (nvar == 1)
+    return _ncm_diff_sc_dn (diff, 2, x_a, scale_a, 1, &_ncm_diff_trans_N_to_1, &fp, Eerr);
+
+  work_ptr = ncm_memory_pool_get (self->work_pool);
+  work     = *work_ptr;
+
+  _ncm_diff_work_enter (work);
+  _ncm_diff_work_init_point (work, nvar);
+  _ncm_diff_work_init_spectral (work, 1);
+
+  if (work->sc_diff2d == NULL)
+  {
+    work->sc_diff2d = ncm_spectral_diff2d_new ();
+    work->sc_R      = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    work->sc_edge   = g_array_new (FALSE, FALSE, sizeof (gboolean));
+  }
+
+  ncm_spectral_diff2d_set_reltol (work->sc_diff2d, self->spectral_reltol);
+  g_array_set_size (work->sc_R, nvar);
+  g_array_set_size (work->sc_edge, nvar);
+
+  data.f         = &_ncm_diff_trans_N_to_1;
+  data.user_data = &fp;
+  data.x_v       = work->x_v;
+  data.a         = 0;
+  data.coeff_abs = 2.0 * self->func_abs_prec;
+  data.spectral  = work->sc_spectral;
+  data.tr_vals   = work->sc_tr_vals;
+  data.tr_coeffs = work->sc_tr_coeffs;
+  data.est       = &g_array_index (work->sc_est, gdouble, 0);
+
+  hess.f         = f;
+  hess.user_data = user_data;
+  hess.x_v       = work->x_v;
+
+  /* H and E belong to the caller; row i, column j is entry i nvar + j */
+  H = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  E = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  g_array_set_size (H, nvar * nvar);
+  g_array_set_size (E, nvar * nvar);
+
+  for (a = 0; a < nvar; a++)
+  {
+    ncm_vector_set (work->x_v, a, g_array_index (x_a, gdouble, a));
+
+    g_array_index (E, gdouble, a * nvar + a) = GSL_POSINF;
+  }
+
+  /* The half-width of each coordinate, from the outward search of the spectral driver. */
+  for (a = 0; a < nvar; a++)
+  {
+    const gdouble x = g_array_index (x_a, gdouble, a);
+    gdouble lo, hi, cap, R;
+
+    cap = _ncm_diff_sc_cap (self, scale, a, x, &lo, &hi);
+
+    if (!(cap > 0.0))
+    {
+      fallback     = TRUE;
+      fallback_msg = g_strdup_printf ("coordinate %u at % .15g is on an edge of its domain", a, x);
+      break;
+    }
+
+    data.a = a;
+    R      = _ncm_diff_sc_find_scale (&data, x, _ncm_diff_sc_R0 (self, scale, a, x), _ncm_diff_sc_R_jump (self, scale, a, x), cap,
+                                      1, work->sc_y_v, work->sc_fvals_probe, work->sc_coeffs_probe);
+
+    g_array_index (work->sc_R, gdouble, a) = R;
+    /* The domain, not the largest window, sets the cap, and the search reached it. */
+    g_array_index (work->sc_edge, gboolean, a) = (GSL_MIN (lo, hi) * 0.5 <= cap) && (R >= cap * 0.5);
+  }
+
+  for (i = 0; (i < nvar) && !fallback; i++)
+  {
+    for (j = i + 1; j < nvar; j++)
+    {
+      const gdouble xi = g_array_index (x_a, gdouble, i);
+      const gdouble xj = g_array_index (x_a, gdouble, j);
+      GError *error    = NULL;
+      gdouble dii, dij, djj, eii, eij, ejj;
+
+      hess.i = i;
+      hess.j = j;
+
+      ncm_spectral_diff2d_eval (work->sc_diff2d, &_ncm_diff_sc_Hessian_F, xi, xj,
+                                g_array_index (work->sc_R, gdouble, i), g_array_index (work->sc_R, gdouble, j),
+                                self->func_abs_prec, &hess, &work->sc_deriv, &work->sc_deriv_err, NULL, &error);
+
+      ncm_vector_set (work->x_v, i, xi);
+      ncm_vector_set (work->x_v, j, xj);
+
+      if (error != NULL)
+      {
+        fallback      = TRUE;
+        fallback_warn = TRUE;
+        fallback_msg  = g_strdup_printf ("coordinates %u and %u: %s", i, j, error->message);
+
+        g_clear_error (&error);
+        break;
+      }
+
+      dii = g_array_index (work->sc_deriv, gdouble, 0);
+      dij = g_array_index (work->sc_deriv, gdouble, 1);
+      djj = g_array_index (work->sc_deriv, gdouble, 2);
+      eii = g_array_index (work->sc_deriv_err, gdouble, 0);
+      eij = g_array_index (work->sc_deriv_err, gdouble, 1);
+      ejj = g_array_index (work->sc_deriv_err, gdouble, 2);
+
+      /* Near an edge the largest box inside the domain may give no informative derivative;
+       * the Richardson driver can use a one-sided scheme. */
+      if ((g_array_index (work->sc_edge, gboolean, i) || g_array_index (work->sc_edge, gboolean, j))
+          && ((eii > 1.0e-3 * fabs (dii)) || (ejj > 1.0e-3 * fabs (djj)) || (eij > 1.0e-3 * sqrt (fabs (dii * djj)))))
+      {
+        fallback     = TRUE;
+        fallback_msg = g_strdup_printf ("coordinates %u and %u have no box inside their domain giving informative second derivatives", i, j);
+        break;
+      }
+
+      g_array_index (H, gdouble, i * nvar + j) = dij;
+      g_array_index (H, gdouble, j * nvar + i) = dij;
+      g_array_index (E, gdouble, i * nvar + j) = eij;
+      g_array_index (E, gdouble, j * nvar + i) = eij;
+
+      if (eii < g_array_index (E, gdouble, i * nvar + i))
+      {
+        g_array_index (H, gdouble, i * nvar + i) = dii;
+        g_array_index (E, gdouble, i * nvar + i) = eii;
+      }
+
+      if (ejj < g_array_index (E, gdouble, j * nvar + j))
+      {
+        g_array_index (H, gdouble, j * nvar + j) = djj;
+        g_array_index (E, gdouble, j * nvar + j) = ejj;
+      }
+    }
+  }
+
+  _ncm_diff_work_leave (work);
+  ncm_memory_pool_return (work_ptr);
+
+  if (fallback)
+  {
+    if (fallback_warn)
+      g_warning ("NcmDiff: no spectral Hessian, %s; falling back to the Richardson Hessian.", fallback_msg);
+
+    g_free (fallback_msg);
+    g_array_unref (H);
+    g_array_unref (E);
+
+    return ncm_diff_rf_Hessian_N_to_1_scaled (diff, x_a, scale_a, f, user_data, Eerr);
+  }
+
+  if (Eerr != NULL)
+    *Eerr = E;
+  else
+    g_array_unref (E);
+
+  return H;
+}
+
+static gdouble
+_ncm_diff_sc_Hessian_F (gdouble x, gdouble y, gpointer user_data)
+{
+  NcmDiffSCHessian *hess = (NcmDiffSCHessian *) user_data;
+
+  ncm_vector_set (hess->x_v, hess->i, x);
+  ncm_vector_set (hess->x_v, hess->j, y);
+
+  return hess->f (hess->x_v, hess->user_data);
 }
 

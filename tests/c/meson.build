@@ -159,6 +159,10 @@ math_tests = [
         'sources': ['ncm/algebra/test_ncm_spectral_tensor_builder.c'],
     },
     {
+        'name': 'ncm_spectral_diff2d',
+        'sources': ['ncm/algebra/test_ncm_spectral_diff2d.c'],
+    },
+    {
         'name': 'ncm_nnls',
         'sources': ['ncm/algebra/test_ncm_nnls.c'],
     },

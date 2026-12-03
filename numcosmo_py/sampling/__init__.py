@@ -73,10 +73,11 @@ class FitGradType(GEnum):
 
 
 class DiffMethod(GEnum):
-    """Method of the first derivatives computed with Ncm.Diff."""
+    """Method of the derivatives computed with Ncm.Diff."""
 
     RICHARDSON_FORWARD = Ncm.DiffMethod.RICHARDSON_FORWARD
     RICHARDSON_CENTRAL = Ncm.DiffMethod.RICHARDSON_CENTRAL
+    SPECTRAL = Ncm.DiffMethod.SPECTRAL
 
 
 class FitMCResampleType(GEnum):
