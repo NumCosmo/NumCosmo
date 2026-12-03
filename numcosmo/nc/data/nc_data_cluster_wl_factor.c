@@ -1864,6 +1864,125 @@ _nc_data_cluster_wl_factor_cheb_fallback (NcDataClusterWLFactorPrivate * const s
   return (P > 0.0) ? -2.0 * log (P) : GSL_POSINF;
 }
 
+/*
+ * -2 ln P of galaxy gal_i under CHEB_WEIGHTS, with the scratch vals and the shape factor's
+ * workspace of the calling thread; *behind tells whether the galaxy has nodes behind the lens.
+ * The counters of self are updated atomically and the cubature fallback, which uses the
+ * shared integrator of self, runs one thread at a time.
+ */
+static gdouble
+_nc_data_cluster_wl_factor_eval_m2lnP_cheb_gal (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, gpointer workspace, NcmVector *vals,
+                                                const guint gal_i, gboolean *behind)
+{
+  NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
+  NcmVector *z_nodes               = g_ptr_array_index (self->z_nodes, gal_i);
+  const gdouble int_pos            = nc_galaxy_position_factor_integrand_eval (self->integ_pos_lin, gal->pos_data);
+  const gdouble *w, *z, *norms;
+  const guint n_total = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (self->cheb_grid, _nc_data_cluster_wl_factor_row (self, gal_i), &w, &z, &norms);
+  const gdouble norm  = norms[0];
+  const gdouble mass  = norms[1] + norms[2];
+  gdouble m2lnP_gal_i = NC_GALAXY_LOW_PROB;
+
+  if (n_total == 0)
+  {
+    /* Fully in front of the lens: the shape likelihood is the constant at the anchor */
+    _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1, vals, FALSE);
+
+    if (ncm_vector_get (vals, 0) * norm * int_pos > 0.0)
+    {
+      m2lnP_gal_i = -2.0 * log (ncm_vector_get (vals, 0) * norm * int_pos);
+    }
+    else
+    {
+      _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1, vals, TRUE);
+
+      if (gsl_finite (ncm_vector_get (vals, 0)) && (norm * int_pos > 0.0))
+      {
+        m2lnP_gal_i = -2.0 * (log (norm * int_pos) + ncm_vector_get (vals, 0));
+      }
+      else
+      {
+#pragma omp atomic
+        self->low_prob_count++;
+      }
+    }
+  }
+  else
+  {
+    gboolean converged;
+    gdouble s, relerr, num;
+    guint n_eval = 0;
+
+    num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, FALSE, &s, &converged, &relerr, &n_eval);
+
+    /* The shape likelihood underflows at every node: the same levels on ln F, rescaled */
+    if (!((mass > 0.0) && (norm * num * int_pos / mass > 0.0)))
+      num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, TRUE, &s, &converged, &relerr, &n_eval);
+
+    if (!converged)
+    {
+#pragma omp critical (ncwlf_cnt)
+      {
+        self->cheb_unconverged++;
+        self->cheb_worst_relerr = MAX (self->cheb_worst_relerr, relerr);
+      }
+    }
+
+    {
+      const gboolean levels_ok = (mass > 0.0) && gsl_finite (s) && (norm * num * int_pos / mass > 0.0);
+
+      if (levels_ok && converged)
+      {
+        m2lnP_gal_i = -2.0 * (log (norm * num * int_pos / mass) + s);
+      }
+      else
+      {
+        /*
+         * Unconverged levels, or no positive value: the positive weights on the nodes of
+         * level 7, or, when the levels stopped below level 7, the adaptive cubature
+         */
+        gdouble m2lnP_fb = GSL_POSINF;
+
+        if (n_eval == NC_DATA_CLUSTER_WL_CHEB_N_NODES)
+        {
+          const gdouble *f      = ncm_vector_data (vals);
+          const gdouble num_pos = f[0] * norms[2] + _nc_data_cluster_wl_factor_cheb_positive_bg (self, gal, z_nodes, f, norms[1]);
+
+          if ((mass > 0.0) && gsl_finite (s) && (norm * num_pos * int_pos / mass > 0.0))
+            m2lnP_fb = -2.0 * (log (norm * num_pos * int_pos / mass) + s);
+        }
+
+        if (!gsl_finite (m2lnP_fb))
+        {
+#pragma omp critical (ncwlf_cub)
+          m2lnP_fb = _nc_data_cluster_wl_factor_cheb_fallback (self, mset, gal);
+        }
+
+#pragma omp atomic
+        self->cheb_fallback++;
+
+        if (gsl_finite (m2lnP_fb))
+        {
+          m2lnP_gal_i = m2lnP_fb;
+        }
+        else if (levels_ok)
+        {
+          m2lnP_gal_i = -2.0 * (log (norm * num * int_pos / mass) + s);
+        }
+        else
+        {
+#pragma omp atomic
+          self->low_prob_count++;
+        }
+      }
+    }
+  }
+
+  *behind = (n_total > 0);
+
+  return m2lnP_gal_i;
+}
+
 static gdouble
 _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcmVector *m2lnP_gal)
 {
@@ -1872,9 +1991,12 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
   const gboolean use_bootstrap              = ncm_data_bootstrap_enabled (data);
   NcmBootstrap *bstrap                      = use_bootstrap ? ncm_data_peek_bootstrap (data) : NULL;
   const guint n_iter                        = use_bootstrap ? ncm_bootstrap_get_bsize (bstrap) : self->galaxies->len;
-  NcmVector *vals                           = ncm_vector_new (NC_DATA_CLUSTER_WL_CHEB_N_NODES + 1);
-  gpointer workspace                        = nc_galaxy_shape_factor_workspace_get (self->shape_factor); /* one for the whole loop */
-  gdouble result                            = 0.0;
+  /* A bootstrap may repeat a galaxy, which two threads must not evaluate at once */
+  const gboolean parallel = !use_bootstrap;
+  gdouble *m2_buf         = g_new (gdouble, MAX (n_iter, 1));
+  NcmVector *vals         = ncm_vector_new (NC_DATA_CLUSTER_WL_CHEB_N_NODES + 1);
+  gpointer workspace      = nc_galaxy_shape_factor_workspace_get (self->shape_factor);
+  gdouble result          = 0.0;
   guint i;
 
   self->low_prob_count    = 0;
@@ -1887,93 +2009,64 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
 
   self->cub_arg->cosmo = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
 
+  /*
+   * Serially up to the first galaxy with nodes behind the lens, which makes the lazy first
+   * calls of the factors (as in nc_data_cluster_wl_factor_data_prepare()), then in
+   * parallel, unless already inside a parallel region (the threads of a sampler). Each
+   * galaxy's value goes to m2_buf and the sum is taken in index order below, so the result
+   * does not depend on the threads.
+   */
   for (i = 0; i < n_iter; i++)
   {
-    const guint gal_i                = use_bootstrap ? ncm_bootstrap_get (bstrap, i) : i;
-    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
-    NcmVector *z_nodes               = g_ptr_array_index (self->z_nodes, gal_i);
-    const gdouble int_pos            = nc_galaxy_position_factor_integrand_eval (self->integ_pos_lin, gal->pos_data);
-    const gdouble *w, *z, *norms;
-    const guint n_total = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (self->cheb_grid, _nc_data_cluster_wl_factor_row (self, gal_i), &w, &z, &norms);
-    const gdouble norm  = norms[0];
-    const gdouble mass  = norms[1] + norms[2];
-    gdouble m2lnP_gal_i = NC_GALAXY_LOW_PROB;
+    const guint gal_i = use_bootstrap ? ncm_bootstrap_get (bstrap, i) : i;
+    gboolean behind;
 
-    if (n_total == 0)
+    m2_buf[i] = _nc_data_cluster_wl_factor_eval_m2lnP_cheb_gal (self, mset, workspace, vals, gal_i, &behind);
+
+    if (parallel && behind)
     {
-      /* Fully in front of the lens: the shape likelihood is the constant at the anchor */
-      _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1, vals, FALSE);
-
-      if (ncm_vector_get (vals, 0) * norm * int_pos > 0.0)
-      {
-        m2lnP_gal_i = -2.0 * log (ncm_vector_get (vals, 0) * norm * int_pos);
-      }
-      else
-      {
-        _nc_data_cluster_wl_factor_eval_nodes_range (self, workspace, gal_i, z_nodes, 0, 1, vals, TRUE);
-
-        if (gsl_finite (ncm_vector_get (vals, 0)) && (norm * int_pos > 0.0))
-          m2lnP_gal_i = -2.0 * (log (norm * int_pos) + ncm_vector_get (vals, 0));
-        else
-          self->low_prob_count++;
-      }
+      i++;
+      break;
     }
-    else
+  }
+
+  if (i < n_iter)
+  {
+    const gint first = (gint) i;
+    const gint last  = (gint) n_iter;
+
+#ifdef _OPENMP
+    #pragma omp parallel if (!omp_in_parallel ())
+#endif /* _OPENMP */
     {
-      gboolean converged;
-      gdouble s, relerr, num;
-      guint n_eval = 0;
+      NcmVector *vals_t    = ncm_vector_new (NC_DATA_CLUSTER_WL_CHEB_N_NODES + 1);
+      gpointer workspace_t = nc_galaxy_shape_factor_workspace_get (self->shape_factor);
+      gint k;
 
-      num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, FALSE, &s, &converged, &relerr, &n_eval);
+#ifdef _OPENMP
+      #pragma omp for schedule(dynamic, 8)
+#endif /* _OPENMP */
 
-      /* The shape likelihood underflows at every node: the same levels on ln F, rescaled */
-      if (!((mass > 0.0) && (norm * num * int_pos / mass > 0.0)))
-        num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, TRUE, &s, &converged, &relerr, &n_eval);
-
-      if (!converged)
+      for (k = first; k < last; k++)
       {
-        self->cheb_unconverged++;
-        self->cheb_worst_relerr = MAX (self->cheb_worst_relerr, relerr);
+        gboolean behind;
+
+        m2_buf[k] = _nc_data_cluster_wl_factor_eval_m2lnP_cheb_gal (self, mset, workspace_t, vals_t, (guint) k, &behind);
       }
 
-      {
-        const gboolean levels_ok = (mass > 0.0) && gsl_finite (s) && (norm * num * int_pos / mass > 0.0);
-
-        if (levels_ok && converged)
-        {
-          m2lnP_gal_i = -2.0 * (log (norm * num * int_pos / mass) + s);
-        }
-        else
-        {
-          /*
-           * Unconverged levels, or no positive value: the positive weights on the nodes of
-           * level 7, or, when the levels stopped below level 7, the adaptive cubature
-           */
-          gdouble m2lnP_fb = GSL_POSINF;
-
-          if (n_eval == NC_DATA_CLUSTER_WL_CHEB_N_NODES)
-          {
-            const gdouble *f      = ncm_vector_data (vals);
-            const gdouble num_pos = f[0] * norms[2] + _nc_data_cluster_wl_factor_cheb_positive_bg (self, gal, z_nodes, f, norms[1]);
-
-            if ((mass > 0.0) && gsl_finite (s) && (norm * num_pos * int_pos / mass > 0.0))
-              m2lnP_fb = -2.0 * (log (norm * num_pos * int_pos / mass) + s);
-          }
-
-          if (!gsl_finite (m2lnP_fb))
-            m2lnP_fb = _nc_data_cluster_wl_factor_cheb_fallback (self, mset, gal);
-
-          self->cheb_fallback++;
-
-          if (gsl_finite (m2lnP_fb))
-            m2lnP_gal_i = m2lnP_fb;
-          else if (levels_ok)
-            m2lnP_gal_i = -2.0 * (log (norm * num * int_pos / mass) + s);
-          else
-            self->low_prob_count++;
-        }
-      }
+      nc_galaxy_shape_factor_workspace_return (self->shape_factor, workspace_t);
+      ncm_vector_free (vals_t);
     }
+  }
+
+  nc_galaxy_shape_factor_workspace_return (self->shape_factor, workspace);
+  ncm_vector_free (vals);
+
+  /* serial, in index order: the same sum as the serial loop */
+  for (i = 0; i < n_iter; i++)
+  {
+    const guint gal_i         = use_bootstrap ? ncm_bootstrap_get (bstrap, i) : i;
+    const gdouble m2lnP_gal_i = m2_buf[i];
 
     if (!gsl_finite (m2lnP_gal_i))
     {
@@ -1991,8 +2084,7 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
     result += m2lnP_gal_i;
   }
 
-  nc_galaxy_shape_factor_workspace_return (self->shape_factor, workspace);
-  ncm_vector_free (vals);
+  g_free (m2_buf);
   self->cub_arg->cosmo = NULL;
 
   return result;
@@ -2100,7 +2192,7 @@ _nc_data_cluster_wl_factor_eval_m2lnP (NcDataClusterWLFactor *dcwlf, NcmMSet *ms
     case NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS:
       return _nc_data_cluster_wl_factor_eval_m2lnP_cheb (dcwlf, mset, m2lnP_gal);
 
-    default:                   /* LCOV_EXCL_LINE */
+    default: /* LCOV_EXCL_LINE */
       g_assert_not_reached (); /* LCOV_EXCL_LINE */
 
       return 0.0; /* LCOV_EXCL_LINE */
