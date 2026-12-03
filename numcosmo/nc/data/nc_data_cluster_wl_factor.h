@@ -87,6 +87,7 @@ gdouble nc_data_cluster_wl_factor_get_cheb_tol (NcDataClusterWLFactor *dcwlf);
 void nc_data_cluster_wl_factor_set_cheb_level_min (NcDataClusterWLFactor *dcwlf, const guint cheb_level_min);
 guint nc_data_cluster_wl_factor_get_cheb_level_min (NcDataClusterWLFactor *dcwlf);
 guint nc_data_cluster_wl_factor_get_cheb_unconverged_count (NcDataClusterWLFactor *dcwlf);
+guint nc_data_cluster_wl_factor_get_cheb_fallback_count (NcDataClusterWLFactor *dcwlf);
 gdouble nc_data_cluster_wl_factor_get_cheb_worst_relerr (NcDataClusterWLFactor *dcwlf);
 
 NcGalaxyWLObs *nc_data_cluster_wl_factor_peek_obs (NcDataClusterWLFactor *dcwlf);

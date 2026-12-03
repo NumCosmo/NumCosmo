@@ -234,6 +234,7 @@ typedef struct _NcDataClusterWLFactorPrivate
    * meeting cheb_tol, and the worst |B_7 - B_6| / |numerator| among them. */
   guint cheb_unconverged;
   gdouble cheb_worst_relerr;
+  guint cheb_fallback;
 
   /* CHEB_WEIGHTS: the redshift grid of the rows of obs, the one stored with obs
    * (#NcGalaxyWLObs:cheb-grid) when it is current, otherwise one this dataset built;
@@ -414,6 +415,8 @@ static const guint _cheb_w_offset[NC_DATA_CLUSTER_WL_CHEB_LEVEL_MAX + 1] = {0, 0
 static guint _cheb_j_of_pos[NC_DATA_CLUSTER_WL_CHEB_N_NODES];
 static guint _cheb_pos_of_j[NC_DATA_CLUSTER_WL_CHEB_N_NODES];
 static gdouble _cheb_cos[2 * NC_DATA_CLUSTER_WL_CHEB_N_MAX];
+/* The Clenshaw-Curtis weights of level 7 on [-1, 1], all positive, in the order of the positions */
+static gdouble _cheb_cc_w[NC_DATA_CLUSTER_WL_CHEB_N_NODES];
 
 static void
 _cheb_layout_init (void)
@@ -445,6 +448,19 @@ _cheb_layout_init (void)
 
     for (q = 0; q < 2 * NC_DATA_CLUSTER_WL_CHEB_N_MAX; q++)
       _cheb_cos[q] = cos (M_PI * q / NC_DATA_CLUSTER_WL_CHEB_N_MAX);
+
+    for (pos = 0; pos < NC_DATA_CLUSTER_WL_CHEB_N_NODES; pos++)
+    {
+      const guint N = NC_DATA_CLUSTER_WL_CHEB_N_MAX;
+      const guint j = _cheb_j_of_pos[pos];
+      gdouble acc   = 1.0;
+      guint k;
+
+      for (k = 1; k <= N / 2; k++)
+        acc -= ((k == N / 2) ? 1.0 : 2.0) / (4.0 * k * k - 1.0) * cos (2.0 * M_PI * j * k / N);
+
+      _cheb_cc_w[pos] = (((j == 0) || (j == N)) ? 1.0 : 2.0) / N * acc;
+    }
 
     g_once_init_leave (&init, 1);
   }
@@ -820,6 +836,7 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
 
   self->cheb_unconverged  = 0;
   self->cheb_worst_relerr = 0.0;
+  self->cheb_fallback     = 0;
 
   self->force_data_prepare = FALSE;
   self->shared_duplicate   = FALSE;
@@ -1596,13 +1613,13 @@ static void _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPr
  * each, through the range evaluation of the shape factor, until a level meets the same test
  * or level 7 is reached. With @want_log the shape factor gives ln F, and the values are taken
  * as exp (ln F - s), s the largest ln F of the first call, given in @s; the quadrature is
- * linear in them. Writes in @converged whether a level met the tolerance and in @relerr the
- * last relative difference.
+ * linear in them. Writes in @converged whether a level met the tolerance, in @relerr the
+ * last relative difference and in @n_eval the number of nodes evaluated.
  */
 static gdouble
 _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, gpointer workspace, const guint gal_i, const gdouble *w,
                                         const gdouble fg, NcmVector *z_nodes, NcmVector *vals, const gboolean want_log, gdouble *s, gboolean *converged,
-                                        gdouble *relerr)
+                                        gdouble *relerr, guint *n_eval)
 {
   const guint L_0 = self->cheb_level_min;
   gdouble *f      = ncm_vector_data (vals);
@@ -1669,6 +1686,7 @@ _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const sel
       if (diff <= self->cheb_tol * fabs (num))
       {
         *converged = TRUE;
+        *n_eval    = n_prev;
 
         return num;
       }
@@ -1676,6 +1694,8 @@ _nc_data_cluster_wl_factor_cheb_levels (NcDataClusterWLFactorPrivate * const sel
 
     B_prev = B;
   }
+
+  *n_eval = n_prev;
 
   return num;
 }
@@ -1786,6 +1806,69 @@ _nc_data_cluster_wl_factor_eval_nodes_range (NcDataClusterWLFactorPrivate * cons
   }
 }
 
+/*
+ * The background integral of galaxy gal on the level-7 nodes with positive weights: the
+ * Clenshaw-Curtis weights times p (z_k), scaled so that they integrate p to the background
+ * mass @bg_mass, as the weights of the levels do. @f holds the values at the nodes, f[1 + k]
+ * at node k.
+ */
+static gdouble
+_nc_data_cluster_wl_factor_cheb_positive_bg (NcDataClusterWLFactorPrivate * const self, NcDataClusterWLFactorGalaxy *gal, NcmVector *z_nodes,
+                                             const gdouble *f, const gdouble bg_mass)
+{
+  gdouble B = 0.0;
+  gdouble P = 0.0;
+  guint k;
+
+  for (k = 0; k < NC_DATA_CLUSTER_WL_CHEB_N_NODES; k++)
+  {
+    const gdouble z  = ncm_vector_get (z_nodes, 1 + k);
+    const gdouble wp = _cheb_cc_w[k] * nc_galaxy_redshift_factor_integrand_eval (self->integ_z_lin, z, gal->z_data);
+
+    P += wp;
+    B += wp * f[1 + k];
+  }
+
+  return (P > 0.0) ? B * bg_mass / P : 0.0;
+}
+
+/*
+ * -2 ln P of galaxy gal by the adaptive cubature of the CUBATURE method, the integral split
+ * at z_cl when z_cl falls inside the support; GSL_POSINF when the integral is not positive.
+ * cub_arg->cosmo must be set.
+ */
+static gdouble
+_nc_data_cluster_wl_factor_cheb_fallback (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal)
+{
+  gdouble zpi, zpf, P = 0.0;
+
+  self->cub_arg->gal = gal;
+  nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &zpi, &zpf);
+
+  if ((self->z_cl > zpi) && (self->z_cl < zpf))
+  {
+    const gdouble edges[3] = {zpi, self->z_cl, zpf};
+    guint k;
+
+    for (k = 0; k < 2; k++)
+    {
+      ncm_vector_fast_set (self->cub_zpi, 0, edges[k]);
+      ncm_vector_fast_set (self->cub_zpf, 0, edges[k + 1]);
+      ncm_integral_nd_eval (self->cub_intnd, self->cub_zpi, self->cub_zpf, self->cub_res, self->cub_err);
+      P += ncm_vector_fast_get (self->cub_res, 0);
+    }
+  }
+  else
+  {
+    ncm_vector_fast_set (self->cub_zpi, 0, zpi);
+    ncm_vector_fast_set (self->cub_zpf, 0, zpf);
+    ncm_integral_nd_eval (self->cub_intnd, self->cub_zpi, self->cub_zpf, self->cub_res, self->cub_err);
+    P = ncm_vector_fast_get (self->cub_res, 0);
+  }
+
+  return (P > 0.0) ? -2.0 * log (P) : GSL_POSINF;
+}
+
 static gdouble
 _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcmVector *m2lnP_gal)
 {
@@ -1802,9 +1885,12 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
   self->low_prob_count    = 0;
   self->cheb_unconverged  = 0;
   self->cheb_worst_relerr = 0.0;
+  self->cheb_fallback     = 0;
 
   if (m2lnP_gal != NULL)
     g_assert_cmpuint (ncm_vector_len (m2lnP_gal), ==, self->len);
+
+  self->cub_arg->cosmo = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
 
   for (i = 0; i < n_iter; i++)
   {
@@ -1841,12 +1927,13 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
     {
       gboolean converged;
       gdouble s, relerr, num;
+      guint n_eval = 0;
 
-      num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, FALSE, &s, &converged, &relerr);
+      num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, FALSE, &s, &converged, &relerr, &n_eval);
 
       /* The shape likelihood underflows at every node: the same levels on ln F, rescaled */
       if (!((mass > 0.0) && (norm * num * int_pos / mass > 0.0)))
-        num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, TRUE, &s, &converged, &relerr);
+        num = _nc_data_cluster_wl_factor_cheb_levels (self, mset, workspace, gal_i, w, norms[2], z_nodes, vals, TRUE, &s, &converged, &relerr, &n_eval);
 
       if (!converged)
       {
@@ -1854,10 +1941,43 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
         self->cheb_worst_relerr = MAX (self->cheb_worst_relerr, relerr);
       }
 
-      if ((mass > 0.0) && gsl_finite (s) && (norm * num * int_pos / mass > 0.0))
-        m2lnP_gal_i = -2.0 * (log (norm * num * int_pos / mass) + s);
-      else
-        self->low_prob_count++;
+      {
+        const gboolean levels_ok = (mass > 0.0) && gsl_finite (s) && (norm * num * int_pos / mass > 0.0);
+
+        if (levels_ok && converged)
+        {
+          m2lnP_gal_i = -2.0 * (log (norm * num * int_pos / mass) + s);
+        }
+        else
+        {
+          /*
+           * Unconverged levels, or no positive value: the positive weights on the nodes of
+           * level 7, or, when the levels stopped below level 7, the adaptive cubature
+           */
+          gdouble m2lnP_fb = GSL_POSINF;
+
+          if (n_eval == NC_DATA_CLUSTER_WL_CHEB_N_NODES)
+          {
+            const gdouble *f      = ncm_vector_data (vals);
+            const gdouble num_pos = f[0] * norms[2] + _nc_data_cluster_wl_factor_cheb_positive_bg (self, gal, z_nodes, f, norms[1]);
+
+            if ((mass > 0.0) && gsl_finite (s) && (norm * num_pos * int_pos / mass > 0.0))
+              m2lnP_fb = -2.0 * (log (norm * num_pos * int_pos / mass) + s);
+          }
+
+          if (!gsl_finite (m2lnP_fb))
+            m2lnP_fb = _nc_data_cluster_wl_factor_cheb_fallback (self, mset, gal);
+
+          self->cheb_fallback++;
+
+          if (gsl_finite (m2lnP_fb))
+            m2lnP_gal_i = m2lnP_fb;
+          else if (levels_ok)
+            m2lnP_gal_i = -2.0 * (log (norm * num * int_pos / mass) + s);
+          else
+            self->low_prob_count++;
+        }
+      }
     }
 
     if (!gsl_finite (m2lnP_gal_i))
@@ -1878,6 +1998,7 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
 
   nc_galaxy_shape_factor_workspace_return (self->shape_factor, workspace);
   ncm_vector_free (vals);
+  self->cub_arg->cosmo = NULL;
 
   return result;
 }
@@ -3150,7 +3271,9 @@ nc_data_cluster_wl_factor_get_cheb_tol (NcDataClusterWLFactor *dcwlf)
  *
  * Under `CHEB_WEIGHTS`, the number of galaxies of the last evaluation that reached level 7
  * (129 nodes) without meeting #NcDataClusterWLFactor:cheb-tol; their marginal is the one of
- * level 7. Reset to zero at the start of every evaluation.
+ * the positive weights on the nodes of level 7 (see
+ * nc_data_cluster_wl_factor_get_cheb_fallback_count()). Reset to zero at the start of every
+ * evaluation.
  *
  * Returns: the number of galaxies not converged in the last evaluation.
  */
@@ -3160,6 +3283,28 @@ nc_data_cluster_wl_factor_get_cheb_unconverged_count (NcDataClusterWLFactor *dcw
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
 
   return self->cheb_unconverged;
+}
+
+/**
+ * nc_data_cluster_wl_factor_get_cheb_fallback_count:
+ * @dcwlf: a #NcDataClusterWLFactor
+ *
+ * Under `CHEB_WEIGHTS`, the number of galaxies of the last evaluation whose levels did not
+ * converge or gave no positive marginal. Their background integral takes, on the nodes of
+ * level 7, the Clenshaw-Curtis weights times p(z), which are positive, scaled to the
+ * background mass; when the levels stopped below level 7, or that integral is not positive
+ * either, the adaptive cubature of the `CUBATURE` method. A galaxy keeps the positive
+ * marginal of its levels, if any, or the low-probability value only when neither gives a
+ * positive marginal. Reset to zero at the start of every evaluation.
+ *
+ * Returns: the number of galaxies evaluated by a fallback in the last evaluation.
+ */
+guint
+nc_data_cluster_wl_factor_get_cheb_fallback_count (NcDataClusterWLFactor *dcwlf)
+{
+  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+
+  return self->cheb_fallback;
 }
 
 /**
