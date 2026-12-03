@@ -21,6 +21,11 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Minor contributions:
+ * Caio Lima de Oliveira <caiolimadeoliveira@pm.me> (2026)
+ * - /ncm/fit/esmcmc/parity/named_serial_vs_mpi: MPI parity with named data.
+ */
 
 #ifdef HAVE_CONFIG_H
 #  include "config.h"
@@ -75,6 +80,7 @@ void test_ncm_fit_esmcmc_free (TestNcmFitESMCMC *test, gconstpointer pdata);
 void test_ncm_fit_esmcmc_run (TestNcmFitESMCMC *test, gconstpointer pdata);
 void test_ncm_fit_esmcmc_run_exploration (TestNcmFitESMCMC *test, gconstpointer pdata);
 void test_ncm_fit_esmcmc_parity_serial_vs_mpi (void);
+void test_ncm_fit_esmcmc_parity_named_serial_vs_mpi (void);
 void test_ncm_fit_esmcmc_parity_apes_serial_vs_mpi (void);
 void test_ncm_fit_esmcmc_parity_stats_serial_vs_mpi (void);
 
@@ -112,6 +118,7 @@ main (gint argc, gchar *argv[])
   }
 
   g_test_add_func ("/ncm/fit/esmcmc/parity/serial_vs_mpi", &test_ncm_fit_esmcmc_parity_serial_vs_mpi);
+  g_test_add_func ("/ncm/fit/esmcmc/parity/named_serial_vs_mpi", &test_ncm_fit_esmcmc_parity_named_serial_vs_mpi);
   g_test_add_func ("/ncm/fit/esmcmc/parity/apes_serial_vs_mpi", &test_ncm_fit_esmcmc_parity_apes_serial_vs_mpi);
   g_test_add_func ("/ncm/fit/esmcmc/parity/stats_serial_vs_mpi", &test_ncm_fit_esmcmc_parity_stats_serial_vs_mpi);
 
@@ -343,10 +350,14 @@ test_ncm_fit_esmcmc_run_exploration (TestNcmFitESMCMC *test, gconstpointer pdata
   }
 }
 
-/* Fixed-seed scenario for parity-checking MPI vs. plain draw sequences;
- * worker ranks never reach here, diverted by ncm_cfg_init_full_ptr(). */
+/*
+ * Fixed-seed scenario for parity-checking MPI vs. plain draw sequences;
+ * worker ranks never reach here, diverted by ncm_cfg_init_full_ptr(). With
+ * @named_data the data is a named instance of the sampler's serializer, as the
+ * objects ncm_dataset_register_shared() registers are.
+ */
 static NcmMSetCatalog *
-_test_ncm_fit_esmcmc_parity_run (gboolean use_mpi)
+_test_ncm_fit_esmcmc_parity_run (gboolean use_mpi, gboolean named_data)
 {
   const gint dim                      = 2;
   const gint nwalkers                 = 60;
@@ -376,6 +387,9 @@ _test_ncm_fit_esmcmc_parity_run (gboolean use_mpi)
   ncm_fit_esmcmc_set_rng (esmcmc, esmcmc_rng);
   ncm_fit_esmcmc_set_use_threads (esmcmc, FALSE);
   ncm_fit_esmcmc_use_mpi (esmcmc, use_mpi);
+
+  if (named_data)
+    ncm_serialize_set (ncm_fit_esmcmc_peek_ser (esmcmc), data_mvnd, "test-named-data", FALSE);
 
   ncm_mset_trans_kern_set_mset (NCM_MSET_TRANS_KERN (init_sampler), mset);
   ncm_mset_trans_kern_set_prior_from_mset (NCM_MSET_TRANS_KERN (init_sampler));
@@ -507,11 +521,11 @@ test_ncm_fit_esmcmc_free (TestNcmFitESMCMC *test, gconstpointer pdata)
   g_clear_pointer (&test->tmp_dir, g_free);
 }
 
-void
-test_ncm_fit_esmcmc_parity_serial_vs_mpi (void)
+static void
+_test_ncm_fit_esmcmc_parity_serial_vs_mpi (gboolean named_data)
 {
-  NcmMSetCatalog *mcat_serial = _test_ncm_fit_esmcmc_parity_run (FALSE);
-  NcmMSetCatalog *mcat_mpi    = _test_ncm_fit_esmcmc_parity_run (TRUE);
+  NcmMSetCatalog *mcat_serial = _test_ncm_fit_esmcmc_parity_run (FALSE, FALSE);
+  NcmMSetCatalog *mcat_mpi    = _test_ncm_fit_esmcmc_parity_run (TRUE, named_data);
   const guint len             = ncm_mset_catalog_len (mcat_serial);
   const guint ncols           = ncm_mset_catalog_ncols (mcat_serial);
   guint i;
@@ -532,6 +546,19 @@ test_ncm_fit_esmcmc_parity_serial_vs_mpi (void)
 
   ncm_mset_catalog_clear (&mcat_serial);
   ncm_mset_catalog_clear (&mcat_mpi);
+}
+
+void
+test_ncm_fit_esmcmc_parity_serial_vs_mpi (void)
+{
+  _test_ncm_fit_esmcmc_parity_serial_vs_mpi (FALSE);
+}
+
+/* The MPI chain equals the serial chain when the data is named in the sampler's serializer. */
+void
+test_ncm_fit_esmcmc_parity_named_serial_vs_mpi (void)
+{
+  _test_ncm_fit_esmcmc_parity_serial_vs_mpi (TRUE);
 }
 
 /* APES with the production configuration, MPI evaluation against serial. The proposal is

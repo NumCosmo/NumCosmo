@@ -71,9 +71,12 @@ class RunFisher(RunCommonOptions):
     fisher_diff_method: Annotated[
         DiffMethod,
         typer.Option(
-            help="Method of the derivatives of the data means in the expected Fisher "
-            "matrix (NcmFit:fisher-diff-method): richardson-central is the accurate "
-            "one, richardson-forward takes fewer evaluations.",
+            help="Method of the derivatives of the Fisher matrix "
+            "(NcmFit:fisher-diff-method). Expected matrix, derivatives of the data "
+            "means: richardson-central is the accurate one, richardson-forward takes "
+            "fewer evaluations. Observed matrix, Hessian of -2lnL: both Richardson "
+            "values give the Richardson Hessian. spectral uses Chebyshev series on "
+            "windows around the point, for both matrices.",
         ),
     ] = DiffMethod.RICHARDSON_CENTRAL
 
@@ -113,7 +116,8 @@ class RunFisherBias(RunCommonOptions):
         typer.Option(
             help="Method of the derivatives of the data means in the Fisher matrix "
             "(NcmFit:fisher-diff-method): richardson-central is the accurate one, "
-            "richardson-forward takes fewer evaluations.",
+            "richardson-forward takes fewer evaluations, spectral uses Chebyshev "
+            "series on windows around the point.",
         ),
     ] = DiffMethod.RICHARDSON_CENTRAL
 

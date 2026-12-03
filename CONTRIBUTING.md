@@ -181,6 +181,11 @@ Comments and docs are read by people holding a large amount of the library in
 their head at once. Every phrase that has to be decoded before it can be used
 costs them. Write so a sentence can be read once, at speed.
 
+Keep it short and complete. A page or a doc comment states the inputs, the result,
+the assumptions and the error modes, each once, and stops. A table has the rows that
+support a statement of the text; a script or a test, named in the text, produces the
+full set of cases.
+
 State facts, not impressions. Do not use evaluative or promotional wording
 for the project's own work, and do not label something as self-evident. These
 are rejected by the style check:
@@ -212,8 +217,10 @@ not flagged, so those notes are unaffected. A measured number keeps its
 measurement: "measured at 975161 knots with the second differences never
 coming down" is a fact about the code's behavior, not a history lesson.
 
-Placement. A function or class doc states what the thing does and its error
-modes, and stops. Derivations go on a theory page (see above). Measurement
+Placement. A function or class doc is the shortest of all: what the thing computes,
+in one or two sentences, what only the caller can act on (ownership, errors, one call
+at a time), and a link to the section of the theory page that has the method, the
+assumptions and the error modes. Derivations go on a theory page (see above). Measurement
 tables, rejected approaches, and how a bug was found go in an area history
 document such as `docs/theory/nc/lss/galaxy/wl_shape_factor_history.md`, with a
 pointer left in the code.
