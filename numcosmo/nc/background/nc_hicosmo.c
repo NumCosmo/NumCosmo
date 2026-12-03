@@ -21,6 +21,12 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Contributions:
+ * Lucca Dias-Santos <luccalopes37@gmail.com> (2026)
+ * - nc_hicosmo_d3E2_dz3 and nc_hicosmo_snap: the third redshift derivative of E2 and the
+ *   snap function.
+ */
 
 /**
  * NcHICosmo:
@@ -214,6 +220,7 @@ static gdouble _nc_hicosmo_E2Press_mnu_n (NcHICosmo *cosmo, const guint n, const
 static gdouble _nc_hicosmo_E2 (NcHICosmo *cosmo, const gdouble z);
 static gdouble _nc_hicosmo_dE2_dz (NcHICosmo *cosmo, const gdouble z);
 static gdouble _nc_hicosmo_d2E2_dz2 (NcHICosmo *cosmo, const gdouble z);
+static gdouble _nc_hicosmo_d3E2_dz3 (NcHICosmo *cosmo, const gdouble z);
 static gdouble _nc_hicosmo_bgp_cs2 (NcHICosmo *cosmo, const gdouble z);
 static gdouble _nc_hicosmo_Dc (NcHICosmo *cosmo, const gdouble z);
 
@@ -311,6 +318,7 @@ nc_hicosmo_class_init (NcHICosmoClass *klass)
   klass->E2         = &_nc_hicosmo_E2;
   klass->dE2_dz     = &_nc_hicosmo_dE2_dz;
   klass->d2E2_dz2   = &_nc_hicosmo_d2E2_dz2;
+  klass->d3E2_dz3   = &_nc_hicosmo_d3E2_dz3;
   klass->bgp_cs2    = &_nc_hicosmo_bgp_cs2;
   klass->Dc         = &_nc_hicosmo_Dc;
   klass->NMassNu    = &_nc_hicosmo_NMassNu;
@@ -499,6 +507,14 @@ static gdouble
 _nc_hicosmo_d2E2_dz2 (NcHICosmo *cosmo, const gdouble z)
 {
   g_error ("nc_hicosmo_d2E2_dz2: model `%s' does not implement this function.", G_OBJECT_TYPE_NAME (cosmo));
+
+  return 0.0;
+}
+
+static gdouble
+_nc_hicosmo_d3E2_dz3 (NcHICosmo *cosmo, const gdouble z)
+{
+  g_error ("nc_hicosmo_d3E2_dz3: model `%s' does not implement this function.", G_OBJECT_TYPE_NAME (cosmo));
 
   return 0.0;
 }
@@ -1004,6 +1020,17 @@ NCM_MODEL_SET_IMPL_FUNC (NC_HICOSMO, NcHICosmo, nc_hicosmo, NcHICosmoFunc1Z, dE2
  *
  */
 NCM_MODEL_SET_IMPL_FUNC (NC_HICOSMO, NcHICosmo, nc_hicosmo, NcHICosmoFunc1Z, d2E2_dz2)
+
+/**
+ * nc_hicosmo_set_d3E2_dz3_impl: (skip)
+ * @model_class: a #NcmModelClass
+ * @f: an implementation of d3E2_dz3.
+ *
+ * Sets the implementation for computing the third derivative with respect to the redshift
+ * of the normalized Hubble function squared, $\frac{d^3E^2(z)}{dz^3}$.
+ *
+ */
+NCM_MODEL_SET_IMPL_FUNC (NC_HICOSMO, NcHICosmo, nc_hicosmo, NcHICosmoFunc1Z, d3E2_dz3)
 
 /**
  * nc_hicosmo_set_bgp_cs2_impl: (skip)
@@ -2005,6 +2032,17 @@ nc_hicosmo_q_min (NcHICosmo *cosmo, const gdouble z_max, gdouble *zm, gdouble *q
  */
 
 /**
+ * nc_hicosmo_d3E2_dz3: (virtual d3E2_dz3)
+ * @cosmo: a #NcHICosmo
+ * @z: redshift $z$
+ *
+ * Computes the third derivative of the normalized Hubble function squared with respect to
+ * the redshift.
+ *
+ * Returns: $\frac{d^3E^2(z)}{dz^3}$
+ */
+
+/**
  * nc_hicosmo_bgp_cs2: (virtual bgp_cs2)
  * @cosmo: a #NcHICosmo
  * @z: redshift $z$
@@ -2123,6 +2161,15 @@ nc_hicosmo_q_min (NcHICosmo *cosmo, const gdouble z_max, gdouble *zm, gdouble *q
  * Computes the jerk parameter $j(z) = \frac{\dddot{a}}{aH^3}$.
  *
  * Returns: the jerk parameter $j(z)$
+ */
+/**
+ * nc_hicosmo_snap:
+ * @cosmo: a #NcHICosmo
+ * @z: redshift $z$
+ *
+ * Computes the snap parameter $s(z) = \frac{\ddddot{a}}{aH^4}$.
+ *
+ * Returns: the snap parameter $s(z)$
  */
 /**
  * nc_hicosmo_kinetic_w:
@@ -2292,6 +2339,7 @@ _NC_HICOSMO_FUNC1_TO_FLIST (E2)
 _NC_HICOSMO_FUNC1_TO_FLIST (Em2)
 _NC_HICOSMO_FUNC1_TO_FLIST (dE2_dz)
 _NC_HICOSMO_FUNC1_TO_FLIST (d2E2_dz2)
+_NC_HICOSMO_FUNC1_TO_FLIST (d3E2_dz3)
 _NC_HICOSMO_FUNC1_TO_FLIST (E2Omega_k)
 _NC_HICOSMO_FUNC1_TO_FLIST (q)
 _NC_HICOSMO_FUNC1_TO_FLIST (nec)
@@ -2299,6 +2347,7 @@ _NC_HICOSMO_FUNC1_TO_FLIST (dec)
 _NC_HICOSMO_FUNC1_TO_FLIST (wec)
 _NC_HICOSMO_FUNC1_TO_FLIST (qp)
 _NC_HICOSMO_FUNC1_TO_FLIST (j)
+_NC_HICOSMO_FUNC1_TO_FLIST (snap)
 _NC_HICOSMO_FUNC1_TO_FLIST (kinetic_w)
 _NC_HICOSMO_FUNC1_TO_FLIST (mqE2)
 _NC_HICOSMO_FUNC1_TO_FLIST (zt)
@@ -2368,12 +2417,14 @@ _nc_hicosmo_register_functions (void)
   ncm_mset_func_list_register ("Em2",         "E^{-2}",                          "NcHICosmo", "One over Hubble function over H_0 squared", G_TYPE_NONE, _nc_hicosmo_flist_Em2,       1, 1);
   ncm_mset_func_list_register ("dE2_dz",      "\\mathrm{d}E^2/\\mathrm{d}z",     "NcHICosmo", "First derivative of E2",                    G_TYPE_NONE, _nc_hicosmo_flist_dE2_dz,    1, 1);
   ncm_mset_func_list_register ("d2E2_dz2",    "\\mathrm{d}^2E^2/\\mathrm{d}z^2", "NcHICosmo", "Second derivative of E2",                   G_TYPE_NONE, _nc_hicosmo_flist_d2E2_dz2,  1, 1);
+  ncm_mset_func_list_register ("d3E2_dz3",    "\\mathrm{d}^3E^2/\\mathrm{d}z^3", "NcHICosmo", "Third derivative of E2",                    G_TYPE_NONE, _nc_hicosmo_flist_d3E2_dz3,  1, 1);
   ncm_mset_func_list_register ("q",           "q",                               "NcHICosmo", "Deceleration function (also SEC >0)",       G_TYPE_NONE, _nc_hicosmo_flist_q,         1, 1);
   ncm_mset_func_list_register ("nec",         "\\mathrm{nec}",                   "NcHICosmo", "NEC violation function (>0)",               G_TYPE_NONE, _nc_hicosmo_flist_nec,       1, 1);
   ncm_mset_func_list_register ("dec",         "\\mathrm{dec}",                   "NcHICosmo", "DEC violation function (>0)",               G_TYPE_NONE, _nc_hicosmo_flist_dec,       1, 1);
   ncm_mset_func_list_register ("wec",         "\\mathrm{wec}",                   "NcHICosmo", "WEC violation function (>0)",               G_TYPE_NONE, _nc_hicosmo_flist_wec,       1, 1);
   ncm_mset_func_list_register ("qp",          "\\mathrm{d}q/\\mathrm{d}z",       "NcHICosmo", "Derivative of the deceleration function",   G_TYPE_NONE, _nc_hicosmo_flist_qp,        1, 1);
   ncm_mset_func_list_register ("j",           "j",                               "NcHICosmo", "Jerk function",                             G_TYPE_NONE, _nc_hicosmo_flist_j,         1, 1);
+  ncm_mset_func_list_register ("snap",        "s",                               "NcHICosmo", "Snap function",                             G_TYPE_NONE, _nc_hicosmo_flist_snap,      1, 1);
   ncm_mset_func_list_register ("kinetic_w",   "w_\\mathrm{kinetic}",             "NcHICosmo", "Kinematic equation of state",               G_TYPE_NONE, _nc_hicosmo_flist_kinetic_w, 1, 1);
   ncm_mset_func_list_register ("mqE2",        "-qE^2",                           "NcHICosmo", "Effective geometric OmegaL",                G_TYPE_NONE, _nc_hicosmo_flist_mqE2,      1, 1);
   ncm_mset_func_list_register ("zt",          "z_t",                             "NcHICosmo", "Transition redshift",                       G_TYPE_NONE, _nc_hicosmo_flist_zt,        1, 1);

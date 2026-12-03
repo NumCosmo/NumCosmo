@@ -4,10 +4,13 @@
  *  Tue Jul 31 01:37:57 2007
  *  Copyright  2007  Mariana Penna Lima
  *  <pennalima@gmail.com>
+ *  Copyright  2026  Lucca Dias-Santos
+ *  <luccalopes37@gmail.com>
  ****************************************************************************/
 /*
  * numcosmo
  * Copyright (C) Mariana Penna Lima 2012 <pennalima@gmail.com>
+ * Copyright (C) 2026 Lucca Dias-Santos <luccalopes37@gmail.com>
  * numcosmo is free software: you can redistribute it and/or modify it
  * under the terms of the GNU General Public License as published by the
  * Free Software Foundation, either version 3 of the License, or
@@ -85,6 +88,30 @@ _nc_hicosmo_de_cpl_d2E2Omega_de_dz2 (NcHICosmoDE *cosmo_de, gdouble z)
   const gdouble w12        = w1 * w1;
 
   return (9.0 * w12 - 6.0 * w1 * (2.0 + 3.0 * w0 + 3.0 * w1) * x + 3.0 * (1.0 + w0 + w1) * (2.0 + 3.0 * w0 + 3.0 * w1) * x2) * E2Omega_de / x4;
+}
+
+static gdouble
+_nc_hicosmo_de_cpl_d3E2Omega_de_dz3 (NcHICosmoDE *cosmo_de, gdouble z)
+{
+  const gdouble z2         = z * z;
+  const gdouble z3         = z2 * z;
+  const gdouble x          = 1.0 + z;
+  const gdouble x2         = x * x;
+  const gdouble x6         = x2 * x2 * x2;
+  const gdouble lnx        = log1p (z);
+  const gdouble E2Omega_de = OMEGA_X * exp (-3.0 * OMEGA_1 * z / x + 3.0 * (1.0 + OMEGA_0 + OMEGA_1) * lnx);
+  const gdouble w0         = OMEGA_0;
+  const gdouble w02        = w0 * w0;
+  const gdouble w03        = w02 * w0;
+  const gdouble w1         = OMEGA_1;
+  const gdouble w01        = w0 * w1;
+  const gdouble l          = 1.0 + w0 + w1;
+  const gdouble m          = 1.0 + 3.0 * w0 + 3.0 * w1;
+  const gdouble n          = 2.0 + 3.0 * w0 + 3.0 * w1;
+
+  return 3.0 * (2.0 + 11.0 * w0 + 18.0 * w02 + 9.0 * w03 + 5.0 * w1 + 9.0 * w01
+                + 3.0 * (2.0 + w0 * (5.0 + 3.0 * w0) + w1) * m * z
+                + 3.0 * (1.0 + w0) * m * n * z2 + l * m * n * z3) * (E2Omega_de / x6);
 }
 
 static gdouble
@@ -179,6 +206,7 @@ nc_hicosmo_de_cpl_class_init (NcHICosmoDECplClass *klass)
   nc_hicosmo_de_set_E2Omega_de_impl (parent_class,       &_nc_hicosmo_de_cpl_E2Omega_de);
   nc_hicosmo_de_set_dE2Omega_de_dz_impl (parent_class,   &_nc_hicosmo_de_cpl_dE2Omega_de_dz);
   nc_hicosmo_de_set_d2E2Omega_de_dz2_impl (parent_class, &_nc_hicosmo_de_cpl_d2E2Omega_de_dz2);
+  nc_hicosmo_de_set_d3E2Omega_de_dz3_impl (parent_class, &_nc_hicosmo_de_cpl_d3E2Omega_de_dz3);
   nc_hicosmo_de_set_w_de_impl (parent_class,             &_nc_hicosmo_de_cpl_w_de);
 }
 

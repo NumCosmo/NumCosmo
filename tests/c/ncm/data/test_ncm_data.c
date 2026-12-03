@@ -424,7 +424,8 @@ _test_ncm_data_reset_mean_range (TestNcmData *test)
  * the mean at the point and above it, the central one on both sides, and
  * ncm_data_fisher_matrix() is the central one. With an NcmDiff of ini-h 0.1 the mean is
  * evaluated at least 0.1 scales from the point, beyond the move-up guard 0.088 of the
- * default ini-h. NcmFit passes NcmFit:fisher-diff-method and NcmFit:diff to the same
+ * default ini-h. The spectral method evaluates the mean on both sides, on a window wider
+ * than those steps. NcmFit passes NcmFit:fisher-diff-method and NcmFit:diff to the same
  * functions through the dataset.
  */
 void
@@ -459,6 +460,14 @@ test_ncm_data_fisher_method (TestNcmData *test, gconstpointer pdata)
   g_assert_cmpfloat (self->mean_hi[0] - test->p[0], <, 0.09 * scale);
 
   _test_ncm_data_reset_mean_range (test);
+  ncm_data_fisher_matrix_full (test->data, test->mset, NULL, NCM_DIFF_METHOD_SPECTRAL, &IM);
+  g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0], >, test->p[0]);
+  /* The mean is linear in the parameter: the window reaches NcmDiff:spectral-window scales. */
+  g_assert_cmpfloat (self->mean_hi[0] - test->p[0], >, 0.09 * scale);
+  ncm_assert_cmpdouble_e (ncm_matrix_get (IM, 0, 0), ==, 1.0, 1.0e-9, 0.0);
+
+  _test_ncm_data_reset_mean_range (test);
   ncm_data_fisher_matrix (test->data, test->mset, &IM);
   g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
 
@@ -488,6 +497,14 @@ test_ncm_data_fisher_method (TestNcmData *test, gconstpointer pdata)
   ncm_fit_fisher (fit);
   g_assert_cmpfloat (self->mean_lo[0], ==, test->p[0]);
   g_assert_cmpfloat (self->mean_hi[0] - test->p[0], >=, 0.099 * scale);
+
+  ncm_fit_set_fisher_diff_method (fit, NCM_DIFF_METHOD_SPECTRAL);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_fit_fisher (fit);
+  g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0], >, test->p[0]);
+  ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, 1.0, 1.0e-9, 0.0);
 
   ncm_fit_set_fisher_diff_method (fit, NCM_DIFF_METHOD_RICHARDSON_CENTRAL);
 

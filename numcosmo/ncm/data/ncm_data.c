@@ -452,6 +452,9 @@ _ncm_data_diff_mean (NcmData *data, NcmMSet *mset, NcmDiff *diff, NcmDiffMethod 
     case NCM_DIFF_METHOD_RICHARDSON_CENTRAL:
       dmu_a = ncm_diff_rc_d1_N_to_M_scaled (diff, x_a, scale_a, dim, _ncm_data_diff_f, &arg, NULL);
       break;
+    case NCM_DIFF_METHOD_SPECTRAL:
+      dmu_a = ncm_diff_sc_d1_N_to_M_scaled (diff, x_a, scale_a, dim, _ncm_data_diff_f, &arg, NULL);
+      break;
     default:                   /* LCOV_EXCL_LINE */
       g_assert_not_reached (); /* LCOV_EXCL_LINE */
       break;                   /* LCOV_EXCL_LINE */
@@ -1105,8 +1108,9 @@ ncm_data_fisher_matrix (NcmData *data, NcmMSet *mset, NcmMatrix **IM)
  * Calculates the Fisher-information matrix as ncm_data_fisher_matrix() does, with the
  * derivatives of the mean computed by @method on @diff, whose settings (for example
  * #NcmDiff:ini-h and #NcmDiff:func-precision) apply. #NCM_DIFF_METHOD_RICHARDSON_FORWARD
- * takes fewer evaluations of the mean and has a larger error. A class with its own
- * fisher_matrix method takes no such derivative and ignores @diff and @method.
+ * takes fewer evaluations of the mean and has a larger error; #NCM_DIFF_METHOD_SPECTRAL
+ * uses ncm_diff_sc_d1_N_to_M_scaled(). A class with its own fisher_matrix method takes no
+ * such derivative and ignores @diff and @method.
  *
  */
 void
