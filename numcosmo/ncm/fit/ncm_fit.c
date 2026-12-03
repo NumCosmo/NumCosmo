@@ -708,17 +708,17 @@ ncm_fit_class_init (NcmFitClass *klass)
   /**
    * NcmFit:fisher-diff-method:
    *
-   * The #NcmDiffMethod of the derivatives of the data means in the expected Fisher matrix,
-   * ncm_fit_fisher() and ncm_fit_fisher_bias(). Default: #NCM_DIFF_METHOD_RICHARDSON_CENTRAL;
-   * #NCM_DIFF_METHOD_RICHARDSON_FORWARD takes fewer evaluations and has a larger error.
-   * The Hessian of ncm_fit_obs_fisher() has one method and does not use this property.
+   * The #NcmDiffMethod of the derivatives of the Fisher matrices: the first derivatives
+   * of the data means in ncm_fit_fisher() and ncm_fit_fisher_bias(), and the Hessian of
+   * $-2\ln L$ in ncm_fit_obs_fisher(), where both Richardson members give the Richardson
+   * Hessian. Default: #NCM_DIFF_METHOD_RICHARDSON_CENTRAL.
    *
    */
   g_object_class_install_property (object_class,
                                    PROP_FISHER_DIFF_METHOD,
                                    g_param_spec_enum ("fisher-diff-method",
                                                       NULL,
-                                                      "Derivative method of the expected Fisher matrix",
+                                                      "Derivative method of the Fisher matrices",
                                                       NCM_TYPE_DIFF_METHOD, NCM_DIFF_METHOD_RICHARDSON_CENTRAL,
                                                       G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 }
@@ -2645,7 +2645,11 @@ _ncm_fit_numdiff_m2lnL_hessian (NcmFit *fit, NcmMatrix *H)
 
   ncm_mset_fparams_get_vector (self->mset, x);
   ncm_mset_fparams_get_scales (self->mset, &scale_a);
-  H_a = ncm_diff_rf_Hessian_N_to_1_scaled (self->diff, x_a, scale_a, _ncm_fit_numdiff_m2lnL_val, fit, &errors_a);
+
+  if (self->fisher_diff_method == NCM_DIFF_METHOD_SPECTRAL)
+    H_a = ncm_diff_sc_Hessian_N_to_1_scaled (self->diff, x_a, scale_a, _ncm_fit_numdiff_m2lnL_val, fit, &errors_a);
+  else
+    H_a = ncm_diff_rf_Hessian_N_to_1_scaled (self->diff, x_a, scale_a, _ncm_fit_numdiff_m2lnL_val, fit, &errors_a);
 
   /*
    * The error estimate of entry ij relative to sqrt (|H_ii|) sqrt (|H_jj|): a zero
@@ -2708,9 +2712,10 @@ _ncm_fit_numdiff_m2lnL_hessian (NcmFit *fit, NcmMatrix *H)
     if (worst_error >= 1.0)
       g_warning ("NcmFit: the error estimate of the Hessian of -2lnL with respect to `%s' and `%s' is %.2e times "
                  "sqrt (|H_ii H_jj|). The scales %.5g and %.5g of these parameters, which set the steps, may be far "
-                 "from the range over which -2lnL varies, or -2lnL less precise than NcmDiff:func-precision.",
+                 "from the range over which -2lnL varies, or -2lnL less precise than %s.",
                  ncm_mset_fparam_full_name (self->mset, worst_i), ncm_mset_fparam_full_name (self->mset, worst_j), worst_error,
-                 g_array_index (scale_a, gdouble, worst_i), g_array_index (scale_a, gdouble, worst_j));
+                 g_array_index (scale_a, gdouble, worst_i), g_array_index (scale_a, gdouble, worst_j),
+                 (self->fisher_diff_method == NCM_DIFF_METHOD_SPECTRAL) ? "NcmDiff:func-abs-precision" : "NcmDiff:func-precision");
   }
 
   ncm_matrix_set_from_array (H, H_a);
@@ -2830,8 +2835,11 @@ static void _ncm_fit_reset_on_new_dims (NcmFit *fit);
  * The Hessian is the observed Fisher matrix at the current values of the free parameters,
  * not its expectation over the data: it is positive definite only at an interior minimum
  * of $-2\ln L$, so the fit must have converged there first. Its steps are #NcmDiff:ini-h
- * times the scales of the parameters, under the assumptions stated in #NcmFit. The
- * outcomes other than a positive-definite matrix are reported as follows. An entry that
+ * times the scales of the parameters, under the assumptions stated in #NcmFit. With
+ * #NcmFit:fisher-diff-method set to #NCM_DIFF_METHOD_SPECTRAL the Hessian is that of
+ * ncm_diff_sc_Hessian_N_to_1_scaled(), which evaluates $-2\ln L$ up to
+ * #NcmDiff:spectral-window scales from the point: the likelihood must be computable
+ * there. The outcomes other than a positive-definite matrix are reported as follows. An entry that
  * is not finite is an error naming its two parameters. An error estimate at or above
  * $\sqrt{|H_{ii} H_{jj}|}$ for an entry gives a warning naming its two parameters and
  * their scales: the steps do not suit these parameters, although the entry may still be

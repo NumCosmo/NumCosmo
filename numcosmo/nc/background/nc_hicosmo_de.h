@@ -21,6 +21,11 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Contributions:
+ * Lucca Dias-Santos <luccalopes37@gmail.com> (2026)
+ * - nc_hicosmo_de_d3E2Omega_de_dz3: the third redshift derivative of the dark energy density.
+ */
 
 #ifndef _NC_HICOSMO_DE_H_
 #define _NC_HICOSMO_DE_H_
@@ -51,6 +56,7 @@ typedef struct _NcHICosmoDEPrivate NcHICosmoDEPrivate;
  * @NC_HICOSMO_DE_IMPL_E2Omega_de: dark energy (DE) component of the normalized Hubble function (squared) $E^2(z)$
  * @NC_HICOSMO_DE_IMPL_dE2Omega_de_dz: DE component of the first derivative of $E^2(z)$ with respect to the redshift $z$
  * @NC_HICOSMO_DE_IMPL_d2E2Omega_de_dz2: DE component of the second derivative of $E^2(z)$ with respect to $z$
+ * @NC_HICOSMO_DE_IMPL_d3E2Omega_de_dz3: DE component of the third derivative of $E^2(z)$ with respect to $z$
  * @NC_HICOSMO_DE_IMPL_w_de: DE equation of state
  *
  * Implementation flags for dark energy models. These flags indicate which virtual
@@ -62,6 +68,7 @@ typedef enum /*< flags,underscore_name=NC_HICOSMO_DE_IMPL,prefix=NC_HICOSMO_DE_I
   NC_HICOSMO_DE_IMPL_E2Omega_de = NC_HICOSMO_IMPL_LAST,
   NC_HICOSMO_DE_IMPL_dE2Omega_de_dz,
   NC_HICOSMO_DE_IMPL_d2E2Omega_de_dz2,
+  NC_HICOSMO_DE_IMPL_d3E2Omega_de_dz3,
   NC_HICOSMO_DE_IMPL_w_de,
   /* < private > */
   NC_HICOSMO_DE_IMPL_LAST, /*< skip >*/
@@ -134,6 +141,7 @@ struct _NcHICosmoDEClass
   NcHICosmoDEFunc1 E2Omega_de;
   NcHICosmoDEFunc1 dE2Omega_de_dz;
   NcHICosmoDEFunc1 d2E2Omega_de_dz2;
+  NcHICosmoDEFunc1 d3E2Omega_de_dz3;
   NcHICosmoDEFunc1 w_de;
 };
 
@@ -153,11 +161,13 @@ void nc_hicosmo_de_cmb_params (NcHICosmoDE *cosmo_de, GError **error);
 void nc_hicosmo_de_set_E2Omega_de_impl (NcHICosmoDEClass *cosmo_de_class, NcHICosmoDEFunc1 f);
 void nc_hicosmo_de_set_dE2Omega_de_dz_impl (NcHICosmoDEClass *cosmo_de_class, NcHICosmoDEFunc1 f);
 void nc_hicosmo_de_set_d2E2Omega_de_dz2_impl (NcHICosmoDEClass *cosmo_de_class, NcHICosmoDEFunc1 f);
+void nc_hicosmo_de_set_d3E2Omega_de_dz3_impl (NcHICosmoDEClass *cosmo_de_class, NcHICosmoDEFunc1 f);
 void nc_hicosmo_de_set_w_de_impl (NcHICosmoDEClass *cosmo_de_class, NcHICosmoDEFunc1 f);
 
 NCM_INLINE gdouble nc_hicosmo_de_E2Omega_de (NcHICosmoDE *cosmo_de, gdouble z);
 NCM_INLINE gdouble nc_hicosmo_de_dE2Omega_de_dz (NcHICosmoDE *cosmo_de, gdouble z);
 NCM_INLINE gdouble nc_hicosmo_de_d2E2Omega_de_dz2 (NcHICosmoDE *cosmo_de, gdouble z);
+NCM_INLINE gdouble nc_hicosmo_de_d3E2Omega_de_dz3 (NcHICosmoDE *cosmo_de, gdouble z);
 NCM_INLINE gdouble nc_hicosmo_de_w_de (NcHICosmoDE *cosmo_de, gdouble z);
 NCM_INLINE gdouble nc_hicosmo_de_E2Omega_de_onepw (NcHICosmoDE *cosmo_de, gdouble z);
 
@@ -174,6 +184,7 @@ G_BEGIN_DECLS
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, E2Omega_de, z)
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, dE2Omega_de_dz, z)
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, d2E2Omega_de_dz2, z)
+NCM_MODEL_FUNC1_IMPL (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, d3E2Omega_de_dz3, z)
 NCM_MODEL_FUNC1_IMPL (NC_HICOSMO_DE, NcHICosmoDE, nc_hicosmo_de, w_de, z)
 
 NCM_INLINE gdouble
