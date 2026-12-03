@@ -76,6 +76,7 @@ void test_nc_data_cluster_wl_factor_shape_interp_file_shape_factor_subprocess (v
 void test_nc_data_cluster_wl_factor_shape_interp_file_rows_subprocess (void);
 void test_nc_data_cluster_wl_factor_shape_interp_file_create_subprocess (void);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_shape_interp_outer_box_mass (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box_file (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box_desc (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box_traps (void);
@@ -132,6 +133,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/box", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
               &test_nc_data_cluster_wl_factor_shape_interp_outer_box,
+              &test_nc_data_cluster_wl_factor_shape_interp_free);
+  g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/box/mass", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
+              &test_nc_data_cluster_wl_factor_shape_interp_new,
+              &test_nc_data_cluster_wl_factor_shape_interp_outer_box_mass,
               &test_nc_data_cluster_wl_factor_shape_interp_free);
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/box/file", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
@@ -813,10 +818,11 @@ test_nc_data_cluster_wl_factor_shape_interp_file_create_subprocess (void)
   nc_data_cluster_wl_factor_write_shape_interp_file (test.dcwlf, test.mset, test.obs, filename);
 }
 
-
 #define OUTER_BOX_RA (1.0e-3)
 #define OUTER_BOX_M_LO (15.5)
 #define OUTER_BOX_M_HI (16.0)
+
+void _test_outer_box_assert_tree_equal (NcmSpectralTensor *st_a, NcmSpectralTensor *st_b);
 
 /*
  * The center and the mass free: the center over the area of the galaxies, [-0.2, 0.2] degrees,
@@ -935,11 +941,14 @@ _test_outer_box_set_point (TestNcDataClusterWLFactorShapeInterp *test, const gdo
  * center free over the galaxies and the mass up to 16.2, the box (the center within 1e-3
  * degrees of a point 2e-3 degrees from the first galaxy, log10MDelta in [15.5, 16]) gives
  * outer interpolants to some galaxies, written into the
- * catalog, and leaves the bounds of the fit as they were. At the corners and the center of the
- * box no shear takes the integral below outer-t-max: an evaluation of the recorder there
- * builds nothing (nc_data_cluster_wl_factor_build_shape_interp_outer()). Inside the box -2 ln L
- * is that of NC_DATA_CLUSTER_WL_OUTER_MODE_NONE, whose shears take the integral, within 2 times
- * the number of galaxies times interp-outer-abstol, and NONE builds no outer interpolant.
+ * catalog, and leaves the bounds of the fit as they were. At the corners, the midpoints of the
+ * edges of the center box at the largest mass (one is the point closest to the first galaxy)
+ * and the center of the box no shear takes the integral below outer-t-max: an evaluation of
+ * the recorder there builds nothing (nc_data_cluster_wl_factor_build_shape_interp_outer()).
+ * Inside the box -2 ln L is that of NC_DATA_CLUSTER_WL_OUTER_MODE_NONE, whose shears take the
+ * integral, within 2 times the number of galaxies times interp-outer-abstol; NONE builds no
+ * outer interpolant, and its interpolants are those of BOX: the pass over the box leaves the
+ * bound of the fit to the interpolants.
  */
 void
 test_nc_data_cluster_wl_factor_shape_interp_outer_box (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
@@ -947,6 +956,7 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_box (TestNcDataClusterWLFactor
   NcmData *data = NCM_DATA (test->dcwlf);
   NcmModel *hp  = ncm_mset_peek (test->mset, nc_halo_position_id ());
   NcGalaxyShapeFactorSpectral *gsfs;
+  NcmSpectralTensor *st_box[SHAPE_INTERP_NROWS];
   gdouble m2lnL_box, m2lnL_none, outer_abstol;
   guint n_built, n_outer = 0;
   guint i, c;
@@ -964,20 +974,37 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_box (TestNcDataClusterWLFactor
   g_assert_cmpuint (n_built, >, 0);
 
   for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+  {
     if (nc_galaxy_wl_obs_peek_shape_interp_outer (test->obs, i) != NULL)
       n_outer++;
+
+    st_box[i] = ncm_spectral_tensor_ref (nc_galaxy_wl_obs_peek_shape_interp (test->obs, i));
+  }
 
   g_assert_cmpuint (n_outer, ==, n_built);
   g_assert_cmpfloat (ncm_model_param_get_lower_bound (hp, NC_HALO_POSITION_RA), ==, -0.2);
   g_assert_cmpfloat (ncm_model_param_get_upper_bound (hp, NC_HALO_POSITION_DEC), ==, 0.2);
 
-  for (c = 0; c < 9; c++)
+  for (c = 0; c < 13; c++)
   {
+    const gdouble edge[4][2] = {
+      {
+        0.0, -OUTER_BOX_RA
+      }, {
+        0.0, OUTER_BOX_RA
+      }, {
+        -OUTER_BOX_RA, 0.0
+      }, {
+        OUTER_BOX_RA, 0.0
+      }
+    };
     gdouble m2lnL;
 
     if (c < 8)
       _test_outer_box_set_point (test, (c & 1) ? OUTER_BOX_RA : -OUTER_BOX_RA, (c & 2) ? OUTER_BOX_RA : -OUTER_BOX_RA,
                                  (c & 4) ? OUTER_BOX_M_HI : OUTER_BOX_M_LO);
+    else if (c < 12)
+      _test_outer_box_set_point (test, edge[c - 8][0], edge[c - 8][1], OUTER_BOX_M_HI);
     else
       _test_outer_box_set_point (test, 0.0, 0.0, 0.5 * (OUTER_BOX_M_LO + OUTER_BOX_M_HI));
 
@@ -995,14 +1022,63 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_box (TestNcDataClusterWLFactor
   g_assert_cmpuint (nc_data_cluster_wl_factor_get_outer_built (test->dcwlf), ==, 0);
 
   for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+  {
     g_assert_null (nc_galaxy_wl_obs_peek_shape_interp_outer (test->obs, i));
+    _test_outer_box_assert_tree_equal (st_box[i], nc_galaxy_wl_obs_peek_shape_interp (test->obs, i));
+    ncm_spectral_tensor_free (st_box[i]);
+  }
 
   ncm_data_m2lnL_val (data, test->mset, &m2lnL_none);
   g_test_message ("-2lnL box %.15g, none %.15g, difference %.3e", m2lnL_box, m2lnL_none, m2lnL_box - m2lnL_none);
   g_assert_cmpfloat (fabs (m2lnL_box - m2lnL_none), <=, 2.0 * SHAPE_INTERP_NROWS * outer_abstol);
 }
 
-static void
+/*
+ * The mass limit of the box reaches the profile: with the same center box, log10MDelta at
+ * most 13.2 builds fewer outer interpolants than at most OUTER_BOX_M_HI, and the short and
+ * the full name of the parameter give the same count.
+ */
+void
+test_nc_data_cluster_wl_factor_shape_interp_outer_box_mass (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
+{
+  gchar *m_full = NULL;
+  guint n_hi, n_lo_short, n_lo_full;
+  gdouble ra_c, dec_c;
+  guint i;
+
+  _test_outer_box_free_halo (test);
+  _test_outer_box_set_box (test);
+  _test_outer_box_center (test, &ra_c, &dec_c);
+
+  for (i = 0; i < ncm_mset_fparams_len (test->mset); i++)
+    if (g_strcmp0 (ncm_mset_fparam_name (test->mset, i), "log10MDelta") == 0)
+      m_full = g_strdup (ncm_mset_fparam_full_name (test->mset, i));
+
+  nc_data_cluster_wl_factor_write_shape_interp (test->dcwlf, test->mset, test->obs);
+  n_hi = nc_data_cluster_wl_factor_get_outer_built (test->dcwlf);
+
+  nc_data_cluster_wl_factor_outer_box_clear (test->dcwlf);
+  _test_outer_box_set (test->dcwlf, "ra", ra_c - OUTER_BOX_RA, ra_c + OUTER_BOX_RA);
+  _test_outer_box_set (test->dcwlf, "dec", dec_c - OUTER_BOX_RA, dec_c + OUTER_BOX_RA);
+  _test_outer_box_set (test->dcwlf, "log10MDelta", 13.0, 13.2);
+  nc_data_cluster_wl_factor_write_shape_interp (test->dcwlf, test->mset, test->obs);
+  n_lo_short = nc_data_cluster_wl_factor_get_outer_built (test->dcwlf);
+
+  nc_data_cluster_wl_factor_outer_box_clear (test->dcwlf);
+  _test_outer_box_set (test->dcwlf, "ra", ra_c - OUTER_BOX_RA, ra_c + OUTER_BOX_RA);
+  _test_outer_box_set (test->dcwlf, "dec", dec_c - OUTER_BOX_RA, dec_c + OUTER_BOX_RA);
+  _test_outer_box_set (test->dcwlf, m_full, 13.0, 13.2);
+  nc_data_cluster_wl_factor_write_shape_interp (test->dcwlf, test->mset, test->obs);
+  n_lo_full = nc_data_cluster_wl_factor_get_outer_built (test->dcwlf);
+
+  g_test_message ("outer interpolants: log10MDelta <= %g: %u; <= 13.2: %u (short name), %u (%s)", OUTER_BOX_M_HI, n_hi, n_lo_short, n_lo_full, m_full);
+  g_assert_cmpuint (n_lo_short, <, n_hi);
+  g_assert_cmpuint (n_lo_full, ==, n_lo_short);
+
+  g_free (m_full);
+}
+
+void
 _test_outer_box_assert_tree_equal (NcmSpectralTensor *st_a, NcmSpectralTensor *st_b)
 {
   g_assert_true ((st_a != NULL) == (st_b != NULL));
@@ -1235,3 +1311,4 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_box_empty_subprocess (void)
 {
   _test_outer_box_trap ("dec", 0.3, 0.4, NULL);
 }
+
