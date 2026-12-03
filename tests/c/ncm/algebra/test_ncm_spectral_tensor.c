@@ -110,6 +110,8 @@ void test_ncm_spectral_tensor_compress (TestNcmSpectralTensor *test, gconstpoint
 void test_ncm_spectral_tensor_compress_keep (TestNcmSpectralTensor *test, gconstpointer pdata);
 void test_ncm_spectral_tensor_eval_slice (TestNcmSpectralTensor *test, gconstpointer pdata);
 void test_ncm_spectral_tensor_eval_slice_recurrence (void);
+void test_ncm_spectral_tensor_eval_slice_kept (void);
+void test_ncm_spectral_tensor_eval_tucker_runs (void);
 void test_ncm_spectral_tensor_tucker_large_ranks (void);
 
 void test_ncm_spectral_tensor_traps (TestNcmSpectralTensor *test, gconstpointer pdata);
@@ -229,6 +231,8 @@ main (gint argc, gchar *argv[])
   }
 
   g_test_add_func ("/ncm/spectral_tensor/eval_slice/recurrence", &test_ncm_spectral_tensor_eval_slice_recurrence);
+  g_test_add_func ("/ncm/spectral_tensor/eval_slice/kept", &test_ncm_spectral_tensor_eval_slice_kept);
+  g_test_add_func ("/ncm/spectral_tensor/eval_tucker_runs", &test_ncm_spectral_tensor_eval_tucker_runs);
   g_test_add_func ("/ncm/spectral_tensor/tucker/large_ranks", &test_ncm_spectral_tensor_tucker_large_ranks);
 
   g_test_add ("/ncm/spectral_tensor/traps", TestNcmSpectralTensor, GUINT_TO_POINTER (2),
@@ -1993,6 +1997,133 @@ test_ncm_spectral_tensor_eval_slice_recurrence (void)
   ncm_rng_free (rng);
 }
 
+/* Fills st with one DENSE panel of K coefficients drawn from rng; returns their sum of absolute values */
+static gdouble
+_kept_fill (NcmSpectralTensor *st, const guint *K, const gdouble *lower, const gdouble *upper, NcmRNG *rng)
+{
+  const gsize len = (gsize) K[0] * K[1] * K[2];
+  GArray *c       = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), len);
+  gdouble l1      = 0.0;
+  gsize q;
+
+  for (q = 0; q < len; q++)
+  {
+    const gdouble v = ncm_rng_uniform_gen (rng, -1.0, 1.0);
+
+    g_array_append_val (c, v);
+    l1 += fabs (v);
+  }
+
+  ncm_spectral_tensor_set_domain (st, 3, lower, 3, upper);
+  g_assert_cmpuint (ncm_spectral_tensor_set_panel (st, 0, 3, K, c->len, (gdouble *) c->data), ==, 0);
+  g_array_unref (c);
+
+  return l1;
+}
+
+/* Asserts that ncm_spectral_tensor_eval_slice_array() of st at x_fixed and x agrees with ncm_spectral_tensor_eval() */
+static void
+_kept_check (NcmSpectralTensor *st, GArray *x_fixed, GArray *x, GArray **f, const gdouble scale)
+{
+  guint j;
+
+  ncm_spectral_tensor_eval_slice_array (st, x_fixed, x, f);
+  g_assert_cmpuint ((*f)->len, ==, x->len / 2);
+
+  for (j = 0; j < (*f)->len; j++)
+  {
+    const gdouble full[3] = {g_array_index (x, gdouble, 2 * j), g_array_index (x, gdouble, 2 * j + 1), g_array_index (x_fixed, gdouble, 0)};
+
+    g_assert_cmpfloat (fabs (g_array_index (*f, gdouble, j) - ncm_spectral_tensor_eval (st, 3, full)), <=, 1.0e-13 * scale);
+  }
+}
+
+/*
+ * The panels summed over the fixed variable that ncm_spectral_tensor_eval_slice_array() keeps
+ * between calls are those of the table and of the fixed values of the call: after a refill
+ * of the table in place, after the evaluation of another table and
+ * at other fixed values the values agree with ncm_spectral_tensor_eval(). Points evaluated in
+ * several calls have the values of one call to rounding, and the same call repeated has them
+ * bit by bit.
+ */
+void
+test_ncm_spectral_tensor_eval_slice_kept (void)
+{
+  const guint K[3]       = {6, 5, 4};
+  const gdouble lower[3] = {-1.0, 0.0, 0.5};
+  const gdouble upper[3] = {1.0, 2.0, 1.5};
+  const guint n_points   = 24;
+  NcmRNG *rng            = ncm_rng_seeded_new (NULL, 2041);
+  NcmSpectralTensor *st  = ncm_spectral_tensor_new (3);
+  NcmSpectralTensor *st2 = ncm_spectral_tensor_new (3);
+  GArray *x_fixed        = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *x              = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *x_half         = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *f              = NULL;
+  GArray *f_half         = NULL;
+  GArray *f_a;
+  gdouble l1, l1_2;
+  guint j;
+
+  for (j = 0; j < n_points; j++)
+  {
+    const gdouble x0 = ncm_rng_uniform_gen (rng, lower[0], upper[0]);
+    const gdouble x1 = ncm_rng_uniform_gen (rng, lower[1], upper[1]);
+
+    g_array_append_val (x, x0);
+    g_array_append_val (x, x1);
+  }
+
+  g_array_set_size (x_fixed, 1);
+  g_array_index (x_fixed, gdouble, 0) = 0.8;
+
+  l1   = _kept_fill (st, K, lower, upper, rng);
+  l1_2 = _kept_fill (st2, K, lower, upper, rng);
+  _kept_check (st, x_fixed, x, &f, l1);
+  f_a = g_array_copy (f);
+
+  /* The same points in two calls: the same values to rounding (the last points of a call are
+   * summed one at a time, so a split moves points between kernels) */
+  g_array_append_vals (x_half, x->data, n_points);
+  _kept_check (st, x_fixed, x_half, &f_half, l1);
+
+  for (j = 0; j < f_half->len; j++)
+    g_assert_cmpfloat (fabs (g_array_index (f_half, gdouble, j) - g_array_index (f_a, gdouble, j)), <=, 1.0e-13 * l1);
+
+  g_array_set_size (x_half, 0);
+  g_array_append_vals (x_half, &g_array_index (x, gdouble, n_points), n_points);
+  _kept_check (st, x_fixed, x_half, &f_half, l1);
+
+  for (j = 0; j < f_half->len; j++)
+    g_assert_cmpfloat (fabs (g_array_index (f_half, gdouble, j) - g_array_index (f_a, gdouble, n_points / 2 + j)), <=, 1.0e-13 * l1);
+
+  /* Another table, then the first again */
+  _kept_check (st2, x_fixed, x, &f, l1_2);
+  _kept_check (st, x_fixed, x, &f, l1);
+  g_assert_cmpmem (f->data, sizeof (gdouble) * f->len, f_a->data, sizeof (gdouble) * f_a->len);
+
+  /* Other fixed values */
+  g_array_index (x_fixed, gdouble, 0) = 1.2;
+  _kept_check (st, x_fixed, x, &f, l1);
+  g_array_index (x_fixed, gdouble, 0) = 0.8;
+  _kept_check (st, x_fixed, x, &f, l1);
+
+  /* The table refilled in place with other coefficients, right after a call at the same fixed values */
+  l1 = _kept_fill (st, K, lower, upper, rng);
+  _kept_check (st, x_fixed, x, &f, l1);
+  g_assert_true (memcmp (f->data, f_a->data, sizeof (gdouble) * f->len) != 0);
+
+  g_array_unref (f_a);
+  g_array_unref (f);
+  g_array_unref (f_half);
+  g_array_unref (x_half);
+  g_array_unref (x);
+  g_array_unref (x_fixed);
+  ncm_spectral_tensor_free (st);
+  ncm_spectral_tensor_free (st2);
+  ncm_rng_free (rng);
+}
+
 /*
  * A TUCKER panel of two variables with ranks 2049 and 2049, whose sum is larger than the
  * number of vector entries ncm_spectral_tensor_eval() keeps on the stack. The factors are
@@ -2350,4 +2481,181 @@ test_ncm_spectral_tensor_eval_slice_length_subprocess (TestNcmSpectralTensor *te
 }
 
 /* LCOV_EXCL_STOP */
+
+/*
+ * Fills st, of three variables on lower, upper, with one TUCKER panel of K coefficients and
+ * ranks r drawn from rng; returns the scale of the rounding of its sums: the largest column
+ * sum of each factor times the sum of the core.
+ */
+static gdouble
+_tucker_runs_fill (NcmSpectralTensor *st, const guint *K, const guint *r, const gdouble *lower, const gdouble *upper, NcmRNG *rng)
+{
+  GArray *data  = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  gdouble scale = 1.0;
+  gdouble core  = 0.0;
+  gsize off     = 0;
+  gsize n_core  = 1;
+  gsize q;
+  guint i, a, k;
+
+  for (i = 0; i < 3; i++)
+  {
+    for (q = 0; q < (gsize) K[i] * r[i]; q++)
+    {
+      const gdouble v = ncm_rng_uniform_gen (rng, -1.0, 1.0);
+
+      g_array_append_val (data, v);
+    }
+
+    n_core *= r[i];
+  }
+
+  for (q = 0; q < n_core; q++)
+  {
+    const gdouble v = ncm_rng_uniform_gen (rng, -1.0, 1.0);
+
+    g_array_append_val (data, v);
+    core += fabs (v);
+  }
+
+  for (i = 0; i < 3; i++)
+  {
+    gdouble col_max = 0.0;
+
+    for (a = 0; a < r[i]; a++)
+    {
+      gdouble col = 0.0;
+
+      for (k = 0; k < K[i]; k++)
+        col += fabs (g_array_index (data, gdouble, off + (gsize) k * r[i] + a));
+
+      col_max = MAX (col_max, col);
+    }
+
+    scale *= col_max;
+    off   += (gsize) K[i] * r[i];
+  }
+
+  ncm_spectral_tensor_set_domain (st, 3, lower, 3, upper);
+  g_assert_cmpuint (ncm_spectral_tensor_set_panel_tucker (st, 0, 3, K, 3, r, data->len, (gdouble *) data->data), ==, 0);
+  g_array_unref (data);
+
+  return scale * core;
+}
+
+/*
+ * The runs of points on a TUCKER panel, of arrays and of slices, are summed from the factors
+ * or from the panel expanded, the choice changing as the same panel is evaluated again (the
+ * expansion is kept by the thread once its cost is repaid). With both ranks the slices, and the
+ * arrays of 40 points, expand after a few calls; single points of the arrays of ranks (4, 3, 3)
+ * stay on the factors, cheaper than a point left of the expanded panel. Every call, in every batch size and
+ * repeated, agrees with ncm_spectral_tensor_eval(); so does a call after the table is refilled
+ * in place, which must not use the expansion kept for the former coefficients.
+ */
+void
+test_ncm_spectral_tensor_eval_tucker_runs (void)
+{
+  const guint K[3]        = {9, 8, 7};
+  const guint ranks[2][3] = {
+    {
+      4, 3, 3
+    }, {
+      8, 7, 6
+    }
+  };
+  const gdouble lower[3] = {0.0, -1.0, 0.5};
+  const gdouble upper[3] = {1.0, 1.0, 2.0};
+  const guint batches[4] = {1, 2, 5, 40};
+  NcmRNG *rng            = ncm_rng_seeded_new (NULL, 2057);
+  NcmSpectralTensor *st  = ncm_spectral_tensor_new (3);
+  GArray *x3             = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *x2             = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *xf             = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  GArray *f              = NULL;
+  gdouble scale;
+  guint ri, fill, kind, bi, call, j;
+
+  for (j = 0; j < 40; j++)
+  {
+    guint i;
+
+    for (i = 0; i < 3; i++)
+    {
+      const gdouble v = ncm_rng_uniform_gen (rng, lower[i], upper[i]);
+
+      g_array_append_val (x3, v);
+
+      if (i < 2)
+        g_array_append_val (x2, v);
+    }
+  }
+
+  g_array_set_size (xf, 1);
+
+  for (ri = 0; ri < 2; ri++)
+    for (fill = 0; fill < 3; fill++)
+    {
+      const guint *r = ranks[ri];
+
+      /*
+       * Each fill after the first replaces the coefficients of the same table: the kept panels
+       * must go. The arrays come first in even fills and the slices first in odd ones, so that
+       * each kind is evaluated last before one refill and first after it, with the same key
+       * (for the slices, the fixed value 1.2).
+       */
+      scale = _tucker_runs_fill (st, K, r, lower, upper, rng);
+
+      for (kind = 0; kind < 2; kind++)
+      {
+        const gboolean slices = ((kind + fill) % 2 == 1);
+
+        for (bi = 0; bi < G_N_ELEMENTS (batches); bi++)
+        {
+          const guint n = batches[bi];
+          GArray *xa    = g_array_new (FALSE, FALSE, sizeof (gdouble));
+          GArray *xs    = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+          g_array_append_vals (xa, x3->data, 3 * n);
+          g_array_append_vals (xs, x2->data, 2 * n);
+
+          for (call = 0; call < 8; call++)
+          {
+            if (!slices)
+            {
+              ncm_spectral_tensor_eval_array (st, xa, &f);
+              g_assert_cmpuint (f->len, ==, n);
+
+              for (j = 0; j < n; j++)
+                g_assert_cmpfloat (fabs (g_array_index (f, gdouble, j) - ncm_spectral_tensor_eval (st, 3, &g_array_index (xa, gdouble, 3 * j))), <=, 1.0e-13 * scale);
+            }
+            else
+            {
+              /* Two calls at other fixed values, then six at 1.2 */
+              g_array_index (xf, gdouble, 0) = (call < 2) ? 0.6 + 0.1 * call : 1.2;
+
+              ncm_spectral_tensor_eval_slice_array (st, xf, xs, &f);
+              g_assert_cmpuint (f->len, ==, n);
+
+              for (j = 0; j < n; j++)
+              {
+                const gdouble full[3] = {g_array_index (xs, gdouble, 2 * j), g_array_index (xs, gdouble, 2 * j + 1), g_array_index (xf, gdouble, 0)};
+
+                g_assert_cmpfloat (fabs (g_array_index (f, gdouble, j) - ncm_spectral_tensor_eval (st, 3, full)), <=, 1.0e-13 * scale);
+              }
+            }
+          }
+
+          g_array_unref (xa);
+          g_array_unref (xs);
+        }
+      }
+    }
+
+  g_array_unref (f);
+  g_array_unref (x3);
+  g_array_unref (x2);
+  g_array_unref (xf);
+  ncm_spectral_tensor_free (st);
+  ncm_rng_free (rng);
+}
 
