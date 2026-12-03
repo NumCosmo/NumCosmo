@@ -165,6 +165,8 @@ NcmMSet *ncm_fit_peek_mset (NcmFit *fit);
 NcmFitState *ncm_fit_peek_state (NcmFit *fit);
 NcmLikelihood *ncm_fit_peek_likelihood (NcmFit *fit);
 NcmDiff *ncm_fit_peek_diff (NcmFit *fit);
+void ncm_fit_set_fisher_diff_method (NcmFit *fit, NcmDiffMethod method);
+NcmDiffMethod ncm_fit_get_fisher_diff_method (NcmFit *fit);
 
 void ncm_fit_params_set (NcmFit *fit, guint i, const gdouble x);
 void ncm_fit_params_set_vector (NcmFit *fit, NcmVector *x);

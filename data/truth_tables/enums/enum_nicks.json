@@ -111,6 +111,18 @@
     "nick": "int",
     "type": "Ncm.DataPoissonType"
   },
+  "NCM_DIFF_METHOD_RICHARDSON_CENTRAL": {
+    "nick": "richardson-central",
+    "type": "Ncm.DiffMethod"
+  },
+  "NCM_DIFF_METHOD_RICHARDSON_FORWARD": {
+    "nick": "richardson-forward",
+    "type": "Ncm.DiffMethod"
+  },
+  "NCM_DIFF_METHOD_SPECTRAL": {
+    "nick": "spectral",
+    "type": "Ncm.DiffMethod"
+  },
   "NCM_FIT_ESMCMC_WALKER_APES_KTYPE_AUTO": {
     "nick": "auto",
     "type": "Ncm.FitESMCMCWalkerAPESKType"
@@ -662,6 +674,14 @@
   "NCM_SERIALIZE_OPT_NONE": {
     "nick": "none",
     "type": "Ncm.SerializeOpt"
+  },
+  "NCM_SPECTRAL_DIFF2D_ERROR_NON_FINITE": {
+    "nick": "non-finite",
+    "type": "Ncm.SpectralDiff2DError"
+  },
+  "NCM_SPECTRAL_DIFF2D_ERROR_UNRESOLVED": {
+    "nick": "unresolved",
+    "type": "Ncm.SpectralDiff2DError"
   },
   "NCM_SPECTRAL_POLAR_ERROR_MAX_DEPTH": {
     "nick": "max-depth",
@@ -2019,6 +2039,10 @@
     "nick": "d2e2omega-de-dz2",
     "type": "Nc.HICosmoDEImpl"
   },
+  "NC_HICOSMO_DE_IMPL_d3E2Omega_de_dz3": {
+    "nick": "d3e2omega-de-dz3",
+    "type": "Nc.HICosmoDEImpl"
+  },
   "NC_HICOSMO_DE_IMPL_dE2Omega_de_dz": {
     "nick": "de2omega-de-dz",
     "type": "Nc.HICosmoDEImpl"
@@ -2205,6 +2229,10 @@
   },
   "NC_HICOSMO_IMPL_d2E2_dz2": {
     "nick": "d2e2-dz2",
+    "type": "Nc.HICosmoImpl"
+  },
+  "NC_HICOSMO_IMPL_d3E2_dz3": {
+    "nick": "d3e2-dz3",
     "type": "Nc.HICosmoImpl"
   },
   "NC_HICOSMO_IMPL_dE2_dz": {

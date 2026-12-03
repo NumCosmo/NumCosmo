@@ -1579,6 +1579,22 @@ class Data(GObject.Object):
         IM: typing.Optional[Matrix] = None,
         delta_theta: typing.Optional[Vector] = None,
     ) -> typing.Tuple[Matrix, Vector]: ...
+    def fisher_matrix_bias_full(
+        self,
+        mset: MSet,
+        f_true: Vector,
+        diff: typing.Optional[Diff],
+        method: DiffMethod,
+        IM: typing.Optional[Matrix] = None,
+        delta_theta: typing.Optional[Vector] = None,
+    ) -> typing.Tuple[Matrix, Vector]: ...
+    def fisher_matrix_full(
+        self,
+        mset: MSet,
+        diff: typing.Optional[Diff],
+        method: DiffMethod,
+        IM: typing.Optional[Matrix] = None,
+    ) -> Matrix: ...
     def free(self) -> None: ...
     def get_desc(self) -> str: ...
     def get_dof(self) -> int: ...
@@ -2494,6 +2510,22 @@ class Dataset(GObject.Object):
         IM: typing.Optional[Matrix] = None,
         delta_theta: typing.Optional[Vector] = None,
     ) -> typing.Tuple[Matrix, Vector]: ...
+    def fisher_matrix_bias_full(
+        self,
+        mset: MSet,
+        f_true: Vector,
+        diff: typing.Optional[Diff],
+        method: DiffMethod,
+        IM: typing.Optional[Matrix] = None,
+        delta_theta: typing.Optional[Vector] = None,
+    ) -> typing.Tuple[Matrix, Vector]: ...
+    def fisher_matrix_full(
+        self,
+        mset: MSet,
+        diff: typing.Optional[Diff],
+        method: DiffMethod,
+        IM: typing.Optional[Matrix] = None,
+    ) -> Matrix: ...
     def free(self) -> None: ...
     def get_data(self, n: int) -> Data: ...
     def get_data_array(self) -> ObjArray: ...
@@ -2564,6 +2596,8 @@ class Diff(GObject.Object):
         Warn when a central difference falls back to a one-sided one at an edge of the domain
       func-abs-precision -> gdouble: func-abs-precision
         Absolute precision of the values of f
+      spectral-reltol -> gdouble: spectral-reltol
+        Relative tolerance of the spectral Hessian
 
     Signals from GObject:
       notify (GParam)
@@ -2577,6 +2611,7 @@ class Diff(GObject.Object):
         ini_h: float
         max_order: int
         richardson_step: float
+        spectral_reltol: float
         spectral_window: float
         trunc_change_ratio: float
 
@@ -2590,6 +2625,7 @@ class Diff(GObject.Object):
         ini_h: float = ...,
         max_order: int = ...,
         richardson_step: float = ...,
+        spectral_reltol: float = ...,
         spectral_window: float = ...,
         trunc_change_ratio: float = ...,
     ) -> None: ...
@@ -2604,6 +2640,7 @@ class Diff(GObject.Object):
     def get_ini_h(self) -> float: ...
     def get_max_order(self) -> int: ...
     def get_richardson_step(self) -> float: ...
+    def get_spectral_reltol(self) -> float: ...
     def get_spectral_window(self) -> float: ...
     def get_trunc_change_ratio(self) -> float: ...
     def log_backward_tables(self) -> None: ...
@@ -2633,9 +2670,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d1_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def rc_d1_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d1_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -2662,9 +2714,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d2_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def rc_d2_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def rc_d2_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -2673,6 +2740,13 @@ class Diff(GObject.Object):
     def rf_Hessian_N_to_1(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def rf_Hessian_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
@@ -2688,11 +2762,39 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def rf_d1_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def rf_d1_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
         dim: int,
         f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def rf_d1_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_Hessian_N_to_1(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_Hessian_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
     def sc_d1_1_to_1(
@@ -2707,9 +2809,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d1_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def sc_d1_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d1_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -2726,9 +2843,24 @@ class Diff(GObject.Object):
         f: typing.Callable[..., float],
         *user_data: typing.Any,
     ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d2_N_to_1_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
+        f: typing.Callable[..., float],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def sc_d2_N_to_M(
         self,
         x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        dim: int,
+        f: typing.Callable[..., None],
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def sc_d2_N_to_M_scaled(
+        self,
+        x_a: typing.Sequence[float] | npt.NDArray[np.float64],
+        scale_a: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]],
         dim: int,
         f: typing.Callable[..., None],
         *user_data: typing.Any,
@@ -2743,6 +2875,7 @@ class Diff(GObject.Object):
     def set_ini_h(self, ini_h: float) -> None: ...
     def set_max_order(self, maxorder: int) -> None: ...
     def set_richardson_step(self, rs: float) -> None: ...
+    def set_spectral_reltol(self, spectral_reltol: float) -> None: ...
     def set_spectral_window(self, spectral_window: float) -> None: ...
     def set_trunc_change_ratio(self, trunc_ratio: float) -> None: ...
 
@@ -3249,6 +3382,8 @@ class Fit(GObject.Object):
         Subsidiary fit
       diff -> NcmDiff: diff
         Numerical differentiation object
+      fisher-diff-method -> NcmDiffMethod: fisher-diff-method
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -3258,6 +3393,7 @@ class Fit(GObject.Object):
         diff: Diff
         equality_constraints: ObjArray
         equality_constraints_tot: Vector
+        fisher_diff_method: DiffMethod
         grad_type: FitGradType
         inequality_constraints: ObjArray
         inequality_constraints_tot: Vector
@@ -3277,6 +3413,7 @@ class Fit(GObject.Object):
         diff: Diff = ...,
         equality_constraints: ObjArray = ...,
         equality_constraints_tot: Vector = ...,
+        fisher_diff_method: DiffMethod = ...,
         grad_type: FitGradType = ...,
         inequality_constraints: ObjArray = ...,
         inequality_constraints_tot: Vector = ...,
@@ -3327,6 +3464,7 @@ class Fit(GObject.Object):
     def get_covar(self) -> Matrix: ...
     def get_desc(self) -> str: ...
     def get_equality_constraint(self, i: int) -> typing.Tuple[MSetFunc, float]: ...
+    def get_fisher_diff_method(self) -> DiffMethod: ...
     def get_grad_type(self) -> FitGradType: ...
     def get_inequality_constraint(self, i: int) -> typing.Tuple[MSetFunc, float]: ...
     def get_m2lnL_abstol(self) -> float: ...
@@ -3383,6 +3521,7 @@ class Fit(GObject.Object):
         save_mset: typing.Optional[MSet] = None,
         mset_file: typing.Optional[str] = None,
     ) -> bool: ...
+    def set_fisher_diff_method(self, method: DiffMethod) -> None: ...
     def set_grad_type(self, gtype: FitGradType) -> None: ...
     def set_logger(
         self,
@@ -4058,6 +4197,8 @@ class FitGSLLS(Fit):
         Subsidiary fit
       diff -> NcmDiff: diff
         Numerical differentiation object
+      fisher-diff-method -> NcmDiffMethod: fisher-diff-method
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4067,6 +4208,7 @@ class FitGSLLS(Fit):
         diff: Diff
         equality_constraints: ObjArray
         equality_constraints_tot: Vector
+        fisher_diff_method: DiffMethod
         grad_type: FitGradType
         inequality_constraints: ObjArray
         inequality_constraints_tot: Vector
@@ -4085,6 +4227,7 @@ class FitGSLLS(Fit):
         diff: Diff = ...,
         equality_constraints: ObjArray = ...,
         equality_constraints_tot: Vector = ...,
+        fisher_diff_method: DiffMethod = ...,
         grad_type: FitGradType = ...,
         inequality_constraints: ObjArray = ...,
         inequality_constraints_tot: Vector = ...,
@@ -4157,6 +4300,8 @@ class FitGSLMM(Fit):
         Subsidiary fit
       diff -> NcmDiff: diff
         Numerical differentiation object
+      fisher-diff-method -> NcmDiffMethod: fisher-diff-method
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4167,6 +4312,7 @@ class FitGSLMM(Fit):
         diff: Diff
         equality_constraints: ObjArray
         equality_constraints_tot: Vector
+        fisher_diff_method: DiffMethod
         grad_type: FitGradType
         inequality_constraints: ObjArray
         inequality_constraints_tot: Vector
@@ -4186,6 +4332,7 @@ class FitGSLMM(Fit):
         diff: Diff = ...,
         equality_constraints: ObjArray = ...,
         equality_constraints_tot: Vector = ...,
+        fisher_diff_method: DiffMethod = ...,
         grad_type: FitGradType = ...,
         inequality_constraints: ObjArray = ...,
         inequality_constraints_tot: Vector = ...,
@@ -4273,6 +4420,8 @@ class FitGSLMMS(Fit):
         Subsidiary fit
       diff -> NcmDiff: diff
         Numerical differentiation object
+      fisher-diff-method -> NcmDiffMethod: fisher-diff-method
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4283,6 +4432,7 @@ class FitGSLMMS(Fit):
         diff: Diff
         equality_constraints: ObjArray
         equality_constraints_tot: Vector
+        fisher_diff_method: DiffMethod
         grad_type: FitGradType
         inequality_constraints: ObjArray
         inequality_constraints_tot: Vector
@@ -4302,6 +4452,7 @@ class FitGSLMMS(Fit):
         diff: Diff = ...,
         equality_constraints: ObjArray = ...,
         equality_constraints_tot: Vector = ...,
+        fisher_diff_method: DiffMethod = ...,
         grad_type: FitGradType = ...,
         inequality_constraints: ObjArray = ...,
         inequality_constraints_tot: Vector = ...,
@@ -4405,6 +4556,8 @@ class FitLevmar(Fit):
         Subsidiary fit
       diff -> NcmDiff: diff
         Numerical differentiation object
+      fisher-diff-method -> NcmDiffMethod: fisher-diff-method
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4415,6 +4568,7 @@ class FitLevmar(Fit):
         diff: Diff
         equality_constraints: ObjArray
         equality_constraints_tot: Vector
+        fisher_diff_method: DiffMethod
         grad_type: FitGradType
         inequality_constraints: ObjArray
         inequality_constraints_tot: Vector
@@ -4434,6 +4588,7 @@ class FitLevmar(Fit):
         diff: Diff = ...,
         equality_constraints: ObjArray = ...,
         equality_constraints_tot: Vector = ...,
+        fisher_diff_method: DiffMethod = ...,
         grad_type: FitGradType = ...,
         inequality_constraints: ObjArray = ...,
         inequality_constraints_tot: Vector = ...,
@@ -4746,6 +4901,8 @@ class FitNLOpt(Fit):
         Subsidiary fit
       diff -> NcmDiff: diff
         Numerical differentiation object
+      fisher-diff-method -> NcmDiffMethod: fisher-diff-method
+        Derivative method of the Fisher matrices
 
     Signals from GObject:
       notify (GParam)
@@ -4757,6 +4914,7 @@ class FitNLOpt(Fit):
         diff: Diff
         equality_constraints: ObjArray
         equality_constraints_tot: Vector
+        fisher_diff_method: DiffMethod
         grad_type: FitGradType
         inequality_constraints: ObjArray
         inequality_constraints_tot: Vector
@@ -4777,6 +4935,7 @@ class FitNLOpt(Fit):
         diff: Diff = ...,
         equality_constraints: ObjArray = ...,
         equality_constraints_tot: Vector = ...,
+        fisher_diff_method: DiffMethod = ...,
         grad_type: FitGradType = ...,
         inequality_constraints: ObjArray = ...,
         inequality_constraints_tot: Vector = ...,
@@ -6136,6 +6295,7 @@ class MSet(GObject.Object):
     def fparam_symbol(self, n: int) -> str: ...
     def fparam_valid_bounds(self, theta: Vector) -> bool: ...
     def fparam_valid_bounds_offset(self, theta: Vector, offset: int) -> bool: ...
+    def fparams_get_scales(self) -> list[float]: ...
     def fparams_get_vector(self, x: Vector) -> None: ...
     def fparams_get_vector_offset(self, x: Vector, offset: int) -> None: ...
     def fparams_len(self) -> int: ...
@@ -11407,6 +11567,74 @@ class SpectralClass(GObject.GPointer):
 
     parent_class: GObject.ObjectClass = ...
 
+class SpectralDiff2D(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        SpectralDiff2D(**properties)
+        new() -> NumCosmoMath.SpectralDiff2D
+
+    Object NcmSpectralDiff2D
+
+    Properties from NcmSpectralDiff2D:
+      reltol -> gdouble: reltol
+        Relative tolerance of the second derivatives
+      max-level -> guint: max-level
+        Largest level of a variable
+      max-halvings -> guint: max-halvings
+        Largest number of halvings of the box
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        max_halvings: int
+        max_level: int
+        reltol: float
+
+    props: Props = ...
+    def __init__(
+        self, max_halvings: int = ..., max_level: int = ..., reltol: float = ...
+    ) -> None: ...
+    @staticmethod
+    def clear(sd: SpectralDiff2D) -> None: ...
+    @staticmethod
+    def error_quark() -> int: ...
+    def eval(
+        self,
+        F: typing.Callable[..., float],
+        x: float,
+        y: float,
+        Rx: float,
+        Ry: float,
+        abs_prec: float,
+        *user_data: typing.Any,
+    ) -> typing.Tuple[list[float], list[float], int]: ...
+    def free(self) -> None: ...
+    def get_max_halvings(self) -> int: ...
+    def get_max_level(self) -> int: ...
+    def get_reltol(self) -> float: ...
+    @classmethod
+    def new(cls) -> SpectralDiff2D: ...
+    def ref(self) -> SpectralDiff2D: ...
+    def set_max_halvings(self, max_halvings: int) -> None: ...
+    def set_max_level(self, max_level: int) -> None: ...
+    def set_reltol(self, reltol: float) -> None: ...
+
+class SpectralDiff2DClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        SpectralDiff2DClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
+
 class SpectralPanels(GObject.Object):
     r"""
     :Constructors:
@@ -14905,6 +15133,22 @@ class DatasetBStrapType(GObject.GEnum):
     _value2member_map_: dict = ...
     _value_repr_: wrapper_descriptor = ...
 
+class DiffMethod(GObject.GEnum):
+    RICHARDSON_CENTRAL: DiffMethod = ...
+    RICHARDSON_FORWARD: DiffMethod = ...
+    SPECTRAL: DiffMethod = ...
+    _generate_next_value_: function = ...
+    _hashable_values_: list = ...
+    _member_map_: dict = ...
+    _member_names_: list = ...
+    _member_type_: type = ...
+    _new_member_: builtin_function_or_method = ...
+    _unhashable_values_: list = ...
+    _unhashable_values_map_: dict = ...
+    _use_args_: bool = ...
+    _value2member_map_: dict = ...
+    _value_repr_: wrapper_descriptor = ...
+
 class FitESMCMCWalkerAPESKType(GObject.GEnum):
     AUTO: FitESMCMCWalkerAPESKType = ...
     CAUCHY: FitESMCMCWalkerAPESKType = ...
@@ -15564,6 +15808,21 @@ class SBesselOdeConstraint(GObject.GEnum):
     DIRICHLET: SBesselOdeConstraint = ...
     PINNED: SBesselOdeConstraint = ...
     TAU: SBesselOdeConstraint = ...
+    _generate_next_value_: function = ...
+    _hashable_values_: list = ...
+    _member_map_: dict = ...
+    _member_names_: list = ...
+    _member_type_: type = ...
+    _new_member_: builtin_function_or_method = ...
+    _unhashable_values_: list = ...
+    _unhashable_values_map_: dict = ...
+    _use_args_: bool = ...
+    _value2member_map_: dict = ...
+    _value_repr_: wrapper_descriptor = ...
+
+class SpectralDiff2DError(GObject.GEnum):
+    NON_FINITE: SpectralDiff2DError = ...
+    UNRESOLVED: SpectralDiff2DError = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...
     _member_map_: dict = ...

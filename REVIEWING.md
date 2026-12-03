@@ -36,6 +36,12 @@ a subject outside the file's purpose. Shared material is defined once and linked
 used by several tests, tools or pages becomes one module. A proposal to trim names what
 stays, what goes, and the size of each.
 
+Check the length and the level of detail as well. A benchmark, a theory page or a pull
+request description that reports every case measured, in long tables, hides its result.
+Ask for the conclusion, the few rows that support it, and the script or test that
+produces the rest. A page has the detail its reader needs to use the method, not a record
+of the work that produced it.
+
 ## 3. One concern per commit
 
 A commit that does one thing can be reviewed, bisected and reverted on its own. The

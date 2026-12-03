@@ -236,7 +236,10 @@ ncm_sparam_class_init (NcmSParamClass *klass)
    * NcmSParam:scale:
    *
    * Scale of variation of the parameter, positive; the initial step of #NcmFit and
-   * the samplers.
+   * the samplers, and the scale of the steps of the numerical derivatives with respect
+   * to the parameter (the accurate gradient and the Hessian of #NcmFit,
+   * ncm_data_fisher_matrix() and ncm_mset_func_numdiff_fparams()). It should be of the
+   * order of the range over which the likelihood varies along the parameter.
    */
   g_object_class_install_property (object_class,
                                    PROP_SCALE,

@@ -30,7 +30,7 @@ from typing import Annotated, cast
 import typer
 
 from .. import Ncm
-from ..sampling import FisherType
+from ..sampling import DiffMethod, FisherType
 from .loading import LoadExperiment
 from .run_fit import RunCommonOptions
 
@@ -68,9 +68,22 @@ class RunFisher(RunCommonOptions):
         ),
     ] = FisherType.OBSERVED
 
+    fisher_diff_method: Annotated[
+        DiffMethod,
+        typer.Option(
+            help="Method of the derivatives of the Fisher matrix "
+            "(NcmFit:fisher-diff-method). Expected matrix, derivatives of the data "
+            "means: richardson-central is the accurate one, richardson-forward takes "
+            "fewer evaluations. Observed matrix, Hessian of -2lnL: both Richardson "
+            "values give the Richardson Hessian. spectral uses Chebyshev series on "
+            "windows around the point, for both matrices.",
+        ),
+    ] = DiffMethod.RICHARDSON_CENTRAL
+
     def __post_init__(self) -> None:
         """Compute the Fisher matrix of the model to the data."""
         super().__post_init__()
+        self.fit.set_fisher_diff_method(self.fisher_diff_method.genum)
         if self.fisher_type == FisherType.OBSERVED:
             self.fit.obs_fisher()
             self.fit.log_covar()
@@ -98,9 +111,20 @@ class RunFisherBias(RunCommonOptions):
         ),
     ] = None
 
+    fisher_diff_method: Annotated[
+        DiffMethod,
+        typer.Option(
+            help="Method of the derivatives of the data means in the Fisher matrix "
+            "(NcmFit:fisher-diff-method): richardson-central is the accurate one, "
+            "richardson-forward takes fewer evaluations, spectral uses Chebyshev "
+            "series on windows around the point.",
+        ),
+    ] = DiffMethod.RICHARDSON_CENTRAL
+
     def __post_init__(self) -> None:
         """Compute the Fisher matrix of the model to the data and the bias."""
         super().__post_init__()
+        self.fit.set_fisher_diff_method(self.fisher_diff_method.genum)
 
         if self.product_file and self.theory_vector is not None:
             raise RuntimeError(

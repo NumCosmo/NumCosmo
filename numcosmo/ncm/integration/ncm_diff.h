@@ -86,6 +86,26 @@ typedef gdouble (*NcmDiffFuncNto1) (NcmVector *x, gpointer user_data);
  */
 typedef gdouble (*NcmDiffFunc1to1) (const gdouble x, gpointer user_data);
 
+/**
+ * NcmDiffMethod:
+ * @NCM_DIFF_METHOD_RICHARDSON_FORWARD: forward differences with Richardson extrapolation, the ncm_diff_rf_ functions
+ * @NCM_DIFF_METHOD_RICHARDSON_CENTRAL: central differences with Richardson extrapolation, the ncm_diff_rc_ functions
+ * @NCM_DIFF_METHOD_SPECTRAL: Chebyshev series on a window around the point, the ncm_diff_sc_ functions
+ *
+ * The method of a derivative computed with #NcmDiff, for the callers that take it as an
+ * option. The central method takes more evaluations than the forward one and has a
+ * smaller error. A caller that computes a Hessian uses the Richardson Hessian for both
+ * Richardson members. See
+ * <a href="../../theory/ncm/integration/diff.html">Numerical Differentiation</a>.
+ *
+ */
+typedef enum _NcmDiffMethod /*< enum,prefix=NCM_DIFF_METHOD >*/
+{
+  NCM_DIFF_METHOD_RICHARDSON_FORWARD = 0,
+  NCM_DIFF_METHOD_RICHARDSON_CENTRAL,
+  NCM_DIFF_METHOD_SPECTRAL,
+} NcmDiffMethod;
+
 NcmDiff *ncm_diff_new (void);
 NcmDiffWork *ncm_diff_work_new (void);
 NcmDiffWork *ncm_diff_work_ref (NcmDiffWork *work);
@@ -103,6 +123,7 @@ gdouble ncm_diff_get_trunc_change_ratio (NcmDiff *diff);
 gdouble ncm_diff_get_ini_h (NcmDiff *diff);
 gboolean ncm_diff_get_dual_series (NcmDiff *diff);
 gdouble ncm_diff_get_spectral_window (NcmDiff *diff);
+gdouble ncm_diff_get_spectral_reltol (NcmDiff *diff);
 
 void ncm_diff_set_max_order (NcmDiff *diff, const guint maxorder);
 void ncm_diff_set_richardson_step (NcmDiff *diff, const gdouble rs);
@@ -111,6 +132,7 @@ void ncm_diff_set_trunc_change_ratio (NcmDiff *diff, const gdouble trunc_ratio);
 void ncm_diff_set_ini_h (NcmDiff *diff, const gdouble ini_h);
 void ncm_diff_set_dual_series (NcmDiff *diff, const gboolean dual_series);
 void ncm_diff_set_spectral_window (NcmDiff *diff, const gdouble spectral_window);
+void ncm_diff_set_spectral_reltol (NcmDiff *diff, const gdouble spectral_reltol);
 
 void ncm_diff_set_domain (NcmDiff *diff, NcmVector *lb, NcmVector *ub);
 void ncm_diff_clear_domain (NcmDiff *diff);
@@ -124,8 +146,11 @@ void ncm_diff_log_forward_tables (NcmDiff *diff);
 void ncm_diff_log_backward_tables (NcmDiff *diff);
 
 GArray *ncm_diff_rf_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_rf_d1_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_rc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_rc_d1_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_rc_d2_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_rc_d2_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
 
 GArray *ncm_diff_rf_d1_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffFunc1toM f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_rc_d1_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffFunc1toM f, gpointer user_data, GArray **Eerr);
@@ -134,23 +159,33 @@ void ncm_diff_rc_d1_1_to_M_ws (NcmDiff *diff, NcmDiffWork *work, const gdouble x
 void ncm_diff_rc_d2_1_to_M_ws (NcmDiff *diff, NcmDiffWork *work, const gdouble x, const guint dim, NcmDiffFunc1toM f, gpointer user_data, NcmVector *df, NcmVector *err);
 
 GArray *ncm_diff_rf_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_rf_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_rc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_rc_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_rc_d2_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_rc_d2_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
 
 GArray *ncm_diff_rf_Hessian_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_rf_Hessian_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
 
 gdouble ncm_diff_rf_d1_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpointer user_data, gdouble *err);
 gdouble ncm_diff_rc_d1_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpointer user_data, gdouble *err);
 gdouble ncm_diff_rc_d2_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpointer user_data, gdouble *err);
 
 GArray *ncm_diff_sc_d1_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_sc_d1_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_sc_d2_N_to_M (NcmDiff *diff, GArray *x_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_sc_d2_N_to_M_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, const guint dim, NcmDiffFuncNtoM f, gpointer user_data, GArray **Eerr);
 
 GArray *ncm_diff_sc_d1_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffFunc1toM f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_sc_d2_1_to_M (NcmDiff *diff, const gdouble x, const guint dim, NcmDiffFunc1toM f, gpointer user_data, GArray **Eerr);
 
 GArray *ncm_diff_sc_d1_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_sc_d1_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
 GArray *ncm_diff_sc_d2_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_sc_d2_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_sc_Hessian_N_to_1 (NcmDiff *diff, GArray *x_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
+GArray *ncm_diff_sc_Hessian_N_to_1_scaled (NcmDiff *diff, GArray *x_a, GArray *scale_a, NcmDiffFuncNto1 f, gpointer user_data, GArray **Eerr);
 
 gdouble ncm_diff_sc_d1_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpointer user_data, gdouble *err);
 gdouble ncm_diff_sc_d2_1_to_1 (NcmDiff *diff, const gdouble x, NcmDiffFunc1to1 f, gpointer user_data, gdouble *err);

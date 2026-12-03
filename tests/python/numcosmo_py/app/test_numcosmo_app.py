@@ -42,11 +42,18 @@ from numcosmo_py import Ncm, Nc
 from numcosmo_py.app.loading import load_catalog
 from numcosmo_py.app.catalog import _auto_thin
 from numcosmo_py.app.run_fit import RunCommonOptions
+from numcosmo_py.app.fisher import RunFisher
 from numcosmo_py.app import app
 from numcosmo_py.app.testing import plain_output
 from numcosmo_py.app.esmcmc import IniSampler, Parallelization
 from numcosmo_py.interpolation.stats_dist import CrossValidationMethod
-from numcosmo_py.sampling import FitRunner, FitGradType, FitRunMessages, FisherType
+from numcosmo_py.sampling import (
+    DiffMethod,
+    FisherType,
+    FitGradType,
+    FitRunMessages,
+    FitRunner,
+)
 from numcosmo_py.interpolation.stats_dist import (
     InterpolationMethod,
     InterpolationKernel,
@@ -507,6 +514,64 @@ def test_run_fisher_output(simple_experiment, fisher_type):
     assert isinstance(output_dict, Ncm.ObjDictStr)
     v1 = output_dict.get("covariance")
     assert isinstance(v1, Ncm.Matrix)
+
+
+@pytest.mark.parametrize("diff_method", list(DiffMethod))
+def test_run_fisher_diff_method(simple_experiment, diff_method):
+    """The derivative method of the expected Fisher matrix reaches the fit."""
+    filename, _ = simple_experiment
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "fisher",
+            filename.as_posix(),
+            "--fisher-type",
+            FisherType.EXPECTED.value,
+            "--fisher-diff-method",
+            diff_method.value,
+        ],
+    )
+    if result.exit_code != 0:
+        raise result.exception
+
+    run = RunFisher(
+        experiment=filename,
+        fisher_type=FisherType.EXPECTED,
+        fisher_diff_method=diff_method,
+    )
+    assert run.fit.get_fisher_diff_method() == diff_method.genum
+
+    default = RunFisher(experiment=filename, fisher_type=FisherType.EXPECTED)
+    assert default.fit.get_fisher_diff_method() == Ncm.DiffMethod.RICHARDSON_CENTRAL
+
+
+def test_run_fisher_bias_diff_method(simple_experiment):
+    """The fisher-bias command takes the derivative method of the Fisher matrix."""
+    filename, _ = simple_experiment
+    output = filename.with_suffix(".out.yaml")
+    for args in (
+        ["run", "theory-vector", filename.as_posix(), "--output", output.as_posix()],
+        ["run", "fit", filename.as_posix(), "--output", output.as_posix()],
+        [
+            "run",
+            "fisher-bias",
+            filename.as_posix(),
+            "--theory-vector",
+            output.as_posix(),
+            "--fisher-diff-method",
+            DiffMethod.RICHARDSON_FORWARD.value,
+            "--output",
+            output.as_posix(),
+        ],
+    ):
+        result = runner.invoke(app, args)
+        if result.exit_code != 0:
+            raise result.exception
+
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    output_dict = ser.dict_str_from_yaml_file(output.as_posix())
+    assert isinstance(output_dict.get("delta-theta"), Ncm.Vector)
 
 
 def test_run_fisher_bias(simple_experiment):

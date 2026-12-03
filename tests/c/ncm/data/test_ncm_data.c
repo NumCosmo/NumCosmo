@@ -35,7 +35,7 @@
 /*
  * A minimal NcmData: its mean is the NcmModelMVND mean, its covariance the identity.
  * It counts begin calls and records the free parameters at which the covariance
- * methods are called.
+ * methods are called, and the range of each free parameter over the calls of its mean.
  */
 #define TEST_DATA_DIM 2
 #define TEST_TYPE_DATA (test_data_get_type ())
@@ -52,6 +52,8 @@ typedef struct _TestDataPrivate
   guint begin_count;
   gdouble y[TEST_DATA_DIM];
   gdouble cov_point[TEST_DATA_DIM];
+  gdouble mean_lo[TEST_DATA_DIM];
+  gdouble mean_hi[TEST_DATA_DIM];
 } TestDataPrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE (TestData, test_data, NCM_TYPE_DATA)
@@ -82,6 +84,8 @@ void test_ncm_data_free (TestNcmData *test, gconstpointer pdata);
 void test_ncm_data_begin (TestNcmData *test, gconstpointer pdata);
 void test_ncm_data_fisher (TestNcmData *test, gconstpointer pdata);
 void test_ncm_data_fisher_bias (TestNcmData *test, gconstpointer pdata);
+void test_ncm_data_fisher_scale (TestNcmData *test, gconstpointer pdata);
+void test_ncm_data_fisher_method (TestNcmData *test, gconstpointer pdata);
 void test_ncm_data_fisher_no_fparams (TestNcmData *test, gconstpointer pdata);
 void test_ncm_data_bootstrap (TestNcmData *test, gconstpointer pdata);
 void test_ncm_data_desc (TestNcmData *test, gconstpointer pdata);
@@ -104,6 +108,8 @@ main (gint argc, gchar *argv[])
   g_test_add ("/ncm/data/begin", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_begin, &test_ncm_data_free);
   g_test_add ("/ncm/data/fisher", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_fisher, &test_ncm_data_free);
   g_test_add ("/ncm/data/fisher_bias", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_fisher_bias, &test_ncm_data_free);
+  g_test_add ("/ncm/data/fisher_scale", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_fisher_scale, &test_ncm_data_free);
+  g_test_add ("/ncm/data/fisher_method", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_fisher_method, &test_ncm_data_free);
   g_test_add ("/ncm/data/fisher_no_fparams", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_fisher_no_fparams, &test_ncm_data_free);
   g_test_add ("/ncm/data/bootstrap", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_bootstrap, &test_ncm_data_free);
   g_test_add ("/ncm/data/desc", TestNcmData, NULL, &test_ncm_data_new, &test_ncm_data_desc, &test_ncm_data_free);
@@ -132,6 +138,8 @@ test_data_init (TestData *td)
   {
     self->y[i]         = 0.0;
     self->cov_point[i] = GSL_NAN;
+    self->mean_lo[i]   = GSL_POSINF;
+    self->mean_hi[i]   = GSL_NEGINF;
   }
 }
 
@@ -152,6 +160,17 @@ _test_data_begin (NcmData *data)
 static void
 _test_data_mean_vector (NcmData *data, NcmMSet *mset, NcmVector *mu)
 {
+  TestDataPrivate * const self = test_data_get_instance_private (TEST_DATA (data));
+  guint i;
+
+  for (i = 0; i < TEST_DATA_DIM; i++)
+  {
+    const gdouble p_i = ncm_mset_fparam_get (mset, i);
+
+    self->mean_lo[i] = GSL_MIN (self->mean_lo[i], p_i);
+    self->mean_hi[i] = GSL_MAX (self->mean_hi[i], p_i);
+  }
+
   ncm_model_mvnd_mean (NCM_MODEL_MVND (ncm_mset_peek (mset, ncm_model_mvnd_id ())), mu);
 }
 
@@ -327,6 +346,181 @@ test_ncm_data_fisher (TestNcmData *test, gconstpointer pdata)
   g_assert_cmpfloat (ncm_matrix_get (IM, 0, 0), >, 0.0);
 
   ncm_matrix_free (IM);
+}
+
+/*
+ * The derivatives of the mean take their steps from the scales of the free parameters:
+ * with the scales 1.0e-3 and 10 the mean is evaluated, along each parameter, no farther
+ * from the point than the move-up guard rs^3 ini-h scale and at least at the initial step
+ * ini-h scale, in the Fisher matrix and in its bias.
+ */
+void
+test_ncm_data_fisher_scale (TestNcmData *test, gconstpointer pdata)
+{
+  TestDataPrivate * const self       = test_data_get_instance_private (TEST_DATA (test->data));
+  const gdouble scale[TEST_DATA_DIM] = {1.0e-3, 10.0};
+  NcmDiff *diff                      = ncm_diff_new ();
+  const gdouble ini_h                = ncm_diff_get_ini_h (diff);
+  const gdouble guard                = ini_h * gsl_pow_3 (ncm_diff_get_richardson_step (diff));
+  NcmVector *f_true                  = ncm_vector_new (TEST_DATA_DIM);
+  NcmVector *delta_theta             = NULL;
+  NcmMatrix *IM                      = NULL;
+  guint i, k;
+
+  ncm_data_set_init (test->data, TRUE);
+  ncm_data_mean_vector (test->data, test->mset, f_true);
+
+  for (i = 0; i < TEST_DATA_DIM; i++)
+    ncm_mset_fparam_set_scale (test->mset, i, scale[i]);
+
+  for (k = 0; k < 2; k++)
+  {
+    for (i = 0; i < TEST_DATA_DIM; i++)
+    {
+      self->mean_lo[i] = test->p[i];
+      self->mean_hi[i] = test->p[i];
+    }
+
+    if (k == 0)
+      ncm_data_fisher_matrix (test->data, test->mset, &IM);
+    else
+      ncm_data_fisher_matrix_bias (test->data, test->mset, f_true, &IM, &delta_theta);
+
+    for (i = 0; i < TEST_DATA_DIM; i++)
+    {
+      const gdouble reach = GSL_MAX (self->mean_hi[i] - test->p[i], test->p[i] - self->mean_lo[i]);
+
+      g_assert_cmpfloat (reach, >=, 0.99 * ini_h * scale[i]);
+      g_assert_cmpfloat (reach, <=, 1.01 * guard * scale[i]);
+    }
+
+    /* The mean is the identity in the parameters and the covariance the identity. */
+    ncm_assert_cmpdouble_e (ncm_matrix_get (IM, 0, 0), ==, 1.0, 1.0e-9, 0.0);
+    ncm_assert_cmpdouble_e (ncm_matrix_get (IM, 1, 1), ==, 1.0, 1.0e-9, 0.0);
+  }
+
+  ncm_diff_free (diff);
+  ncm_vector_free (f_true);
+  ncm_vector_free (delta_theta);
+  ncm_matrix_free (IM);
+}
+
+/* Sets the range of the mean evaluations of @test to its point. */
+static void
+_test_ncm_data_reset_mean_range (TestNcmData *test)
+{
+  TestDataPrivate * const self = test_data_get_instance_private (TEST_DATA (test->data));
+  guint i;
+
+  for (i = 0; i < TEST_DATA_DIM; i++)
+  {
+    self->mean_lo[i] = test->p[i];
+    self->mean_hi[i] = test->p[i];
+  }
+}
+
+/*
+ * The method and the NcmDiff of the derivatives of the mean. The forward method evaluates
+ * the mean at the point and above it, the central one on both sides, and
+ * ncm_data_fisher_matrix() is the central one. With an NcmDiff of ini-h 0.1 the mean is
+ * evaluated at least 0.1 scales from the point, beyond the move-up guard 0.088 of the
+ * default ini-h. The spectral method evaluates the mean on both sides, on a window wider
+ * than those steps. NcmFit passes NcmFit:fisher-diff-method and NcmFit:diff to the same
+ * functions through the dataset.
+ */
+void
+test_ncm_data_fisher_method (TestNcmData *test, gconstpointer pdata)
+{
+  TestDataPrivate * const self = test_data_get_instance_private (TEST_DATA (test->data));
+  const gdouble scale          = ncm_mset_fparam_get_scale (test->mset, 0);
+  NcmDataset *dset             = ncm_dataset_new_list (test->data, NULL);
+  NcmLikelihood *lh            = ncm_likelihood_new (dset);
+  NcmDiff *diff                = ncm_diff_new ();
+  NcmVector *f_true            = ncm_vector_new (TEST_DATA_DIM);
+  NcmVector *delta_theta       = NULL;
+  NcmVector *bias              = NULL;
+  NcmMatrix *IM                = NULL;
+  NcmFit *fit;
+
+  ncm_data_set_init (test->data, TRUE);
+  fit = ncm_fit_factory (NCM_FIT_TYPE_NLOPT, "ln-neldermead", lh, test->mset, NCM_FIT_GRAD_NUMDIFF_CENTRAL);
+  ncm_data_mean_vector (test->data, test->mset, f_true);
+  ncm_diff_set_ini_h (diff, 0.1);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_data_fisher_matrix_full (test->data, test->mset, NULL, NCM_DIFF_METHOD_RICHARDSON_FORWARD, &IM);
+  g_assert_cmpfloat (self->mean_lo[0], ==, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0], >, test->p[0]);
+  ncm_assert_cmpdouble_e (ncm_matrix_get (IM, 0, 0), ==, 1.0, 1.0e-9, 0.0);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_data_fisher_matrix_full (test->data, test->mset, NULL, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, &IM);
+  g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0], >, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0] - test->p[0], <, 0.09 * scale);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_data_fisher_matrix_full (test->data, test->mset, NULL, NCM_DIFF_METHOD_SPECTRAL, &IM);
+  g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0], >, test->p[0]);
+  /* The mean is linear in the parameter: the window reaches NcmDiff:spectral-window scales. */
+  g_assert_cmpfloat (self->mean_hi[0] - test->p[0], >, 0.09 * scale);
+  ncm_assert_cmpdouble_e (ncm_matrix_get (IM, 0, 0), ==, 1.0, 1.0e-9, 0.0);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_data_fisher_matrix (test->data, test->mset, &IM);
+  g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_data_fisher_matrix_full (test->data, test->mset, diff, NCM_DIFF_METHOD_RICHARDSON_CENTRAL, &IM);
+  g_assert_cmpfloat (self->mean_hi[0] - test->p[0], >=, 0.099 * scale);
+  g_assert_cmpfloat (test->p[0] - self->mean_lo[0], >=, 0.099 * scale);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_data_fisher_matrix_bias_full (test->data, test->mset, f_true, diff, NCM_DIFF_METHOD_RICHARDSON_FORWARD, &IM, &delta_theta);
+  g_assert_cmpfloat (self->mean_lo[0], ==, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0] - test->p[0], >=, 0.099 * scale);
+
+  /* NcmFit: central by default, on its own NcmDiff. */
+  g_assert_cmpint (ncm_fit_get_fisher_diff_method (fit), ==, NCM_DIFF_METHOD_RICHARDSON_CENTRAL);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_fit_fisher (fit);
+  g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0] - test->p[0], <, 0.09 * scale);
+
+  ncm_diff_set_ini_h (ncm_fit_peek_diff (fit), 0.1);
+  g_object_set (fit, "fisher-diff-method", NCM_DIFF_METHOD_RICHARDSON_FORWARD, NULL);
+  g_assert_cmpint (ncm_fit_get_fisher_diff_method (fit), ==, NCM_DIFF_METHOD_RICHARDSON_FORWARD);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_fit_fisher (fit);
+  g_assert_cmpfloat (self->mean_lo[0], ==, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0] - test->p[0], >=, 0.099 * scale);
+
+  ncm_fit_set_fisher_diff_method (fit, NCM_DIFF_METHOD_SPECTRAL);
+
+  _test_ncm_data_reset_mean_range (test);
+  ncm_fit_fisher (fit);
+  g_assert_cmpfloat (self->mean_lo[0], <, test->p[0]);
+  g_assert_cmpfloat (self->mean_hi[0], >, test->p[0]);
+  ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, 1.0, 1.0e-9, 0.0);
+
+  ncm_fit_set_fisher_diff_method (fit, NCM_DIFF_METHOD_RICHARDSON_CENTRAL);
+
+  _test_ncm_data_reset_mean_range (test);
+  bias = ncm_fit_fisher_bias (fit, f_true);
+  g_assert_cmpfloat (test->p[0] - self->mean_lo[0], >=, 0.099 * scale);
+  ncm_assert_cmpdouble_e (ncm_matrix_get (ncm_fit_state_peek_covar (ncm_fit_peek_state (fit)), 0, 0), ==, 1.0, 1.0e-9, 0.0);
+
+  ncm_vector_free (bias);
+  ncm_vector_free (f_true);
+  ncm_vector_free (delta_theta);
+  ncm_matrix_free (IM);
+  ncm_diff_free (diff);
+  ncm_fit_free (fit);
+  ncm_likelihood_free (lh);
+  ncm_dataset_free (dset);
 }
 
 void
