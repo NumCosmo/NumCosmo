@@ -51,6 +51,8 @@ void test_nc_hicosmo_de_reparam_old_layout (void);
 void test_nc_hicosmo_de_reparam_old_layout_refused (void);
 void test_nc_hicosmo_de_reparam_cmb_omegab_in_bbn_domain (void);
 
+void test_nc_hicosmo_de_E2_derivatives (gconstpointer pdata);
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -75,6 +77,10 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/hicosmo_de/reparam/old_layout", &test_nc_hicosmo_de_reparam_old_layout);
   g_test_add_func ("/nc/hicosmo_de/reparam/old_layout/refused", &test_nc_hicosmo_de_reparam_old_layout_refused);
   g_test_add_func ("/nc/hicosmo_de/reparam/cmb_omegab_in_bbn_domain", &test_nc_hicosmo_de_reparam_cmb_omegab_in_bbn_domain);
+
+  g_test_add_data_func ("/nc/hicosmo_de/xcdm/E2_derivatives/massless", GINT_TO_POINTER (0), &test_nc_hicosmo_de_E2_derivatives);
+  g_test_add_data_func ("/nc/hicosmo_de/xcdm/E2_derivatives/massnu", GINT_TO_POINTER (1), &test_nc_hicosmo_de_E2_derivatives);
+  g_test_add_data_func ("/nc/hicosmo_de/cpl/E2_derivatives/massnu", GINT_TO_POINTER (2), &test_nc_hicosmo_de_E2_derivatives);
 
   g_test_run ();
 }
@@ -119,6 +125,18 @@ _test_nc_hicosmo_de_reparam_refused (guint length, gint key, const gchar *reason
   g_clear_error (&error);
   ncm_reparam_free (reparam);
   nc_hicosmo_free (cosmo);
+}
+
+static gdouble
+_test_nc_hicosmo_de_E2_f (const gdouble z, gpointer user_data)
+{
+  return nc_hicosmo_E2 (NC_HICOSMO (user_data), z);
+}
+
+static gdouble
+_test_nc_hicosmo_de_dE2_dz_f (const gdouble z, gpointer user_data)
+{
+  return nc_hicosmo_dE2_dz (NC_HICOSMO (user_data), z);
 }
 
 void
@@ -532,6 +550,55 @@ test_nc_hicosmo_de_reparam_cmb_omegab_in_bbn_domain (void)
   ncm_model_param_set (NCM_MODEL (cosmo), i, ncm_model_param_get_upper_bound (NCM_MODEL (cosmo), i));
   g_assert_true (isfinite (nc_hicosmo_Yp_4He (cosmo)));
 
+  nc_hicosmo_free (cosmo);
+}
+
+/*
+ * dE2_dz and d2E2_dz2 against the numerical derivatives of E2 and of dE2_dz, from the
+ * matter era to the radiation era. Case 0 (Xcdm) has no massive neutrino; cases 1 (Xcdm)
+ * and 2 (CPL with w0 = -0.9, w1 = 0.2) have two species, of 0.06 eV and 0.3 eV, which
+ * turn non-relativistic near z = 100 and z = 600.
+ *
+ * Tolerances: without massive neutrinos the largest difference measured is 2.3e-12, and
+ * 1e-10 is asserted. With them the densities are tabulated to a relative tolerance of
+ * 1e-6, the largest differences measured are 4.3e-8 (dE2_dz) and 6.0e-8 (d2E2_dz2), and
+ * 1e-6 is asserted. A d2E2_dz2 without the massive neutrinos differs by 2.8e-2 to 0.21.
+ */
+void
+test_nc_hicosmo_de_E2_derivatives (gconstpointer pdata)
+{
+  const gint tcase     = GPOINTER_TO_INT (pdata);
+  const GType type     = (tcase == 2) ? NC_TYPE_HICOSMO_DE_CPL : NC_TYPE_HICOSMO_DE_XCDM;
+  const guint nmassnu  = (tcase == 0) ? 0 : 2;
+  const gdouble reltol = (tcase == 0) ? 1.0e-10 : 1.0e-6;
+  NcHICosmo *cosmo     = NC_HICOSMO (g_object_new (type, "massnu-length", nmassnu, NULL));
+  NcmDiff *diff        = ncm_diff_new ();
+  const gdouble zs[]   = {0.1, 1.0, 10.0, 50.0, 100.0, 300.0, 600.0, 1100.0, 1.0e4, 1.0e6};
+  guint i;
+
+  if (nmassnu > 0)
+  {
+    ncm_model_orig_vparam_set (NCM_MODEL (cosmo), NC_HICOSMO_DE_MASSNU_M, 0, 0.06);
+    ncm_model_orig_vparam_set (NCM_MODEL (cosmo), NC_HICOSMO_DE_MASSNU_M, 1, 0.3);
+  }
+
+  if (tcase == 2)
+  {
+    ncm_model_orig_param_set (NCM_MODEL (cosmo), NC_HICOSMO_DE_CPL_W0, -0.9);
+    ncm_model_orig_param_set (NCM_MODEL (cosmo), NC_HICOSMO_DE_CPL_W1, 0.2);
+  }
+
+  for (i = 0; i < G_N_ELEMENTS (zs); i++)
+  {
+    gdouble err;
+    const gdouble d1 = ncm_diff_rf_d1_1_to_1 (diff, zs[i], &_test_nc_hicosmo_de_E2_f, cosmo, &err);
+    const gdouble d2 = ncm_diff_rf_d1_1_to_1 (diff, zs[i], &_test_nc_hicosmo_de_dE2_dz_f, cosmo, &err);
+
+    ncm_assert_cmpdouble_e (nc_hicosmo_dE2_dz (cosmo, zs[i]), ==, d1, reltol, 0.0);
+    ncm_assert_cmpdouble_e (nc_hicosmo_d2E2_dz2 (cosmo, zs[i]), ==, d2, reltol, 0.0);
+  }
+
+  ncm_diff_clear (&diff);
   nc_hicosmo_free (cosmo);
 }
 
