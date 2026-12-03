@@ -76,6 +76,7 @@ void test_nc_data_cluster_wl_factor_shape_interp_file_shape_factor_subprocess (v
 void test_nc_data_cluster_wl_factor_shape_interp_file_rows_subprocess (void);
 void test_nc_data_cluster_wl_factor_shape_interp_file_create_subprocess (void);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_shape_interp_outer_box_topup (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box_mass (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box_file (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_outer_box_desc (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
@@ -133,6 +134,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/box", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
               &test_nc_data_cluster_wl_factor_shape_interp_outer_box,
+              &test_nc_data_cluster_wl_factor_shape_interp_free);
+  g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/box/topup", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
+              &test_nc_data_cluster_wl_factor_shape_interp_new,
+              &test_nc_data_cluster_wl_factor_shape_interp_outer_box_topup,
               &test_nc_data_cluster_wl_factor_shape_interp_free);
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/outer/box/mass", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
@@ -1031,6 +1036,49 @@ test_nc_data_cluster_wl_factor_shape_interp_outer_box (TestNcDataClusterWLFactor
   ncm_data_m2lnL_val (data, test->mset, &m2lnL_none);
   g_test_message ("-2lnL box %.15g, none %.15g, difference %.3e", m2lnL_box, m2lnL_none, m2lnL_box - m2lnL_none);
   g_assert_cmpfloat (fabs (m2lnL_box - m2lnL_none), <=, 2.0 * SHAPE_INTERP_NROWS * outer_abstol);
+}
+
+/*
+ * nc_data_cluster_wl_factor_build_shape_interp_outer_box() after a write without outer
+ * interpolants (outer-mode NONE) builds those of the writer with BOX, leaving the
+ * interpolants as they are, and a second call builds nothing.
+ */
+void
+test_nc_data_cluster_wl_factor_shape_interp_outer_box_topup (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
+{
+  NcmSerialize *ser      = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcGalaxyWLObs *obs_box = NC_GALAXY_WL_OBS (ncm_serialize_dup_obj (ser, G_OBJECT (test->obs)));
+  NcmSpectralTensor *st_in[SHAPE_INTERP_NROWS];
+  guint n_box, n_topup, i;
+
+  _test_outer_box_free_halo (test);
+  _test_outer_box_set_box (test);
+
+  nc_data_cluster_wl_factor_write_shape_interp (test->dcwlf, test->mset, obs_box);
+  n_box = nc_data_cluster_wl_factor_get_outer_built (test->dcwlf);
+  g_assert_cmpuint (n_box, >, 0);
+
+  nc_data_cluster_wl_factor_set_outer_mode (test->dcwlf, NC_DATA_CLUSTER_WL_OUTER_MODE_NONE);
+  nc_data_cluster_wl_factor_write_shape_interp (test->dcwlf, test->mset, test->obs);
+
+  for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+    st_in[i] = nc_galaxy_wl_obs_peek_shape_interp (test->obs, i);
+
+  n_topup = nc_data_cluster_wl_factor_build_shape_interp_outer_box (test->dcwlf, test->mset, FALSE);
+  g_assert_cmpuint (n_topup, ==, n_box);
+  g_assert_cmpuint (nc_data_cluster_wl_factor_get_outer_built (test->dcwlf), ==, n_box);
+
+  for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+  {
+    g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, i) == st_in[i]);
+    _test_outer_box_assert_tree_equal (nc_galaxy_wl_obs_peek_shape_interp (obs_box, i), nc_galaxy_wl_obs_peek_shape_interp (test->obs, i));
+    _test_outer_box_assert_tree_equal (nc_galaxy_wl_obs_peek_shape_interp_outer (obs_box, i), nc_galaxy_wl_obs_peek_shape_interp_outer (test->obs, i));
+  }
+
+  g_assert_cmpuint (nc_data_cluster_wl_factor_build_shape_interp_outer_box (test->dcwlf, test->mset, FALSE), ==, 0);
+
+  nc_galaxy_wl_obs_free (obs_box);
+  ncm_serialize_free (ser);
 }
 
 /*

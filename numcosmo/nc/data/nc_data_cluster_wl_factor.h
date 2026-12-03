@@ -84,6 +84,7 @@ guint nc_data_cluster_wl_factor_get_low_prob_count (NcDataClusterWLFactor *dcwlf
 void nc_data_cluster_wl_factor_data_prepare (NcDataClusterWLFactor *dcwlf, NcmMSet *mset);
 void nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs);
 guint nc_data_cluster_wl_factor_build_shape_interp_outer (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, const gdouble t_max, const gboolean update_file);
+guint nc_data_cluster_wl_factor_build_shape_interp_outer_box (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, const gboolean update_file);
 void nc_data_cluster_wl_factor_write_shape_interp_file (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs, const gchar *filename);
 void nc_data_cluster_wl_factor_set_outer_mode (NcDataClusterWLFactor *dcwlf, NcDataClusterWLOuterMode outer_mode);
 NcDataClusterWLOuterMode nc_data_cluster_wl_factor_get_outer_mode (NcDataClusterWLFactor *dcwlf);
