@@ -21,6 +21,11 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Minor contributions:
+ * Lucca Dias-Santos <luccalopes37@gmail.com> (2026)
+ * - _nc_hicosmo_de_xcdm_d3E2Omega_de_dz3: the third redshift derivative of the dark energy density.
+ */
 
 /**
  * NcHICosmoDEXcdm:
@@ -70,6 +75,16 @@ _nc_hicosmo_de_xcdm_d2E2Omega_de_dz2 (NcHICosmoDE *cosmo_de, gdouble z)
   const gdouble E2Omega_de = OMEGA_X * pow (x, 3.0 * (1.0 + W));
 
   return 3.0 * (1.0 + W) * (2.0 + 3.0 * W) / x2 * E2Omega_de;
+}
+
+static gdouble
+_nc_hicosmo_de_xcdm_d3E2Omega_de_dz3 (NcHICosmoDE *cosmo_de, gdouble z)
+{
+  const gdouble x          = 1.0 + z;
+  const gdouble x3         = x * x * x;
+  const gdouble E2Omega_de = OMEGA_X * pow (x, 3.0 * (1.0 + W));
+
+  return 3.0 * (1.0 + W) * (1.0 + 3.0 * W) * (2.0 + 3.0 * W) / x3 * E2Omega_de;
 }
 
 static gdouble
@@ -146,6 +161,7 @@ nc_hicosmo_de_xcdm_class_init (NcHICosmoDEXcdmClass *klass)
   nc_hicosmo_de_set_E2Omega_de_impl (parent_class, &_nc_hicosmo_de_xcdm_E2Omega_de);
   nc_hicosmo_de_set_dE2Omega_de_dz_impl (parent_class, &_nc_hicosmo_de_xcdm_dE2Omega_de_dz);
   nc_hicosmo_de_set_d2E2Omega_de_dz2_impl (parent_class, &_nc_hicosmo_de_xcdm_d2E2Omega_de_dz2);
+  nc_hicosmo_de_set_d3E2Omega_de_dz3_impl (parent_class, &_nc_hicosmo_de_xcdm_d3E2Omega_de_dz3);
   nc_hicosmo_de_set_w_de_impl (parent_class, &_nc_hicosmo_de_xcdm_w_de);
 
   ncm_model_class_set_name_nick (model_class, "XCDM - Constant EOS", "XCDM");

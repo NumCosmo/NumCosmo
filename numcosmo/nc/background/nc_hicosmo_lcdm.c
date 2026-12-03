@@ -21,6 +21,11 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Minor contributions:
+ * Lucca Dias-Santos <luccalopes37@gmail.com> (2026)
+ * - _nc_hicosmo_lcdm_d3E2_dz3: the third redshift derivative of E2.
+ */
 
 /**
  * NcHICosmoLCDM:
@@ -76,6 +81,7 @@ nc_hicosmo_lcdm_finalize (GObject *object)
 static gdouble _nc_hicosmo_lcdm_E2 (NcHICosmo *cosmo, gdouble z);
 static gdouble _nc_hicosmo_lcdm_dE2_dz (NcHICosmo *cosmo, gdouble z);
 static gdouble _nc_hicosmo_lcdm_d2E2_dz2 (NcHICosmo *cosmo, gdouble z);
+static gdouble _nc_hicosmo_lcdm_d3E2_dz3 (NcHICosmo *cosmo, gdouble z);
 static gdouble _nc_hicosmo_lcdm_H0 (NcHICosmo *cosmo);
 static gdouble _nc_hicosmo_lcdm_Omega_c0 (NcHICosmo *cosmo);
 static gdouble _nc_hicosmo_lcdm_Omega_r0 (NcHICosmo *cosmo);
@@ -155,6 +161,7 @@ nc_hicosmo_lcdm_class_init (NcHICosmoLCDMClass *klass)
 
   nc_hicosmo_set_dE2_dz_impl    (parent_class, &_nc_hicosmo_lcdm_dE2_dz);
   nc_hicosmo_set_d2E2_dz2_impl  (parent_class, &_nc_hicosmo_lcdm_d2E2_dz2);
+  nc_hicosmo_set_d3E2_dz3_impl  (parent_class, &_nc_hicosmo_lcdm_d3E2_dz3);
 
   nc_hicosmo_set_bgp_cs2_impl   (parent_class, &_nc_hicosmo_lcdm_bgp_cs2);
 }
@@ -187,7 +194,7 @@ _nc_hicosmo_lcdm_E2 (NcHICosmo *cosmo, gdouble z)
 }
 
 /****************************************************************************
- * Normalized Hubble function redshift derivative
+ * Normalized Hubble function redshift derivatives
  ****************************************************************************/
 
 static gdouble
@@ -215,6 +222,14 @@ _nc_hicosmo_lcdm_d2E2_dz2 (NcHICosmo *cosmo, gdouble z)
                           2.0 * omega_k;
 
   return poly;
+}
+
+static gdouble
+_nc_hicosmo_lcdm_d3E2_dz3 (NcHICosmo *cosmo, gdouble z)
+{
+  const gdouble x = 1.0 + z;
+
+  return 24.0 * OMEGA_R * x + 6.0 * OMEGA_M;
 }
 
 /****************************************************************************
