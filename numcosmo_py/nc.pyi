@@ -291,6 +291,7 @@ HIPRIM_EXPC_DEFAULT_N_SA: float = 0.9742
 HIPRIM_EXPC_DEFAULT_N_T: float = 0.0
 HIPRIM_EXPC_DEFAULT_T_SA_RATIO: float = 0.2
 HIPRIM_POWER_LAW_DEFAULT_LN10E10ASA: float = 3.179
+HIPRIM_POWER_LAW_DEFAULT_N_RUN: float = 0.0
 HIPRIM_POWER_LAW_DEFAULT_N_SA: float = 0.9742
 HIPRIM_POWER_LAW_DEFAULT_N_T: float = 0.0
 HIPRIM_POWER_LAW_DEFAULT_T_SA_RATIO: float = 0.2
@@ -17698,6 +17699,10 @@ class HIPrimPowerLaw(HIPrim):
         n_{\mathrm{SA}}
       n-T -> gdouble: n-T
         n_{\mathrm{T}}
+      n-run -> NcmVector: n-run
+        n_{\mathrm{run}}
+      n-run-length -> guint: n-run-length
+        n_{\mathrm{run}}:length
       ln10e10ASA-fit -> gboolean: ln10e10ASA-fit
         \log(10^{10}A_{\mathrm{SA}}):fit
       T-SA-ratio-fit -> gboolean: T-SA-ratio-fit
@@ -17706,6 +17711,8 @@ class HIPrimPowerLaw(HIPrim):
         n_{\mathrm{SA}}:fit
       n-T-fit -> gboolean: n-T-fit
         n_{\mathrm{T}}:fit
+      n-run-fit -> GVariant: n-run-fit
+        n_{\mathrm{run}}:fit
 
     Properties from NcHIPrim:
       k-pivot -> gdouble: k-pivot
@@ -17744,6 +17751,9 @@ class HIPrimPowerLaw(HIPrim):
         n_SA_fit: bool
         n_T: float
         n_T_fit: bool
+        n_run: NumCosmoMath.Vector
+        n_run_fit: GLib.Variant
+        n_run_length: int
         k_pivot: float
         implementation: int
         name: str
@@ -17767,6 +17777,9 @@ class HIPrimPowerLaw(HIPrim):
         n_SA_fit: bool = ...,
         n_T: float = ...,
         n_T_fit: bool = ...,
+        n_run: NumCosmoMath.Vector = ...,
+        n_run_fit: GLib.Variant = ...,
+        n_run_length: int = ...,
         k_pivot: float = ...,
         reparam: typing.Optional[NumCosmoMath.Reparam] = ...,
         sparam_array: NumCosmoMath.ObjDictInt = ...,
@@ -30162,6 +30175,20 @@ class HIPrimPowerLawSParams(GObject.GEnum):
     N_SA: HIPrimPowerLawSParams = ...
     N_T: HIPrimPowerLawSParams = ...
     T_SA_RATIO: HIPrimPowerLawSParams = ...
+    _generate_next_value_: function = ...
+    _hashable_values_: list = ...
+    _member_map_: dict = ...
+    _member_names_: list = ...
+    _member_type_: type = ...
+    _new_member_: builtin_function_or_method = ...
+    _unhashable_values_: list = ...
+    _unhashable_values_map_: dict = ...
+    _use_args_: bool = ...
+    _value2member_map_: dict = ...
+    _value_repr_: wrapper_descriptor = ...
+
+class HIPrimPowerLawVParams(GObject.GEnum):
+    N_RUN: HIPrimPowerLawVParams = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...
     _member_map_: dict = ...

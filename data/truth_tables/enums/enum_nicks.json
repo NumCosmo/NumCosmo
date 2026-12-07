@@ -2799,6 +2799,10 @@
     "nick": "ln10e10asa",
     "type": "Nc.HIPrimPowerLawSParams"
   },
+  "NC_HIPRIM_POWER_LAW_N_RUN": {
+    "nick": "n-run",
+    "type": "Nc.HIPrimPowerLawVParams"
+  },
   "NC_HIPRIM_POWER_LAW_N_SA": {
     "nick": "n-sa",
     "type": "Nc.HIPrimPowerLawSParams"
