@@ -64,7 +64,10 @@ TWO_FLUIDS_PARAMETERS: dict[str, ParameterDesc] = {
 
 
 def mset_set_parameters(
-    mset: Ncm.MSet, exp_type: Planck18Types, prim_model: HIPrimModel
+    mset: Ncm.MSet,
+    exp_type: Planck18Types,
+    prim_model: HIPrimModel,
+    highl: bool = True,
 ) -> None:
     """Apply the Planck 2018 presets of `exp_type` to `mset`.
 
@@ -72,7 +75,9 @@ def mset_set_parameters(
     combination. The presets set the best fits, the marginalized standard deviations as
     scales and the fit flags (see Ncm.MSetPreset). The two-fluids primordial model has
     no n_SA: the cosmology preset is applied without it, and lnk0 and lnw take the
-    values of TWO_FLUIDS_PARAMETERS. A failed preset raises GLib.Error.
+    values of TWO_FLUIDS_PARAMETERS. Without the high-l block (`highl` false) every
+    nuisance parameter except A_planck is fixed again after the preset. A failed preset
+    raises GLib.Error.
     """
     name = PRESET_NAMES[exp_type]
     cosmo_preset = Ncm.MSetPreset.new_from_name(name)
@@ -84,11 +89,68 @@ def mset_set_parameters(
 
     cosmo_preset.apply(mset)
     nuisance_preset.apply(mset)
+    if not highl:
+        planck_model = mset.peek_by_name("NcPlanckFI")
+        assert planck_model is not None
+        fix_nuisance_except_calibration(planck_model)
 
     if prim_model == HIPrimModel.TWO_FLUIDS:
         for param, desc in TWO_FLUIDS_PARAMETERS.items():
             model, pname = param.split(":")
             mset[model].param_set_desc(pname, cast(dict[str, Any], desc))
+
+
+def check_planck18_blocks(
+    lowl: bool, lowe: bool, highl: bool, use_lensing_likelihood: bool
+) -> None:
+    """Raise ValueError when no likelihood block is selected."""
+    if not (lowl or lowe or highl or use_lensing_likelihood):
+        raise ValueError(
+            "No Planck likelihood block selected: keep at least one of low-l TT, "
+            "low-l EE, high-l or lensing."
+        )
+
+
+def fix_nuisance_except_calibration(planck_model: Ncm.Model) -> None:
+    """Fix every parameter of `planck_model` except the calibration A_planck."""
+    for i in range(planck_model.len()):
+        if planck_model.param_name(i) != "A_planck":
+            planck_model.param_set_ftype(i, Ncm.ParamType.FIXED)
+
+
+def planck18_nuisance(
+    likelihood: Ncm.Likelihood, data_type: Planck18Types, highl: bool
+) -> Nc.PlanckFI:
+    """Return the NcPlanckFI model of `data_type` and add its priors to `likelihood`.
+
+    Every Planck block reads the calibration A_planck from this model. With the high-l
+    block all 2018 nuisance priors are added; without it every parameter except
+    A_planck is fixed and only the 2018 A_planck prior is added.
+    """
+    planck_model: Nc.PlanckFI
+    if data_type == Planck18Types.TT:
+        planck_model = Nc.PlanckFICorTT()
+    else:
+        planck_model = Nc.PlanckFICorTTTEEE()
+    planck_model.params_set_default_ftype()
+
+    if highl and data_type == Planck18Types.TT:
+        Nc.PlanckFICorTT.add_all_default18_priors(likelihood)
+    elif highl:
+        Nc.PlanckFICorTTTEEE.add_all_default18_priors(likelihood)
+    else:
+        fix_nuisance_except_calibration(planck_model)
+        calib = Ncm.Likelihood.new(Ncm.Dataset.new())
+        Nc.PlanckFICorTT.add_default18_calib_priors(calib)
+        for i in range(calib.priors_length_f()):
+            prior = calib.priors_peek_f(i)
+            if (
+                isinstance(prior, Ncm.PriorGaussParam)
+                and prior.get_property("parameter-name") == "A_planck"
+            ):
+                likelihood.priors_add(prior)
+
+    return planck_model
 
 
 def create_mfunc_array_for_cmb(
@@ -117,8 +179,17 @@ def generate_planck18_tt(
     fit_nu_mass: bool = False,
     prim_model: HIPrimModel = HIPrimModel.POWER_LAW,
     use_lensing_likelihood: bool = False,
+    lowl: bool = True,
+    lowe: bool = True,
+    highl: bool = True,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
-    """Generate Planck 2018 TT baseline experiment dictionary."""
+    """Generate Planck 2018 TT baseline experiment dictionary.
+
+    `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l TT blocks;
+    planck18_nuisance() gives the nuisance model and its priors for the selection. A
+    selection with no block raises ValueError.
+    """
+    check_planck18_blocks(lowl, lowe, highl, use_lensing_likelihood)
     # Likelihood
     cbe_boltzmann = Nc.HIPertBoltzmannCBE.new()
     if prim_model == HIPrimModel.TWO_FLUIDS:
@@ -127,33 +198,40 @@ def generate_planck18_tt(
         # Increase the precision for the two-fluids model
         cbe_prec.props.k_per_decade_primordial = 30.0
 
-    b18_lowl_EE = Nc.DataPlanckLKL.full_new_id(
-        Nc.DataPlanckLKLType.BASELINE_18_LOWL_EE, cbe_boltzmann
-    )
-    b18_lowl_TT = Nc.DataPlanckLKL.full_new_id(
-        Nc.DataPlanckLKLType.BASELINE_18_LOWL_TT, cbe_boltzmann
-    )
-    b18_highl_TT = Nc.DataPlanckLKL.full_new_id(
-        Nc.DataPlanckLKLType.BASELINE_18_HIGHL_TT, cbe_boltzmann
-    )
-    if not use_lensing_likelihood:
-        dset = Ncm.Dataset.new_array([b18_lowl_EE, b18_lowl_TT, b18_highl_TT])
-    else:
-        b18_PP = Nc.DataPlanckLKL.full_new_id(
-            Nc.DataPlanckLKLType.BASELINE_18_LENSING, cbe_boltzmann
+    blocks: list[Ncm.Data] = []
+    if lowe:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_LOWL_EE, cbe_boltzmann
+            )
         )
-        dset = Ncm.Dataset.new_array([b18_lowl_EE, b18_lowl_TT, b18_highl_TT, b18_PP])
+    if lowl:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_LOWL_TT, cbe_boltzmann
+            )
+        )
+    if highl:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_HIGHL_TT, cbe_boltzmann
+            )
+        )
+    if use_lensing_likelihood:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_LENSING, cbe_boltzmann
+            )
+        )
+    dset = Ncm.Dataset.new_array(blocks)
     likelihood = Ncm.Likelihood.new(dset)
-    Nc.PlanckFICorTT.add_all_default18_priors(likelihood)
 
     # Models
-
-    planck_model = Nc.PlanckFICorTT()
-    planck_model.params_set_default_ftype()
 
     cosmo = create_cosmo(
         massive_nu=massive_nu, fit_nu_mass=fit_nu_mass, prim_model=prim_model
     )
+    planck_model = planck18_nuisance(likelihood, Planck18Types.TT, highl)
 
     mset = Ncm.MSet.new_array([planck_model, cosmo])
     mset.prepare_fparam_map()
@@ -195,8 +273,17 @@ def generate_planck18_ttteee(
     fit_nu_mass: bool = False,
     prim_model: HIPrimModel = HIPrimModel.POWER_LAW,
     use_lensing_likelihood: bool = False,
+    lowl: bool = True,
+    lowe: bool = True,
+    highl: bool = True,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
-    """Generate Planck 2018 TT baseline experiment dictionary."""
+    """Generate Planck 2018 TT,TE,EE baseline experiment dictionary.
+
+    `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l TT,TE,EE
+    blocks; planck18_nuisance() gives the nuisance model and its priors for the
+    selection. A selection with no block raises ValueError.
+    """
+    check_planck18_blocks(lowl, lowe, highl, use_lensing_likelihood)
     # Likelihood
     cbe_boltzmann = Nc.HIPertBoltzmannCBE.new()
     if prim_model == HIPrimModel.TWO_FLUIDS:
@@ -205,38 +292,40 @@ def generate_planck18_ttteee(
         # Increase the precision for the two-fluids model
         cbe_prec.props.k_per_decade_primordial = 30.0
 
-    b18_lowl_EE = Nc.DataPlanckLKL.full_new_id(
-        Nc.DataPlanckLKLType.BASELINE_18_LOWL_EE, cbe_boltzmann
-    )
-
-    b18_lowl_TT = Nc.DataPlanckLKL.full_new_id(
-        Nc.DataPlanckLKLType.BASELINE_18_LOWL_TT, cbe_boltzmann
-    )
-
-    b18_highl_TTTEEE = Nc.DataPlanckLKL.full_new_id(
-        Nc.DataPlanckLKLType.BASELINE_18_HIGHL_TTTEEE, cbe_boltzmann
-    )
-    if not use_lensing_likelihood:
-        dset = Ncm.Dataset.new_array([b18_lowl_EE, b18_lowl_TT, b18_highl_TTTEEE])
-    else:
-        b18_PP = Nc.DataPlanckLKL.full_new_id(
-            Nc.DataPlanckLKLType.BASELINE_18_LENSING, cbe_boltzmann
+    blocks: list[Ncm.Data] = []
+    if lowe:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_LOWL_EE, cbe_boltzmann
+            )
         )
-        dset = Ncm.Dataset.new_array(
-            [b18_lowl_EE, b18_lowl_TT, b18_highl_TTTEEE, b18_PP]
+    if lowl:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_LOWL_TT, cbe_boltzmann
+            )
         )
-
+    if highl:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_HIGHL_TTTEEE, cbe_boltzmann
+            )
+        )
+    if use_lensing_likelihood:
+        blocks.append(
+            Nc.DataPlanckLKL.full_new_id(
+                Nc.DataPlanckLKLType.BASELINE_18_LENSING, cbe_boltzmann
+            )
+        )
+    dset = Ncm.Dataset.new_array(blocks)
     likelihood = Ncm.Likelihood.new(dset)
-    Nc.PlanckFICorTTTEEE.add_all_default18_priors(likelihood)
 
     # Models
-
-    planck_model = Nc.PlanckFICorTTTEEE()
-    planck_model.params_set_default_ftype()
 
     cosmo = create_cosmo(
         massive_nu=massive_nu, fit_nu_mass=fit_nu_mass, prim_model=prim_model
     )
+    planck_model = planck18_nuisance(likelihood, Planck18Types.TTTEEE, highl)
 
     mset = Ncm.MSet.new_array([planck_model, cosmo])
     mset.prepare_fparam_map()
@@ -280,6 +369,9 @@ def generate_planck18_native(
     prim_model: HIPrimModel = HIPrimModel.POWER_LAW,
     use_lensing_likelihood: bool = False,
     from_release: bool = False,
+    lowl: bool = True,
+    lowe: bool = True,
+    highl: bool = True,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
     """Generate a Planck 2018 experiment from the native (clik-free) likelihoods.
 
@@ -293,6 +385,10 @@ def generate_planck18_native(
     With ``from_release=True`` the blocks are downloaded (and cached) from the
     NumCosmo native-Planck GitHub release instead of being built from a local
     ``plc_3.0`` clik tree -- no Planck data or PLC library needed at all.
+
+    `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l blocks;
+    planck18_nuisance() gives the nuisance model and its priors for the selection. A
+    selection with no block raises ValueError.
 
     See ``numcosmo_py/experiments/planck_native_provenance.md`` for the data
     provenance and the required Planck Collaboration citations.
@@ -318,6 +414,10 @@ def generate_planck18_native(
         build_smica_ttteee,
     )
 
+    if data_type not in (Planck18Types.TT, Planck18Types.TTTEEE):
+        raise ValueError(f"Invalid data type: {data_type}")
+    check_planck18_blocks(lowl, lowe, highl, use_lensing_likelihood)
+
     cbe_boltzmann = Nc.HIPertBoltzmannCBE.new()
     if prim_model == HIPrimModel.TWO_FLUIDS:
         cbe = cbe_boltzmann.peek_cbe()
@@ -338,21 +438,27 @@ def generate_planck18_native(
     # Each native likelihood raises the shared Boltzmann's targets/lmax itself in
     # prepare() (nc_hipert_boltzmann_require), including after the experiment is
     # reloaded, so no manual CBE configuration is needed here.
-    lowl_EE = _block(PlanckReleaseId.PR3_SIMALL_EE, SIMALL_EE_RELPATH, build_simall)
-    lowl_TT = _block(PlanckReleaseId.PR3_COMMANDER, COMMANDER_RELPATH, build_commander)
-
-    if data_type == Planck18Types.TT:
-        highl = _block(PlanckReleaseId.PR3_PLIK_TT, PLIK_TT_RELPATH, build_smica_tt)
-        planck_model: Nc.PlanckFI = Nc.PlanckFICorTT()
-    elif data_type == Planck18Types.TTTEEE:
-        highl = _block(
-            PlanckReleaseId.PR3_PLIK_TTTEEE, PLIK_TTTEEE_RELPATH, build_smica_ttteee
+    blocks: list[Ncm.Data] = []
+    if lowe:
+        blocks.append(
+            _block(PlanckReleaseId.PR3_SIMALL_EE, SIMALL_EE_RELPATH, build_simall)
         )
-        planck_model = Nc.PlanckFICorTTTEEE()
-    else:
-        raise ValueError(f"Invalid data type: {data_type}")
-
-    blocks = [lowl_EE, lowl_TT, highl]
+    if lowl:
+        blocks.append(
+            _block(PlanckReleaseId.PR3_COMMANDER, COMMANDER_RELPATH, build_commander)
+        )
+    if highl and data_type == Planck18Types.TT:
+        blocks.append(
+            _block(PlanckReleaseId.PR3_PLIK_TT, PLIK_TT_RELPATH, build_smica_tt)
+        )
+    elif highl:
+        blocks.append(
+            _block(
+                PlanckReleaseId.PR3_PLIK_TTTEEE,
+                PLIK_TTTEEE_RELPATH,
+                build_smica_ttteee,
+            )
+        )
     if use_lensing_likelihood:
         blocks.append(
             _block(PlanckReleaseId.PR3_LENSING, LENSING_FULL_RELPATH, build_lensing)
@@ -361,16 +467,11 @@ def generate_planck18_native(
     dset = Ncm.Dataset.new_array(blocks)
     likelihood = Ncm.Likelihood.new(dset)
 
-    if data_type == Planck18Types.TT:
-        Nc.PlanckFICorTT.add_all_default18_priors(likelihood)
-    else:
-        Nc.PlanckFICorTTTEEE.add_all_default18_priors(likelihood)
-
-    planck_model.params_set_default_ftype()
-
     cosmo = create_cosmo(
         massive_nu=massive_nu, fit_nu_mass=fit_nu_mass, prim_model=prim_model
     )
+    planck_model = planck18_nuisance(likelihood, data_type, highl)
+
     mset = Ncm.MSet.new_array([planck_model, cosmo])
     mset.prepare_fparam_map()
 

@@ -258,6 +258,30 @@ class GeneratePlanck:
         ),
     ] = False
 
+    lowl: Annotated[
+        bool,
+        typer.Option(
+            help="Include the low-l TT likelihood (commander).", show_default=True
+        ),
+    ] = True
+
+    lowe: Annotated[
+        bool,
+        typer.Option(
+            help="Include the low-l EE likelihood (simall).", show_default=True
+        ),
+    ] = True
+
+    highl: Annotated[
+        bool,
+        typer.Option(
+            help="Include the high-l likelihood of --data-type (plik). Without it "
+            "only the calibration A_planck of the Planck nuisance model is free, "
+            "with its 2018 prior.",
+            show_default=True,
+        ),
+    ] = True
+
     include_lens_lkl: Annotated[
         bool, typer.Option(help="Include lensing likelihood.", show_default=True)
     ] = False
@@ -304,6 +328,13 @@ class GeneratePlanck:
                 f"Invalid experiment file suffix: {self.experiment.suffix}"
             )
 
+        if not (self.lowl or self.lowe or self.highl or self.include_lens_lkl):
+            raise typer.BadParameter(
+                "No Planck likelihood block selected: keep at least one of --lowl, "
+                "--lowe, --highl or --include-lens-lkl."
+            )
+        blocks = {"lowl": self.lowl, "lowe": self.lowe, "highl": self.highl}
+
         if self.native:
             exp, mfunc_array = generate_planck18_native(
                 data_type=self.data_type,
@@ -312,6 +343,7 @@ class GeneratePlanck:
                 prim_model=self.prim_model,
                 use_lensing_likelihood=self.include_lens_lkl,
                 from_release=self.from_release,
+                **blocks,
             )
         elif self.from_release:
             raise ValueError("--from-release requires --native.")
@@ -321,6 +353,7 @@ class GeneratePlanck:
                 fit_nu_mass=self.fit_nu_mass,
                 prim_model=self.prim_model,
                 use_lensing_likelihood=self.include_lens_lkl,
+                **blocks,
             )
         elif self.data_type == Planck18Types.TTTEEE:
             exp, mfunc_array = generate_planck18_ttteee(
@@ -328,6 +361,7 @@ class GeneratePlanck:
                 fit_nu_mass=self.fit_nu_mass,
                 prim_model=self.prim_model,
                 use_lensing_likelihood=self.include_lens_lkl,
+                **blocks,
             )
         else:
             raise ValueError(f"Invalid data type: {self.data_type}")
@@ -340,7 +374,7 @@ class GeneratePlanck:
 
         dataset = likelihood.peek_dataset()
         assert isinstance(dataset, Ncm.Dataset)
-        mset_set_parameters(mset, self.data_type, self.prim_model)
+        mset_set_parameters(mset, self.data_type, self.prim_model, self.highl)
 
         if self.include_snia is not None:
             dist = exp.get("distance")

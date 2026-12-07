@@ -43,6 +43,7 @@ pytest.importorskip("astropy")
 pytest.importorskip("getdist")
 # flake8: noqa: E402
 
+from numcosmo_py import Ncm
 from numcosmo_py.app import app
 from numcosmo_py.app.generate import Planck18Types
 
@@ -84,3 +85,66 @@ def test_generate_planck_test(tmp_path: Path, planck18_type):
 
     if result.exit_code != 0:
         raise result.exception
+
+
+def _load_experiment(path: Path) -> Ncm.ObjDictStr:
+    """Read back a generated experiment with its dataset."""
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    ser.from_binfile(path.with_suffix(".dataset.gvar").as_posix())
+    return ser.dict_str_from_yaml_file(path.as_posix())
+
+
+@pytest.mark.parametrize(
+    "options,n_blocks,highl",
+    [
+        ([], 3, True),
+        (["--no-lowe"], 2, True),
+        (["--no-lowe", "--no-lowl"], 1, True),
+        (["--no-highl", "--no-lowe"], 1, False),
+    ],
+)
+def test_generate_planck_block_options(
+    tmp_path: Path, planck18_type, options, n_blocks, highl
+):
+    """The block options select the likelihoods; without high-l only A_planck is free."""
+    tmp_file = tmp_path / "planck_blocks.yaml"
+
+    result = runner.invoke(
+        app,
+        ["generate", "planck18", tmp_file.as_posix(), "--data-type", planck18_type]
+        + options,
+    )
+    if result.exit_code != 0:
+        raise result.exception
+
+    experiment = _load_experiment(tmp_file)
+    likelihood = experiment.peek("likelihood")
+    mset = experiment.peek("model-set")
+    assert likelihood.peek_dataset().get_ndata() == n_blocks
+    planck_model = mset.peek_by_name("NcPlanckFI")
+    free = [
+        planck_model.param_name(i)
+        for i in range(planck_model.len())
+        if planck_model.param_get_ftype(i) == Ncm.ParamType.FREE
+    ]
+    assert (free == ["A_planck"]) != highl
+
+
+def test_generate_planck_no_block(tmp_path: Path):
+    """Turning every block off is a usage error."""
+    tmp_file = tmp_path / "planck_none.yaml"
+
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "planck18",
+            tmp_file.as_posix(),
+            "--no-lowl",
+            "--no-lowe",
+            "--no-highl",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert not tmp_file.exists()
