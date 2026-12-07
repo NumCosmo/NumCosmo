@@ -148,6 +148,92 @@ def test_generate_native_from_release(
     assert np.isfinite(dset.m2lnL_val(mset))
 
 
+@pytest.mark.parametrize(
+    "lowl,lowe,highl,lensing,names",
+    [
+        (True, False, True, False, ["DataPlanckCommander", "DataPlanckSmica"]),
+        (False, False, True, False, ["DataPlanckSmica"]),
+        (True, False, False, False, ["DataPlanckCommander"]),
+        (False, True, False, False, ["DataPlanckSimall"]),
+        (False, False, False, True, ["DataPlanckLensing"]),
+    ],
+)
+def test_generate_native_block_selection(
+    monkeypatch, synthetic_blocks, lowl, lowe, highl, lensing, names
+):
+    """The selected blocks, in the baseline order, and the nuisance parameters.
+
+    Every block reads A_planck, so the NcPlanckFI model is always present; without the
+    high-l block A_planck is its only free parameter and its prior the only prior.
+    """
+    monkeypatch.setattr(pnr, "load_planck_release", synthetic_blocks)
+
+    experiment, _ = generate_planck18_native(
+        data_type=Planck18Types.TT,
+        use_lensing_likelihood=lensing,
+        from_release=True,
+        lowl=lowl,
+        lowe=lowe,
+        highl=highl,
+    )
+
+    likelihood = experiment.peek("likelihood")
+    mset = experiment.peek("model-set")
+    dset = likelihood.peek_dataset()
+    assert [
+        dset.get_data(i).__class__.__name__ for i in range(dset.get_ndata())
+    ] == names
+    planck_model = mset.peek_by_name("NcPlanckFI")
+    mset_set_parameters(mset, Planck18Types.TT, HIPrimModel.POWER_LAW, highl)
+    mset.prepare_fparam_map()
+
+    free = [
+        planck_model.param_name(i)
+        for i in range(planck_model.len())
+        if planck_model.param_get_ftype(i) == Ncm.ParamType.FREE
+    ]
+    if highl:
+        assert len(free) > 1 and likelihood.priors_length_f() > 1
+    else:
+        assert free == ["A_planck"]
+        assert likelihood.priors_length_f() == 1
+        assert likelihood.priors_peek_f(0).props.parameter_name == "A_planck"
+
+    for i in range(dset.get_ndata()):
+        dset.get_data(i).prepare(mset)
+    assert np.isfinite(dset.m2lnL_val(mset))
+
+
+def test_generate_native_default_blocks(monkeypatch, synthetic_blocks):
+    """The default selection is the baseline: simall, commander and high-l, in order."""
+    monkeypatch.setattr(pnr, "load_planck_release", synthetic_blocks)
+
+    experiment, _ = generate_planck18_native(
+        data_type=Planck18Types.TT, from_release=True
+    )
+
+    dset = experiment.peek("likelihood").peek_dataset()
+    assert [dset.get_data(i).__class__.__name__ for i in range(dset.get_ndata())] == [
+        "DataPlanckSimall",
+        "DataPlanckCommander",
+        "DataPlanckSmica",
+    ]
+
+
+def test_generate_native_no_block(monkeypatch, synthetic_blocks):
+    """A selection with no likelihood block is rejected."""
+    monkeypatch.setattr(pnr, "load_planck_release", synthetic_blocks)
+
+    with pytest.raises(ValueError, match="No Planck likelihood block selected"):
+        generate_planck18_native(
+            data_type=Planck18Types.TT,
+            from_release=True,
+            lowl=False,
+            lowe=False,
+            highl=False,
+        )
+
+
 @pytest.mark.acceptance
 def test_generate_native_evaluates_on_cbe(monkeypatch, synthetic_trees):
     """The assembled experiment evaluates against a real CBE.

@@ -51,11 +51,7 @@ typedef struct _NcHIPrimPowerLaw NcHIPrimPowerLaw;
  * @NC_HIPRIM_POWER_LAW_N_SA: Adiabatic scalar spectral index $n_s$
  * @NC_HIPRIM_POWER_LAW_N_T: Tensor spectral index $n_T$
  *
- * Primordial adiabatic scalar power spectrum:
- * $$ \mathcal{P}_{SA}(k) = \mathcal{A}_\mathrm{s}\left(\frac{k}{k_\star}\right)^{n_s -1 }.$$
- *
- * Primordial tensor power spectrum:
- * $$ \mathcal{P}_T(k) = r \mathcal{A}_\mathrm{s} \left(\frac{k}{k_\star}\right)^{n_T -1 }.$$
+ * Scalar parameters of #NcHIPrimPowerLaw; its spectra are given there.
  *
  */
 typedef enum /*< enum,underscore_name=NC_HIPRIM_POWER_LAW_SPARAMS,prefix=NC_HIPRIM_POWER_LAW >*/
@@ -67,6 +63,21 @@ typedef enum /*< enum,underscore_name=NC_HIPRIM_POWER_LAW_SPARAMS,prefix=NC_HIPR
   /* < private > */
   NC_HIPRIM_POWER_LAW_SPARAM_LEN, /*< skip >*/
 } NcHIPrimPowerLawSParams;
+
+/**
+ * NcHIPrimPowerLawVParams:
+ * @NC_HIPRIM_POWER_LAW_N_RUN: Running coefficients of the adiabatic scalar spectrum: element
+ * $j$ multiplies $\ln^{j+2}(k/k_\star)/(j+2)!$ in $\ln\mathcal{P}_{SA}$
+ *
+ * Vector parameters of #NcHIPrimPowerLaw.
+ *
+ */
+typedef enum /*< enum,underscore_name=NC_HIPRIM_POWER_LAW_VPARAMS,prefix=NC_HIPRIM_POWER_LAW >*/
+{
+  NC_HIPRIM_POWER_LAW_N_RUN = 0,
+  /* < private > */
+  NC_HIPRIM_POWER_LAW_VPARAM_LEN, /*< skip >*/
+} NcHIPrimPowerLawVParams;
 
 struct _NcHIPrimPowerLawClass
 {
@@ -86,6 +97,7 @@ GType nc_hiprim_power_law_get_type (void) G_GNUC_CONST;
 #define NC_HIPRIM_POWER_LAW_DEFAULT_T_SA_RATIO (0.2)
 #define NC_HIPRIM_POWER_LAW_DEFAULT_N_SA (0.9742)
 #define NC_HIPRIM_POWER_LAW_DEFAULT_N_T (0.0)
+#define NC_HIPRIM_POWER_LAW_DEFAULT_N_RUN (0.0)
 
 NcHIPrimPowerLaw *nc_hiprim_power_law_new (void);
 

@@ -29,10 +29,18 @@
  * Power law implementation for primordial spectra.
  *
  * Primordial adiabatic scalar power spectrum:
- * $$ \mathcal{P}_{SA}(k) = \mathcal{A}_\mathrm{s}\left(\frac{k}{k_\star}\right)^{n_s -1 }.$$
+ * $$
+ * \ln\mathcal{P}_{SA}(k) = \ln\mathcal{A}_\mathrm{s} + (n_s - 1)x + \sum_{j=0}^{N-1} \frac{n_{\mathrm{run},j}}{(j+2)!}x^{j+2},
+ * $$
+ * where $x \equiv \ln(k/k_\star)$, $k_\star$ is #NcHIPrim:k-pivot and $N$ is the length of
+ * the vector parameter `n_run`, set at construction by the property `n_run-length`
+ * (default 0, no running). Element 0 is the running $dn_s/d\ln k$ and element 1 the running
+ * of the running.
  *
- * Primordial tensor power spectrum:
- * $$ \mathcal{P}_T(k) = r \mathcal{A}_\mathrm{s} \left(\frac{k}{k_\star}\right)^{n_T -1 }.$$
+ * Primordial tensor power spectrum, without running:
+ * $$
+ * \mathcal{P}_T(k) = r \mathcal{A}_\mathrm{s} \left(\frac{k}{k_\star}\right)^{n_T}.
+ * $$
  *
  */
 
@@ -76,7 +84,7 @@ nc_hiprim_power_law_class_init (NcHIPrimPowerLawClass *klass)
   object_class->finalize = &_nc_hiprim_power_law_finalize;
 
   ncm_model_class_set_name_nick (model_class, "Power Law model for primordial spectra", "PowerLaw");
-  ncm_model_class_add_params (model_class, NC_HIPRIM_POWER_LAW_SPARAM_LEN, 0, PROP_SIZE);
+  ncm_model_class_add_params (model_class, NC_HIPRIM_POWER_LAW_SPARAM_LEN, NC_HIPRIM_POWER_LAW_VPARAM_LEN, PROP_SIZE);
 
   /* Set ln10e10ASA param info */
   ncm_model_class_set_sparam (model_class, NC_HIPRIM_POWER_LAW_LN10E10ASA, "\\log(10^{10}A_{\\mathrm{SA}})", "ln10e10ASA",
@@ -100,6 +108,12 @@ nc_hiprim_power_law_class_init (NcHIPrimPowerLawClass *klass)
   ncm_model_class_set_sparam (model_class, NC_HIPRIM_POWER_LAW_N_T, "n_{\\mathrm{T}}", "n_T",
                               -0.5, 0.5, 1.0e-2,
                               NC_HIPRIM_DEFAULT_PARAMS_ABSTOL, NC_HIPRIM_POWER_LAW_DEFAULT_N_T,
+                              NCM_PARAM_TYPE_FIXED);
+
+  /* Set n_run vector param info: the scalar running coefficients, none by default */
+  ncm_model_class_set_vparam (model_class, NC_HIPRIM_POWER_LAW_N_RUN, 0, "n_{\\mathrm{run}}", "n_run",
+                              -1.0, 1.0, 1.0e-2,
+                              NC_HIPRIM_DEFAULT_PARAMS_ABSTOL, NC_HIPRIM_POWER_LAW_DEFAULT_N_RUN,
                               NCM_PARAM_TYPE_FIXED);
 
   /* Check for errors in parameters initialization */
@@ -130,6 +144,7 @@ nc_hiprim_power_law_new (void)
 #define T_SA_RATIO (ncm_model_orig_param_get (VECTOR, NC_HIPRIM_POWER_LAW_T_SA_RATIO))
 #define N_SA       (ncm_model_orig_param_get (VECTOR, NC_HIPRIM_POWER_LAW_N_SA))
 #define N_T        (ncm_model_orig_param_get (VECTOR, NC_HIPRIM_POWER_LAW_N_T))
+#define N_RUN(j)   (ncm_model_orig_vparam_get (VECTOR, NC_HIPRIM_POWER_LAW_N_RUN, (j)))
 
 /****************************************************************************
  * Power spectra
@@ -138,9 +153,20 @@ nc_hiprim_power_law_new (void)
 static gdouble
 _nc_hiprim_power_law_lnSA_powespec_lnk (NcHIPrim *prim, const gdouble lnk)
 {
-  const gdouble ln_ka = lnk - prim->lnk_pivot;
+  const guint n_run_len = ncm_model_vparam_len (VECTOR, NC_HIPRIM_POWER_LAW_N_RUN);
+  const gdouble ln_ka   = lnk - prim->lnk_pivot;
+  gdouble lnSA          = (N_SA - 1.0) * ln_ka + LN10E10ASA - 10.0 * M_LN10;
+  gdouble term          = 0.5 * ln_ka * ln_ka;
+  guint j;
 
-  return (N_SA - 1.0) * ln_ka + LN10E10ASA - 10.0 * M_LN10;
+  /* Element j of n_run multiplies ln_ka^(j + 2) / (j + 2)!. */
+  for (j = 0; j < n_run_len; j++)
+  {
+    lnSA += N_RUN (j) * term;
+    term *= ln_ka / (j + 3.0);
+  }
+
+  return lnSA;
 }
 
 static gdouble
