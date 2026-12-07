@@ -286,6 +286,16 @@ class GeneratePlanck:
         bool, typer.Option(help="Include lensing likelihood.", show_default=True)
     ] = False
 
+    n_run_length: Annotated[
+        int,
+        typer.Option(
+            help="Number of free running coefficients of the power-law spectrum: "
+            "1 adds the running n_run_0, 2 also the running of the running n_run_1.",
+            min=0,
+            show_default=True,
+        ),
+    ] = 0
+
     native: Annotated[
         bool,
         typer.Option(
@@ -333,7 +343,8 @@ class GeneratePlanck:
                 "No Planck likelihood block selected: keep at least one of --lowl, "
                 "--lowe, --highl or --include-lens-lkl."
             )
-        blocks = {"lowl": self.lowl, "lowe": self.lowe, "highl": self.highl}
+        if self.n_run_length > 0 and self.prim_model != HIPrimModel.POWER_LAW:
+            raise typer.BadParameter("--n-run-length requires --prim-model power-law.")
 
         if self.native:
             exp, mfunc_array = generate_planck18_native(
@@ -343,7 +354,10 @@ class GeneratePlanck:
                 prim_model=self.prim_model,
                 use_lensing_likelihood=self.include_lens_lkl,
                 from_release=self.from_release,
-                **blocks,
+                lowl=self.lowl,
+                lowe=self.lowe,
+                highl=self.highl,
+                n_run_length=self.n_run_length,
             )
         elif self.from_release:
             raise ValueError("--from-release requires --native.")
@@ -353,7 +367,10 @@ class GeneratePlanck:
                 fit_nu_mass=self.fit_nu_mass,
                 prim_model=self.prim_model,
                 use_lensing_likelihood=self.include_lens_lkl,
-                **blocks,
+                lowl=self.lowl,
+                lowe=self.lowe,
+                highl=self.highl,
+                n_run_length=self.n_run_length,
             )
         elif self.data_type == Planck18Types.TTTEEE:
             exp, mfunc_array = generate_planck18_ttteee(
@@ -361,7 +378,10 @@ class GeneratePlanck:
                 fit_nu_mass=self.fit_nu_mass,
                 prim_model=self.prim_model,
                 use_lensing_likelihood=self.include_lens_lkl,
-                **blocks,
+                lowl=self.lowl,
+                lowe=self.lowe,
+                highl=self.highl,
+                n_run_length=self.n_run_length,
             )
         else:
             raise ValueError(f"Invalid data type: {self.data_type}")

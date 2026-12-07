@@ -100,6 +100,32 @@ def test_create_cosmo():
     assert cosmo["omegac"] == 0.12
 
 
+@pytest.mark.parametrize("n_run_length", [1, 2])
+def test_create_cosmo_running(n_run_length: int):
+    """create_cosmo(n_run_length=n) frees n running coefficients at 0."""
+    cosmo = create_cosmo(n_run_length=n_run_length)
+    prim = cosmo.peek_prim()
+    assert isinstance(prim, Nc.HIPrimPowerLaw)
+    assert prim.vparam_len(Nc.HIPrimPowerLawVParams.N_RUN) == n_run_length
+    for j in range(n_run_length):
+        assert prim[f"n_run_{j}"] == 0.0
+        assert prim.param_get_desc(f"n_run_{j}")["fit"]
+
+
+def test_create_cosmo_no_running():
+    """By default the power law has no running coefficient."""
+    prim = create_cosmo().peek_prim()
+    assert prim.vparam_len(Nc.HIPrimPowerLawVParams.N_RUN) == 0
+
+
+def test_create_cosmo_running_errors():
+    """Running needs the power law and a non-negative length."""
+    with pytest.raises(ValueError, match="power-law"):
+        _ = create_cosmo(prim_model=HIPrimModel.TWO_FLUIDS, n_run_length=1)
+    with pytest.raises(ValueError, match=">= 0"):
+        _ = create_cosmo(n_run_length=-1)
+
+
 def test_create_cosmo_massive_nu():
     """The default is the Planck baseline: one 0.06 eV neutrino with a fixed mass."""
     cosmo = create_cosmo()

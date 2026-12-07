@@ -148,3 +148,40 @@ def test_generate_planck_no_block(tmp_path: Path):
 
     assert result.exit_code != 0
     assert not tmp_file.exists()
+
+
+def test_generate_planck_running(tmp_path: Path):
+    """--n-run-length frees the running coefficients of the power law."""
+    tmp_file = tmp_path / "planck_running.yaml"
+
+    result = runner.invoke(
+        app, ["generate", "planck18", tmp_file.as_posix(), "--n-run-length", "1"]
+    )
+    if result.exit_code != 0:
+        raise result.exception
+
+    mset = _load_experiment(tmp_file).peek("model-set")
+    names = [mset.fparam_name(i) for i in range(mset.fparams_len())]
+    assert "n_run_0" in names
+    assert "n_run_1" not in names
+
+
+def test_generate_planck_running_other_model(tmp_path: Path):
+    """--n-run-length with a primordial model other than the power law is an error."""
+    tmp_file = tmp_path / "planck_running_2f.yaml"
+
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "planck18",
+            tmp_file.as_posix(),
+            "--prim-model",
+            "two-fluids",
+            "--n-run-length",
+            "1",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert not tmp_file.exists()

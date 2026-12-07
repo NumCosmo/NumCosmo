@@ -182,6 +182,7 @@ def create_cosmo(
     fit_nu_mass: bool = False,
     prim_model: HIPrimModel = HIPrimModel.POWER_LAW,
     preset: str | None = None,
+    n_run_length: int = 0,
 ) -> Nc.HICosmo:
     """Create a cosmology for CMB experiments.
 
@@ -196,9 +197,23 @@ def create_cosmo(
     mass, so `preset` with `fit_nu_mass=True` raises ValueError; a preset for another
     model (for example `massive_nu=False`, or a primordial model without its
     parameters) raises GLib.Error.
+
+    `n_run_length` is the number of running coefficients of the power-law primordial
+    spectrum (NcHIPrimPowerLaw:n-run-length), each free with value 0: 1 adds the running
+    n_run_0, 2 also the running of the running n_run_1. A negative value, or a positive
+    value with another primordial model, raises ValueError.
     """
     if preset is not None and fit_nu_mass:
         raise ValueError("create_cosmo: preset and fit_nu_mass both set the fit flags.")
+    if n_run_length < 0:
+        raise ValueError(
+            f"create_cosmo: n_run_length must be >= 0, got {n_run_length}."
+        )
+    if n_run_length > 0 and prim_model != HIPrimModel.POWER_LAW:
+        raise ValueError(
+            f"create_cosmo: running requires the power-law primordial model, "
+            f"got {prim_model}."
+        )
 
     prim: Nc.HIPrim
     match prim_model:
@@ -209,9 +224,11 @@ def create_cosmo(
         case HIPrimModel.EXPC:
             prim = Nc.HIPrimExpc.new()
         case HIPrimModel.POWER_LAW:
-            prim = Nc.HIPrimPowerLaw.new()
+            prim = Nc.HIPrimPowerLaw(n_run_length=n_run_length)
             prim.param_set_desc("ln10e10ASA", {"fit": True})
             prim.param_set_desc("n_SA", {"fit": True})
+            for j in range(n_run_length):
+                prim.param_set_desc(f"n_run_{j}", {"fit": True})
         case HIPrimModel.SBPL:
             prim = Nc.HIPrimSBPL.new()
         case HIPrimModel.TWO_FLUIDS:

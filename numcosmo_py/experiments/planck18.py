@@ -182,12 +182,14 @@ def generate_planck18_tt(
     lowl: bool = True,
     lowe: bool = True,
     highl: bool = True,
+    n_run_length: int = 0,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
     """Generate Planck 2018 TT baseline experiment dictionary.
 
     `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l TT blocks;
     planck18_nuisance() gives the nuisance model and its priors for the selection. A
-    selection with no block raises ValueError.
+    selection with no block raises ValueError. `n_run_length` is passed to
+    create_cosmo().
     """
     check_planck18_blocks(lowl, lowe, highl, use_lensing_likelihood)
     # Likelihood
@@ -229,7 +231,10 @@ def generate_planck18_tt(
     # Models
 
     cosmo = create_cosmo(
-        massive_nu=massive_nu, fit_nu_mass=fit_nu_mass, prim_model=prim_model
+        massive_nu=massive_nu,
+        fit_nu_mass=fit_nu_mass,
+        prim_model=prim_model,
+        n_run_length=n_run_length,
     )
     planck_model = planck18_nuisance(likelihood, Planck18Types.TT, highl)
 
@@ -276,12 +281,14 @@ def generate_planck18_ttteee(
     lowl: bool = True,
     lowe: bool = True,
     highl: bool = True,
+    n_run_length: int = 0,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
     """Generate Planck 2018 TT,TE,EE baseline experiment dictionary.
 
     `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l TT,TE,EE
     blocks; planck18_nuisance() gives the nuisance model and its priors for the
-    selection. A selection with no block raises ValueError.
+    selection. A selection with no block raises ValueError. `n_run_length` is passed to
+    create_cosmo().
     """
     check_planck18_blocks(lowl, lowe, highl, use_lensing_likelihood)
     # Likelihood
@@ -323,7 +330,10 @@ def generate_planck18_ttteee(
     # Models
 
     cosmo = create_cosmo(
-        massive_nu=massive_nu, fit_nu_mass=fit_nu_mass, prim_model=prim_model
+        massive_nu=massive_nu,
+        fit_nu_mass=fit_nu_mass,
+        prim_model=prim_model,
+        n_run_length=n_run_length,
     )
     planck_model = planck18_nuisance(likelihood, Planck18Types.TTTEEE, highl)
 
@@ -372,6 +382,7 @@ def generate_planck18_native(
     lowl: bool = True,
     lowe: bool = True,
     highl: bool = True,
+    n_run_length: int = 0,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
     """Generate a Planck 2018 experiment from the native (clik-free) likelihoods.
 
@@ -388,7 +399,8 @@ def generate_planck18_native(
 
     `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l blocks;
     planck18_nuisance() gives the nuisance model and its priors for the selection. A
-    selection with no block raises ValueError.
+    selection with no block raises ValueError. `n_run_length` is passed to
+    create_cosmo().
 
     See ``numcosmo_py/experiments/planck_native_provenance.md`` for the data
     provenance and the required Planck Collaboration citations.
@@ -468,7 +480,10 @@ def generate_planck18_native(
     likelihood = Ncm.Likelihood.new(dset)
 
     cosmo = create_cosmo(
-        massive_nu=massive_nu, fit_nu_mass=fit_nu_mass, prim_model=prim_model
+        massive_nu=massive_nu,
+        fit_nu_mass=fit_nu_mass,
+        prim_model=prim_model,
+        n_run_length=n_run_length,
     )
     planck_model = planck18_nuisance(likelihood, data_type, highl)
 
