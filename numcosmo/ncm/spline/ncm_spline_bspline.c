@@ -39,6 +39,18 @@
  * about $10^5\,\delta$ at order $6$ and $10^8\,\delta$ at order $10$; the factor grows with
  * the order and with the distance.
  *
+ * Inside the knots the interpolation also multiplies errors of the samples, by a factor
+ * that grows with the order and with the ratio of adjacent sample spacings. On uniform
+ * samples the condition number of the collocation matrix is about $5$, $20$ and $90$ at
+ * orders $4$, $6$ and $8$. On $200$ samples in geometric progression it stays below
+ * $10^3$ up to a spacing ratio of $1.2$ at order $6$ and of $1.08$ at order $8$, and
+ * grows exponentially with the number of samples from ratios of $1.3$ and $1.12$; at
+ * order $4$ it is below $10^2$ at a ratio of $1.66$. Preparation computes the condition
+ * number, ncm_spline_bspline_get_cond(), and a bound on the error of the spline that
+ * comes from the rounding of the samples, ncm_spline_bspline_get_rounding_bound(), and
+ * aborts when the bound exceeds %NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX; a lower order
+ * or samples with more uniform spacing lower both.
+ *
  * A cubic spline is $C^2$ and its interpolation error stays well above machine precision
  * at any sample density; higher orders reach it. Maximum error at the interval midpoints
  * for a Gaussian of mean $1200$ and standard deviation $300$ sampled uniformly on
@@ -66,6 +78,7 @@
 #include "ncm/integration/ncm_integrate.h"
 
 #ifndef NUMCOSMO_GIR_SCAN
+#include <float.h>
 #include <math.h>
 #include <string.h>
 #endif /* NUMCOSMO_GIR_SCAN */
@@ -77,13 +90,16 @@ struct _NcmSplineBSpline
   GArray *knots;       /* alloc_len + order B-spline knots */
   GArray *c;           /* alloc_len control points */
   GArray *band;        /* collocation matrix, NULL after ncm_spline_bspline_release_workspace() */
+  GArray *work;        /* 2 alloc_len right-hand sides of the stability solves, released with band */
   const gdouble *gl_x; /* Gauss-Legendre rule of (order + 1) / 2 points, set with the order */
   const gdouble *gl_w;
   guint order;
   gsize alloc_len; /* number of control points the arrays hold */
   gdouble reltol;  /* > 0 selects the order automatically */
   gdouble abstol;
-  gdouble achieved_err; /* estimated interpolation error of the chosen order */
+  gdouble achieved_err;   /* estimated interpolation error of the chosen order */
+  gdouble cond;           /* infinity-norm condition number of the collocation matrix */
+  gdouble rounding_bound; /* bound on the error from the rounding of the samples, over max |y| */
   gchar *inst_name;
   GMutex lock; /* guards inst_name */
 };
@@ -101,17 +117,20 @@ enum
 static void
 ncm_spline_bspline_init (NcmSplineBSpline *sbs)
 {
-  sbs->knots        = NULL;
-  sbs->c            = NULL;
-  sbs->band         = NULL;
-  sbs->gl_x         = NULL;
-  sbs->gl_w         = NULL;
-  sbs->order        = 0;
-  sbs->alloc_len    = 0;
-  sbs->reltol       = 0.0;
-  sbs->abstol       = 0.0;
-  sbs->achieved_err = 0.0;
-  sbs->inst_name    = NULL;
+  sbs->knots          = NULL;
+  sbs->c              = NULL;
+  sbs->band           = NULL;
+  sbs->work           = NULL;
+  sbs->gl_x           = NULL;
+  sbs->gl_w           = NULL;
+  sbs->order          = 0;
+  sbs->alloc_len      = 0;
+  sbs->reltol         = 0.0;
+  sbs->abstol         = 0.0;
+  sbs->achieved_err   = 0.0;
+  sbs->cond           = 0.0;
+  sbs->rounding_bound = 0.0;
+  sbs->inst_name      = NULL;
 
   g_mutex_init (&sbs->lock);
 }
@@ -122,6 +141,7 @@ _ncm_spline_bspline_free_workspace (NcmSplineBSpline *sbs)
   g_clear_pointer (&sbs->knots, g_array_unref);
   g_clear_pointer (&sbs->c, g_array_unref);
   g_clear_pointer (&sbs->band, g_array_unref);
+  g_clear_pointer (&sbs->work, g_array_unref);
   sbs->alloc_len = 0;
 }
 
@@ -230,7 +250,10 @@ ncm_spline_bspline_class_init (NcmSplineBSplineClass *klass)
    * $4$ whose estimated error is at most $\max(\mathrm{reltol}\,(y_\mathrm{max} -
    * y_\mathrm{min}), \mathrm{abstol})$, and aborts if none is. The error of order $m$
    * is estimated as the largest difference from order $m + 2$ at the interval midpoints,
-   * so the highest order selected is %NCM_SPLINE_BSPLINE_MAX_ORDER minus $2$.
+   * so the highest order selected is %NCM_SPLINE_BSPLINE_MAX_ORDER minus $2$. Preparation
+   * also aborts when the bound of ncm_spline_bspline_get_rounding_bound() for the selected
+   * order, times the largest $|y|$, exceeds the same tolerance: the samples then do not
+   * carry the precision requested.
    */
   g_object_class_install_property (object_class,
                                    PROP_RELTOL,
@@ -311,11 +334,26 @@ _ncm_spline_bspline_reset (NcmSpline *s)
  * writes its knots into @t, its collocation matrix and LU factors into @ab and its control
  * points into @c. Aborts when the samples are not strictly increasing or the factorization
  * fails.
+ *
+ * It also measures the stability of the fit with two more right-hand sides solved in one
+ * pass over the same factors, in @work, of 2 @n elements. The collocation matrix A is totally
+ * positive, so the entries of its inverse have the signs (-1)^(i + j) and the solution of
+ * A v = z with z_j = (-1)^j w_j, w_j >= 0, has |v_i| = sum_j |(A^-1)_ij| w_j. With w_j = 1
+ * the largest |v_i| is the infinity norm of A^-1; the rows of A sum to one, so it is the
+ * condition number of A, written into @cond. With w_j = |y_j| the samples rounded at
+ * DBL_EPSILON |y_j| change the control points by at most DBL_EPSILON |v_i|, and the spline
+ * by at most DBL_EPSILON max_i |v_i|, since the basis functions are non-negative and sum
+ * to one; that bound divided by the largest |y_j| is written into @rounding_bound, zero
+ * when every sample is zero.
  */
 static void
 _ncm_spline_bspline_fit (const gsize n, const gdouble *x, const gsize xs, const gdouble *y, const gsize ys,
-                         const guint order, gdouble *t, gdouble *ab, gdouble *c)
+                         const guint order, gdouble *t, gdouble *ab, gdouble *c, gdouble *work,
+                         gdouble *cond, gdouble *rounding_bound)
 {
+  gdouble c_max     = 0.0;
+  gdouble v_max     = 0.0;
+  gdouble y_abs_max = 0.0;
   gsize info, i;
 
   /* Also rejects NaN */
@@ -337,6 +375,42 @@ _ncm_spline_bspline_fit (const gsize n, const gdouble *x, const gsize xs, const 
     c[i] = y[i * ys];
 
   _ncm_bspline_band_solve (n, order - 1, ab, c);
+
+  /* The two right-hand sides, interleaved: (-1)^i and (-1)^i |y_i| */
+  for (i = 0; i < n; i++)
+  {
+    const gdouble y_abs = fabs (y[i * ys]);
+
+    work[2 * i]     = (i % 2 == 0) ? 1.0 : -1.0;
+    work[2 * i + 1] = (i % 2 == 0) ? y_abs : -y_abs;
+    y_abs_max       = MAX (y_abs_max, y_abs);
+  }
+
+  _ncm_bspline_band_solve2 (n, order - 1, ab, work);
+
+  for (i = 0; i < n; i++)
+  {
+    c_max = MAX (c_max, fabs (work[2 * i]));
+    v_max = MAX (v_max, fabs (work[2 * i + 1]));
+  }
+
+  *cond           = c_max;
+  *rounding_bound = (y_abs_max > 0.0) ? DBL_EPSILON * v_max / y_abs_max : 0.0;
+}
+
+/*
+ * Aborts when the bound on the error of the spline that comes from the rounding of the
+ * samples, relative to the largest |y|, exceeds NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX.
+ */
+static void
+_ncm_spline_bspline_check_rounding_bound (const guint order, const gsize n, const gdouble cond, const gdouble rounding_bound)
+{
+  if (rounding_bound > NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX)
+    g_error ("_ncm_spline_bspline_check_rounding_bound: the order %u interpolation of %u samples "
+             "multiplies their rounding beyond use: the bound on the error of the spline, relative "
+             "to the largest sample, is %.3e, above %.3e, and the condition number of the "
+             "collocation matrix is %.3e. Lower the order or use samples with more uniform spacing.",
+             order, (guint) n, rounding_bound, NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX, cond);
 }
 
 /*
@@ -367,7 +441,10 @@ _ncm_spline_bspline_midpoint_diff (const gsize n, const gdouble *x, const gsize 
  * writes the knots and the control points of its fit into @s; aborts when none does. Each
  * order is fitted once: the fit of order + 2, which gives the error estimate of order, is
  * the candidate of the next step, and the fit of the selected order is the one copied into
- * @s. The five buffers are temporaries of one selection, sized for the largest order.
+ * @s. The six buffers are temporaries of one selection, sized for the largest order.
+ *
+ * The rounding bound is checked for the selected order only. A reference fit of order + 2
+ * that is unstable gives a large estimate for order, which is then not selected.
  */
 static void
 _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x, const gsize xs, const gdouble *y, const gsize ys)
@@ -378,11 +455,16 @@ _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x,
   gdouble *c_lo         = g_new (gdouble, n);
   gdouble *c_hi         = g_new (gdouble, n);
   gdouble *ab           = g_new (gdouble, n * _NCM_BSPLINE_BAND_LDAB (NCM_SPLINE_BSPLINE_MAX_ORDER));
+  gdouble *work         = g_new (gdouble, 2 * n);
   gdouble y_min         = y[0];
   gdouble y_max         = y[0];
   gdouble best_err      = INFINITY;
   guint best_order      = 0;
   gboolean selected     = FALSE;
+  gdouble cond_lo       = 0.0;
+  gdouble cond_hi       = 0.0;
+  gdouble rb_lo         = 0.0;
+  gdouble rb_hi         = 0.0;
   gdouble tol;
   guint order;
   gsize i;
@@ -397,7 +479,7 @@ _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x,
 
   /* The first candidate; the loop tries it only when n >= 6 */
   if (n >= 6)
-    _ncm_spline_bspline_fit (n, x, xs, y, ys, 4, t_lo, ab, c_lo);
+    _ncm_spline_bspline_fit (n, x, xs, y, ys, 4, t_lo, ab, c_lo, work, &cond_lo, &rb_lo);
 
   /* The estimate of order needs the fit of order + 2, at most the maximum order */
   for (order = 4; order + 2 <= NCM_SPLINE_BSPLINE_MAX_ORDER; order += 2)
@@ -407,7 +489,7 @@ _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x,
     if (order + 2 > n)
       break;
 
-    _ncm_spline_bspline_fit (n, x, xs, y, ys, order + 2, t_hi, ab, c_hi);
+    _ncm_spline_bspline_fit (n, x, xs, y, ys, order + 2, t_hi, ab, c_hi, work, &cond_hi, &rb_hi);
     err = _ncm_spline_bspline_midpoint_diff (n, x, xs, order, t_lo, c_lo, t_hi, c_hi);
 
     if (err < best_err)
@@ -424,8 +506,10 @@ _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x,
       memcpy (sbs->knots->data, t_lo, sizeof (gdouble) * (n + order));
       memcpy (sbs->c->data, c_lo, sizeof (gdouble) * n);
 
-      sbs->achieved_err = err;
-      selected          = TRUE;
+      sbs->achieved_err   = err;
+      sbs->cond           = cond_lo;
+      sbs->rounding_bound = rb_lo;
+      selected            = TRUE;
 
       break;
     }
@@ -435,10 +519,12 @@ _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x,
       gdouble *t_tmp = t_lo;
       gdouble *c_tmp = c_lo;
 
-      t_lo = t_hi;
-      c_lo = c_hi;
-      t_hi = t_tmp;
-      c_hi = c_tmp;
+      t_lo    = t_hi;
+      c_lo    = c_hi;
+      t_hi    = t_tmp;
+      c_hi    = c_tmp;
+      cond_lo = cond_hi;
+      rb_lo   = rb_hi;
     }
   }
 
@@ -447,12 +533,25 @@ _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x,
   g_free (c_lo);
   g_free (c_hi);
   g_free (ab);
+  g_free (work);
 
   if (!selected)
     g_error ("_ncm_spline_bspline_select_order: %u samples cannot support a requested "
              "interpolation error of %.6e; the best supported order (%u) reaches only "
              "%.6e. Supply more samples, or relax reltol/abstol.",
              (guint) n, tol, best_order, best_err);
+
+  _ncm_spline_bspline_check_rounding_bound (sbs->order, n, sbs->cond, sbs->rounding_bound);
+
+  {
+    const gdouble rounding_abs = sbs->rounding_bound * MAX (fabs (y_min), fabs (y_max));
+
+    if (rounding_abs > tol)
+      g_error ("_ncm_spline_bspline_select_order: the requested interpolation error of %.6e is "
+               "below the bound %.6e on the error that the rounding of the %u samples gives at "
+               "the selected order %u (condition number %.3e). Relax reltol/abstol.",
+               tol, rounding_abs, (guint) n, sbs->order, sbs->cond);
+  }
 }
 
 static void
@@ -483,10 +582,16 @@ _ncm_spline_bspline_prepare (NcmSpline *s)
   if (sbs->band == NULL)
     sbs->band = g_array_new (FALSE, FALSE, sizeof (gdouble));
 
+  if (sbs->work == NULL)
+    sbs->work = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
   g_array_set_size (sbs->band, s_len * _NCM_BSPLINE_BAND_LDAB (sbs->order));
+  g_array_set_size (sbs->work, 2 * s_len);
 
   _ncm_spline_bspline_fit (s_len, x, xs, y, ys, sbs->order,
-                           (gdouble *) sbs->knots->data, (gdouble *) sbs->band->data, (gdouble *) sbs->c->data);
+                           (gdouble *) sbs->knots->data, (gdouble *) sbs->band->data, (gdouble *) sbs->c->data,
+                           (gdouble *) sbs->work->data, &sbs->cond, &sbs->rounding_bound);
+  _ncm_spline_bspline_check_rounding_bound (sbs->order, s_len, sbs->cond, sbs->rounding_bound);
 }
 
 static gsize
@@ -743,6 +848,41 @@ ncm_spline_bspline_get_achieved_error (NcmSplineBSpline *sbs)
 }
 
 /**
+ * ncm_spline_bspline_get_cond:
+ * @sbs: a #NcmSplineBSpline
+ *
+ * Gets the condition number, in the infinity norm, of the collocation matrix of the last
+ * preparation: the largest factor by which a change of the samples is multiplied in the
+ * control points. It does not depend on the values of the samples.
+ *
+ * Returns: the condition number, or zero before the first preparation.
+ */
+gdouble
+ncm_spline_bspline_get_cond (NcmSplineBSpline *sbs)
+{
+  return sbs->cond;
+}
+
+/**
+ * ncm_spline_bspline_get_rounding_bound:
+ * @sbs: a #NcmSplineBSpline
+ *
+ * Gets the bound, from the last preparation, on the error of the spline inside the knots
+ * that comes from the rounding of the samples, each at one part in $2^{52}$ of its
+ * absolute value, divided by the largest absolute value of the samples. It is at most
+ * $2^{-52}$ times ncm_spline_bspline_get_cond(), and smaller when the samples are small
+ * where the interpolation multiplies them most. Preparation aborts when it exceeds
+ * %NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX.
+ *
+ * Returns: the bound, or zero before the first preparation and when every sample is zero.
+ */
+gdouble
+ncm_spline_bspline_get_rounding_bound (NcmSplineBSpline *sbs)
+{
+  return sbs->rounding_bound;
+}
+
+/**
  * ncm_spline_bspline_release_workspace:
  * @sbs: a #NcmSplineBSpline
  *
@@ -756,6 +896,7 @@ void
 ncm_spline_bspline_release_workspace (NcmSplineBSpline *sbs)
 {
   g_clear_pointer (&sbs->band, g_array_unref);
+  g_clear_pointer (&sbs->work, g_array_unref);
 }
 
 /**
