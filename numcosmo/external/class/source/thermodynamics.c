@@ -830,6 +830,9 @@ int thermodynamics_init(
     if (pth->reio_parametrization == reio_inter) {
       printf(" -> interpolated reionization history gives optical depth = %f\n",pth->tau_reio);
     }
+    if (pth->reio_parametrization == reio_callback) {
+      printf(" -> reionization history from callback gives optical depth = %f\n",pth->tau_reio);
+    }
     if (pth->thermodynamics_verbose > 1) {
       printf(" -> free-streaming approximation can be turned on as soon as tau=%g Mpc\n",
              pth->tau_free_streaming);
@@ -1715,6 +1718,49 @@ int thermodynamics_get_xe_before_reionization(
 
 
 /**
+ * This subroutine computes the reionization function \f$ X_e(z) \f$
+ * in the reio_callback scheme. Above the starting redshift it returns
+ * the ionization fraction of the recombination table. Below it, it
+ * calls pth->reio_callback_xe with the ionization fraction of the
+ * recombination table at the same redshift.
+ *
+ * @param ppr    Input: pointer to precision structure
+ * @param pth    Input: pointer to thermo structure, to get the callback function
+ * @param preco  Input: pointer to recombination structure
+ * @param preio  Input: pointer to reionization structure, to get the starting redshift
+ * @param z      Input: redshift
+ * @param xe     Output: \f$ X_e(z) \f$
+ */
+
+int thermodynamics_reionization_callback(
+                                         struct precision * ppr,
+                                         struct thermo * pth,
+                                         struct recombination * preco,
+                                         struct reionization * preio,
+                                         double z,
+                                         double * xe
+                                         ) {
+
+  double xe_recomb;
+
+  class_call(thermodynamics_get_xe_before_reionization(ppr,pth,preco,z,&xe_recomb),
+             pth->error_message,
+             pth->error_message);
+
+  if (z > preio->reionization_parameters[preio->index_reio_start])
+    *xe = xe_recomb;
+  else
+    *xe = pth->reio_callback_xe(z,xe_recomb,pth->reio_callback_data);
+
+  class_test(!(*xe > 0.),
+             pth->error_message,
+             "reio_callback_xe returned X_e = %e at z = %e",*xe,z);
+
+  return _SUCCESS_;
+
+}
+
+/**
  * This routine computes the reionization history. In the reio_camb
  * scheme, this is straightforward if the input parameter is the
  * reionization redshift. If the input is the optical depth, need to
@@ -2241,6 +2287,34 @@ int thermodynamics_reionization(
 
   }
 
+  /** - (e) if reionization implemented with reio_callback scheme */
+
+  if (pth->reio_parametrization == reio_callback) {
+
+    class_test(pth->reio_callback_xe == NULL,
+               pth->error_message,
+               "the reio_callback scheme requires the function reio_callback_xe");
+
+    preio->reionization_parameters[preio->index_reio_start] = pth->reio_callback_z_start;
+
+    /* check it's not too big */
+    class_test(preio->reionization_parameters[preio->index_reio_start] > ppr->reionization_z_start_max,
+               pth->error_message,
+               "starting redshift for reionization = %e, reionization_z_start_max = %e, you must increase reionization_z_start_max",
+               preio->reionization_parameters[preio->index_reio_start],
+               ppr->reionization_z_start_max);
+
+    /* fill reionization table */
+    class_call(thermodynamics_reionization_sample(ppr,pba,pth,preco,preio,pvecback),
+               pth->error_message,
+               pth->error_message);
+
+    pth->tau_reio=preio->reionization_optical_depth;
+
+    return _SUCCESS_;
+
+  }
+
   class_test(0 == 0,
              pth->error_message,
              "value of reio_z_or_tau=%d unclear",pth->reio_z_or_tau);
@@ -2324,9 +2398,16 @@ int thermodynamics_reionization_sample(
   preio->index_reco_when_reio_start=i;
 
   /** - --> get \f$ X_e \f$ */
-  class_call(thermodynamics_reionization_function(z,pth,preio,&xe),
-             pth->error_message,
-             pth->error_message);
+  if (pth->reio_parametrization == reio_callback) {
+    class_call(thermodynamics_reionization_callback(ppr,pth,preco,preio,z,&xe),
+               pth->error_message,
+               pth->error_message);
+  }
+  else {
+    class_call(thermodynamics_reionization_function(z,pth,preio,&xe),
+               pth->error_message,
+               pth->error_message);
+  }
 
   reio_vector[preio->index_re_xe] = xe;
 
@@ -2394,9 +2475,16 @@ int thermodynamics_reionization_sample(
     z_next=z-dz;
     if (z_next < 0.) z_next=0.;
 
-    class_call(thermodynamics_reionization_function(z_next,pth,preio,&xe_next),
-               pth->error_message,
-               pth->error_message);
+    if (pth->reio_parametrization == reio_callback) {
+      class_call(thermodynamics_reionization_callback(ppr,pth,preco,preio,z_next,&xe_next),
+                 pth->error_message,
+                 pth->error_message);
+    }
+    else {
+      class_call(thermodynamics_reionization_function(z_next,pth,preio,&xe_next),
+                 pth->error_message,
+                 pth->error_message);
+    }
 
     class_call(background_tau_of_z(pba,
                                    z_next,
