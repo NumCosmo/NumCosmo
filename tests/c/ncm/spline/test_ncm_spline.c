@@ -58,7 +58,16 @@ typedef struct _TestNcmSplineFunc
   const gchar *name;
 } TestNcmSplineFunc;
 
+typedef struct _TestNcmSplineTrap
+{
+  void (*func) (TestNcmSpline *test, gconstpointer pdata);
+
+  const gchar *name;
+  const gchar *stderr_pattern; /* the message the subprocess must abort with */
+} TestNcmSplineTrap;
+
 #define _NCM_SPLINE_TEST_NKNOTS 1000
+#define _TEST_NCM_SPLINE_REPEATED_NKNOTS 8
 #define _NCM_SPLINE_TEST_DX 0.003
 #define _TEST_EPSILON (1.00000001)
 
@@ -106,6 +115,8 @@ void test_ncm_spline_traps (TestNcmSpline *test, gconstpointer pdata);
 static void _test_ncm_spline_get_index_worker (NcmSpline *s, NcmVector *xv, NcmVector *yv, const guint size);
 
 static void test_ncm_spline_cubic_notaknot_extrapolates (void);
+static void test_ncm_spline_cubic_notaknot_cubic (void);
+static void test_ncm_spline_get_index_tables (void);
 static void test_ncm_spline_gsl_domain_nan (void);
 static void test_ncm_spline_integ_reversed (void);
 static void test_ncm_spline_curvature_norms (void);
@@ -119,7 +130,7 @@ static gdouble _test_ncm_spline_weighted_d2_lp (NcmSpline *s, NcmSpline *w, cons
 static gdouble _test_ncm_spline_residuals_f2 (NcmSpline *s, NcmSpline *w, const guint p, const gdouble xi, const gdouble xf);
 static gint _test_ncm_spline_cmp_double (gconstpointer a, gconstpointer b);
 static void test_ncm_spline_notaknot_repeated_knot (void);
-static void test_ncm_spline_notaknot_repeated_knot_subprocess (void);
+static void test_ncm_spline_notaknot_repeated_knot_subprocess (gconstpointer pdata);
 static void test_ncm_spline_cubic_d2_set_d2 (void);
 static void test_ncm_spline_invalid_d2_len (void);
 static void test_ncm_spline_invalid_d2_len_subprocess (void);
@@ -129,18 +140,18 @@ static void test_ncm_spline_gsl_steffen_monotone (void);
 static void test_ncm_spline_gsl_deriv_nmax (void);
 void _test_ncm_spline_add_tests (void ( *tnew ) (TestNcmSpline *test, gconstpointer pdata), void (*tfree) (TestNcmSpline *test, gconstpointer pdata), const gchar *name);
 
-TestNcmSplineFunc _test_ncm_spline_traps[] = {
-  {&test_ncm_spline_invalid_vector_sizes,     "/vector/invalid/sizes/subprocess"},
-  {&test_ncm_spline_invalid_min_vector_sizes, "/vector/invalid/min_sizes/subprocess"},
-  {&test_ncm_spline_invalid_x_vector,         "/vector/invalid/x/subprocess"},
-  {&test_ncm_spline_invalid_y_vector,         "/vector/invalid/y/subprocess"},
-  {&test_ncm_spline_invalid_xy_vector,        "/vector/invalid/xy/subprocess"},
-  {&test_ncm_spline_invalid_array_sizes,      "/array/invalid/sizes/subprocess"},
-  {&test_ncm_spline_invalid_min_array_sizes,  "/array/invalid/min_sizes/subprocess"},
-  {&test_ncm_spline_invalid_x_array,          "/array/invalid/x/subprocess"},
-  {&test_ncm_spline_invalid_y_array,          "/array/invalid/y/subprocess"},
-  {&test_ncm_spline_invalid_xy_array,         "/array/invalid/xy/subprocess"},
-  {NULL, NULL}
+TestNcmSplineTrap _test_ncm_spline_traps[] = {
+  {&test_ncm_spline_invalid_vector_sizes,     "/vector/invalid/sizes/subprocess",     "*has not the same size*"},
+  {&test_ncm_spline_invalid_min_vector_sizes, "/vector/invalid/min_sizes/subprocess", "*min size for*"},
+  {&test_ncm_spline_invalid_x_vector,         "/vector/invalid/x/subprocess",         "*assertion failed: (xv != NULL && yv != NULL)*"},
+  {&test_ncm_spline_invalid_y_vector,         "/vector/invalid/y/subprocess",         "*assertion failed: (xv != NULL && yv != NULL)*"},
+  {&test_ncm_spline_invalid_xy_vector,        "/vector/invalid/xy/subprocess",        "*assertion failed: (xv != NULL && yv != NULL)*"},
+  {&test_ncm_spline_invalid_array_sizes,      "/array/invalid/sizes/subprocess",      "*has not the same size*"},
+  {&test_ncm_spline_invalid_min_array_sizes,  "/array/invalid/min_sizes/subprocess",  "*min size for*"},
+  {&test_ncm_spline_invalid_x_array,          "/array/invalid/x/subprocess",          "*'a' should not be NULL*"},
+  {&test_ncm_spline_invalid_y_array,          "/array/invalid/y/subprocess",          "*'a' should not be NULL*"},
+  {&test_ncm_spline_invalid_xy_array,         "/array/invalid/xy/subprocess",         "*'a' should not be NULL*"},
+  {NULL, NULL, NULL}
 };
 
 TestNcmSplineFunc _test_ncm_spline_tests[] = {
@@ -189,6 +200,8 @@ main (gint argc, gchar *argv[])
                               &test_ncm_spline_free_empty,
                               "spline_gsl/steffen");
   g_test_add_func ("/ncm/spline_cubic_notaknot/extrapolates", &test_ncm_spline_cubic_notaknot_extrapolates);
+  g_test_add_func ("/ncm/spline_cubic_notaknot/cubic", &test_ncm_spline_cubic_notaknot_cubic);
+  g_test_add_func ("/ncm/spline/get_index/tables", &test_ncm_spline_get_index_tables);
   g_test_add_func ("/ncm/spline_gsl/domain_nan", &test_ncm_spline_gsl_domain_nan);
   g_test_add_func ("/ncm/spline/integ_reversed", &test_ncm_spline_integ_reversed);
   g_test_add_func ("/ncm/spline/curvature_norms", &test_ncm_spline_curvature_norms);
@@ -198,7 +211,19 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/spline/curvature_d2_lp_residuals/odd_p", &test_ncm_spline_curvature_d2_lp_residuals_odd_p);
   g_test_add_func ("/ncm/spline/curvature_d2_lp_residuals/odd_p/subprocess", &test_ncm_spline_curvature_d2_lp_residuals_odd_p_subprocess);
   g_test_add_func ("/ncm/spline_cubic_notaknot/repeated_knot", &test_ncm_spline_notaknot_repeated_knot);
-  g_test_add_func ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess", &test_ncm_spline_notaknot_repeated_knot_subprocess);
+
+  {
+    guint i;
+
+    for (i = 0; i < _TEST_NCM_SPLINE_REPEATED_NKNOTS - 1; i++)
+    {
+      gchar *tname = g_strdup_printf ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess/%u", i);
+
+      g_test_add_data_func (tname, GUINT_TO_POINTER (i), &test_ncm_spline_notaknot_repeated_knot_subprocess);
+      g_free (tname);
+    }
+  }
+
   g_test_add_func ("/ncm/spline_cubic_d2/set_d2", &test_ncm_spline_cubic_d2_set_d2);
   g_test_add_func ("/ncm/spline_cubic_d2/invalid_d2_len", &test_ncm_spline_invalid_d2_len);
   g_test_add_func ("/ncm/spline_cubic_d2/invalid_d2_len/subprocess", &test_ncm_spline_invalid_d2_len_subprocess);
@@ -1597,7 +1622,7 @@ test_ncm_spline_invalid_array_sizes (TestNcmSpline *test, gconstpointer pdata)
   GArray *y = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), test->nknots + 1);
 
   g_array_set_size (x, test->nknots);
-  g_array_set_size (x, test->nknots + 1);
+  g_array_set_size (y, test->nknots + 1);
 
   NcmSpline *s = ncm_spline_new_array (test->s_base, x, y, FALSE);
 
@@ -1665,6 +1690,7 @@ test_ncm_spline_traps (TestNcmSpline *test, gconstpointer pdata)
 
     g_test_trap_subprocess (tname, 0, 0);
     g_test_trap_assert_failed ();
+    g_test_trap_assert_stderr (_test_ncm_spline_traps[i].stderr_pattern);
     g_free (tname);
   }
 }
@@ -2035,28 +2061,218 @@ test_ncm_spline_curvature_d2_lp_residuals_odd_p_subprocess (void)
   ncm_spline_curvature_d2_lp_residuals_len (s, NULL, 3, 0.0, 1.0);
 }
 
+/*
+ * A repeated knot x_i = x_{i+1} aborts naming both knots, for every interval i of 8 knots:
+ * the first two and the last two intervals are checked before the elimination, 2 and 3 in
+ * its downward steps and 4 in its upward steps.
+ */
 static void
 test_ncm_spline_notaknot_repeated_knot (void)
 {
-  g_test_trap_subprocess ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess", 0, 0);
-  g_test_trap_assert_failed ();
-  g_test_trap_assert_stderr ("*strictly increasing*");
+  guint i;
+
+  for (i = 0; i < _TEST_NCM_SPLINE_REPEATED_NKNOTS - 1; i++)
+  {
+    gchar *tname   = g_strdup_printf ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess/%u", i);
+    gchar *pattern = g_strdup_printf ("*strictly increasing, but x[%u] =*and x[%u] =*", i, i + 1);
+
+    g_test_trap_subprocess (tname, 0, 0);
+    g_test_trap_assert_failed ();
+    g_test_trap_assert_stderr (pattern);
+    g_free (tname);
+    g_free (pattern);
+  }
 }
 
 static void
-test_ncm_spline_notaknot_repeated_knot_subprocess (void)
+test_ncm_spline_notaknot_repeated_knot_subprocess (gconstpointer pdata)
 {
-  NcmVector *xv = ncm_vector_new (8);
-  NcmVector *yv = ncm_vector_new (8);
+  const guint rep = GPOINTER_TO_UINT (pdata);
+  NcmVector *xv   = ncm_vector_new (_TEST_NCM_SPLINE_REPEATED_NKNOTS);
+  NcmVector *yv   = ncm_vector_new (_TEST_NCM_SPLINE_REPEATED_NKNOTS);
   guint i;
 
-  for (i = 0; i < 8; i++)
+  for (i = 0; i < _TEST_NCM_SPLINE_REPEATED_NKNOTS; i++)
   {
-    ncm_vector_set (xv, i, (i == 0) ? 0.0 : 0.1 * (i - 1));
+    ncm_vector_set (xv, i, (i <= rep) ? 0.1 * i : 0.1 * (i - 1));
     ncm_vector_set (yv, i, 1.0 * i);
   }
 
   ncm_spline_cubic_notaknot_new_full (xv, yv, TRUE);
+}
+
+static gdouble
+_test_ncm_spline_cubic_poly (const gdouble x)
+{
+  return 2.0 + x * (1.0 + x * (-0.5 + 0.1 * x));
+}
+
+/* From four knots on, nonuniform and in strided vectors, the spline is the cubic through them. */
+static void
+test_ncm_spline_cubic_notaknot_cubic (void)
+{
+  const guint sizes[] = {4, 5, 6, 9};
+  guint k;
+
+  for (k = 0; k < G_N_ELEMENTS (sizes); k++)
+  {
+    const guint n = sizes[k];
+    gdouble xy[2 * 9];
+    NcmVector *xv = ncm_vector_new_data_static (xy, n, 2);
+    NcmVector *yv = ncm_vector_new_data_static (xy + 1, n, 2);
+    NcmSpline *s;
+    gdouble x0, x1;
+    guint i;
+
+    for (i = 0; i < n; i++)
+    {
+      const gdouble x = i + 0.25 * sin (3.0 * i);
+
+      ncm_vector_set (xv, i, x);
+      ncm_vector_set (yv, i, _test_ncm_spline_cubic_poly (x));
+    }
+
+    s  = NCM_SPLINE (ncm_spline_cubic_notaknot_new_full (xv, yv, TRUE));
+    x0 = ncm_vector_get (xv, 0);
+    x1 = ncm_vector_get (xv, n - 1);
+
+    for (i = 0; i <= 200; i++)
+    {
+      const gdouble x = x0 + (x1 - x0) * i / 200.0;
+
+      ncm_assert_cmpdouble_e (ncm_spline_eval (s, x), ==, _test_ncm_spline_cubic_poly (x), 1.0e-14, 0.0);
+    }
+
+    ncm_spline_free (s);
+    ncm_vector_free (xv);
+    ncm_vector_free (yv);
+  }
+}
+
+static guint
+_test_ncm_spline_ref_index (const gdouble *x, const gsize xs, const guint len, const gdouble xp)
+{
+  guint lo = 0, hi = len - 1;
+
+  if (xp < x[0])
+    return 0;
+
+  if (xp >= x[(len - 1) * xs])
+    return len - 2;
+
+  while (hi - lo > 1)
+  {
+    const guint mid = (lo + hi) / 2;
+
+    if (x[mid * xs] <= xp)
+      lo = mid;
+    else
+      hi = mid;
+  }
+
+  return lo;
+}
+
+/*
+ * The interval index agrees with a binary search over the knots, for both strides, at every
+ * knot, one ulp around it, midpoints and random points. The knot sets are uniform (kind 0, on
+ * the bucket edges up to rounding), integer, random, clustered, uniform at offset 1e9 with
+ * spacing 1e-6 (rounding comparable to the spacing), and one ulp above and below the bucket
+ * edges x_min + i dx (kinds 5 and 6), where a bucket off by one gives a wrong index.
+ */
+static void
+test_ncm_spline_get_index_tables (void)
+{
+  const guint len = 2001;
+  guint kind, stride;
+
+  for (kind = 0; kind < 7; kind++)
+  {
+    for (stride = 1; stride <= 2; stride++)
+    {
+      gdouble *xy   = g_new0 (gdouble, 2 * len * stride);
+      NcmVector *xv = ncm_vector_new_data_static (xy, len, stride);
+      NcmVector *yv = ncm_vector_new_data_static (xy + len * stride, len, stride);
+      NcmSpline *s;
+      const gdouble *x;
+      guint i;
+
+      for (i = 0; i < len; i++)
+      {
+        const gdouble u = i / (len - 1.0);
+        gdouble xi;
+
+        switch (kind)
+        {
+          case 0:
+            xi = -1.7 + i * (4.8 / (len - 1.0));
+            break;
+          case 1:
+            xi = i;
+            break;
+          case 2:
+            xi = (i == 0) ? 0.3 : ncm_vector_get (xv, i - 1) + g_test_rand_double_range (0.05, 2.0);
+            break;
+          case 3:
+            xi = 0.5 + 0.5 * tanh (8.0 * (u - 0.37)) + 0.01 * u;
+            break;
+          case 4:
+            xi = 1.0e9 + 1.0e-6 * i;
+            break;
+          default:
+          {
+            const gdouble a  = -1.3;
+            const gdouble b  = 2.9;
+            const gdouble dx = (b - a) / (len - 1);
+
+            if (i == 0)
+              xi = a;
+            else if (i == len - 1)
+              xi = b;
+            else
+              xi = nextafter (a + i * dx, (kind == 5) ? G_MAXDOUBLE : -G_MAXDOUBLE);
+
+            break;
+          }
+        }
+
+        ncm_vector_set (xv, i, xi);
+        ncm_vector_set (yv, i, sin (u));
+      }
+
+      s = NCM_SPLINE (ncm_spline_cubic_notaknot_new_full (xv, yv, TRUE));
+      x = ncm_vector_data (xv);
+
+      for (i = 0; i < len; i++)
+      {
+        const gdouble xi    = x[i * stride];
+        const gdouble xp[3] = {xi, nextafter (xi, -G_MAXDOUBLE), nextafter (xi, G_MAXDOUBLE)};
+        guint l;
+
+        for (l = 0; l < 3; l++)
+          g_assert_cmpuint (ncm_spline_get_index (s, xp[l]), ==, _test_ncm_spline_ref_index (x, stride, len, xp[l]));
+
+        if (i + 1 < len)
+        {
+          const gdouble xm = 0.5 * (xi + x[(i + 1) * stride]);
+
+          g_assert_cmpuint (ncm_spline_get_index (s, xm), ==, _test_ncm_spline_ref_index (x, stride, len, xm));
+        }
+      }
+
+      for (i = 0; i < 10000; i++)
+      {
+        const gdouble xr = g_test_rand_double_range (x[0], x[(len - 1) * stride]);
+
+        g_assert_cmpuint (ncm_spline_get_index (s, xr), ==, _test_ncm_spline_ref_index (x, stride, len, xr));
+      }
+
+      ncm_spline_free (s);
+      ncm_vector_free (xv);
+      ncm_vector_free (yv);
+      g_free (xy);
+    }
+  }
 }
 
 /* After ncm_spline_cubic_d2_set_d2 the spline reproduces x^3 from its values and second derivatives */

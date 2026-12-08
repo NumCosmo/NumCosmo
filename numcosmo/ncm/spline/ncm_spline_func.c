@@ -36,10 +36,11 @@
  * (2025)](https://doi.org/10.1016/j.ascom.2025.100970), with the notation used there; the
  * closure of the settled mesh and its reason are described in
  * <a href="../../theory/ncm/spline/spline_func.html">AutoKnots: Adaptive Knot Placement</a>. They
- * start from $\max(m, 3)$ knots uniform in $x$, $\ln x$ or $\sinh^{-1} x$, where $m$ is
- * ncm_spline_min_size(). Each round visits every interval $[x_i, x_{i+1}]$ not yet
- * accepted, evaluates $f$ at its midpoint $\overline{x}_i$ in the same variable and
- * inserts $\overline{x}_i$ as a knot. Both new intervals are accepted when
+ * start from knots uniform in $x$, $\ln x$ or $\sinh^{-1} x$: $6$ knots for
+ * #NcmSplineCubicNotaknot and $\max(m, 3)$ otherwise, where $m$ is ncm_spline_min_size(). Each
+ * round visits every interval $[x_i, x_{i+1}]$ not yet accepted, evaluates $f$ at its midpoint
+ * $\overline{x}_i$ in the same variable and inserts $\overline{x}_i$ as a knot. Both new
+ * intervals are accepted when
  * $$|f(\overline{x}_i) - \hat{f}(\overline{x}_i)| \le \delta\,(|f(\overline{x}_i)| +
  * \varepsilon) \quad\text{and}\quad |\widetilde{\mathcal{I}}_i - \hat{\mathcal{I}}_i| \le
  * \delta\,(|\widetilde{\mathcal{I}}_i| + \varepsilon\,h_i),$$
@@ -81,6 +82,8 @@
 #include "build_cfg.h"
 
 #include "ncm/spline/ncm_spline_func.h"
+#include "ncm/spline/ncm_spline_func_private.h"
+#include "ncm/spline/ncm_spline_cubic_notaknot.h"
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_util.h"
 
@@ -180,7 +183,11 @@ _ncm_spline_new_function_adaptive (NcmSpline *s, gsl_function *F, const gdouble 
   guint n_flagged  = 0;
   guint i;
 
-  n = (n < 3) ? 3 : n;
+  /* Not-a-knot splines start from NCM_SPLINE_FUNC_START_KNOTS knots, not from their minimum size */
+  if (NCM_IS_SPLINE_CUBIC_NOTAKNOT (s))
+    n = NCM_SPLINE_FUNC_START_KNOTS;
+  else
+    n = (n < 3) ? 3 : n;
 
   ncm_assert_cmpdouble_e (xf, >, xi, DBL_EPSILON, 0.0);
   g_assert (gsl_finite (ui) && gsl_finite (uf));

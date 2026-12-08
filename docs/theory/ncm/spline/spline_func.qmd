@@ -21,11 +21,11 @@ Ncm.cfg_init()
 ## The rounds
 
 Let $f$ be the function to interpolate on $[x_i, x_f]$ and $u$ the knot variable, $x$,
-$\ln x$ or $\sinh^{-1} x$ according to the `NcmSplineFuncType`. The mesh starts from
-$\max(m, 3)$ knots uniform in $u$, where $m$ is the minimum size of the spline. Each round
-visits every interval $[x_i, x_{i+1}]$ not yet accepted, evaluates $f$ at its midpoint
-$\overline{x}_i$ in $u$ and inserts $\overline{x}_i$ as a knot. Both new intervals are
-accepted when
+$\ln x$ or $\sinh^{-1} x$ according to the `NcmSplineFuncType`. The mesh starts from 6
+knots uniform in $u$ for `NcmSplineCubicNotaknot` and from $\max(m, 3)$ otherwise, where $m$
+is the minimum size of the spline. Each round visits every interval $[x_i, x_{i+1}]$ not
+yet accepted, evaluates $f$ at its midpoint $\overline{x}_i$ in $u$ and inserts
+$\overline{x}_i$ as a knot. Both new intervals are accepted when
 $$
 |f(\overline{x}_i) - \hat{f}(\overline{x}_i)| \le \delta\,(|f(\overline{x}_i)| + \varepsilon)
 \quad\text{and}\quad

@@ -283,13 +283,15 @@ ncm_vector_new_gsl_static (gsl_vector *gv)
  * ncm_vector_new_array:
  * @a: (array) (element-type double): a #GArray of doubles
  *
- * Creates a vector over the elements of @a, holding a reference to it. @a must not be empty.
+ * Creates a vector over the elements of @a, holding a reference to it. Aborts if @a is
+ * %NULL or empty.
  *
  * Returns: (transfer full): a new #NcmVector.
  */
 NcmVector *
 ncm_vector_new_array (GArray *a)
 {
+  g_assert_nonnull (a);
   g_assert_cmpint (a->len, >, 0);
   {
     NcmVector *cv = ncm_vector_new_full (&g_array_index (a, gdouble, 0), a->len, 1,

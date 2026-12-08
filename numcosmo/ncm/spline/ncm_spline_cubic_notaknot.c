@@ -28,7 +28,8 @@
  *
  * Cubic spline with not-a-knot end conditions: the third derivative is continuous at the
  * second and the next-to-last knots, so the first two and the last two intervals are each one
- * cubic. It needs at least six knots, strictly increasing; preparing aborts otherwise.
+ * cubic; with four knots the spline is the cubic through them. It needs at least four knots,
+ * strictly increasing; preparing aborts otherwise.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -39,12 +40,6 @@
 #include "ncm/spline/ncm_spline_cubic_notaknot.h"
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_util.h"
-#include "ncm/algebra/ncm_lapack.h"
-
-#ifndef NUMCOSMO_GIR_SCAN
-#include <gsl/gsl_math.h>
-#include <gsl/gsl_linalg.h>
-#endif /* NUMCOSMO_GIR_SCAN */
 
 struct _NcmSplineCubicNotaknot
 {
@@ -131,7 +126,7 @@ _ncm_spline_cubic_notaknot_min_size (const NcmSpline *s)
 {
   NCM_UNUSED (s);
 
-  return 6;
+  return 4;
 }
 
 static const gchar *
@@ -142,122 +137,155 @@ _ncm_spline_cubic_notaknot_name (NcmSpline *s)
   return "NcmSplineCubicNotaknot";
 }
 
-#define NUMCOSMO_CHECK_SPLINE_NODES 1
+static void _ncm_spline_cubic_notaknot_knot_error (const gdouble *x, const gsize xs, const gsize i) G_GNUC_NORETURN;
 
+#define _NCM_SPLINE_CUBIC_NOTAKNOT_STEP(h, x, xs, i)              \
+        G_STMT_START {                                            \
+          (h) = (x)[((i) + 1) * (xs)] - (x)[(i) * (xs)];          \
+          if (G_UNLIKELY (!((h) > 0.0)))                          \
+          _ncm_spline_cubic_notaknot_knot_error ((x), (xs), (i)); \
+        } G_STMT_END
+
+/*
+ * Computes c_i, half the second derivative at x_i, for i = 0..n, n = len - 1, into the c
+ * vector. With h_i = x_{i+1} - x_i and s_i = (y_{i+1} - y_i) / h_i, c_1..c_{n-1} solve the
+ * rows h_{i-1} c_{i-1} + 2 (h_{i-1} + h_i) c_i + h_i c_{i+1} = 3 (s_i - s_{i-1}). The
+ * condition (c_1 - c_0) / h_0 = (c_2 - c_1) / h_1 eliminates c_0 from the first row, which
+ * times h_1 / (h_0 + h_1) is (h_0 + 2 h_1) c_1 + (h_1 - h_0) c_2 = 3 (s_1 - s_0) h_1 / (h_0 +
+ * h_1); the last row is its mirror at x_{n-1}. Every row is strictly diagonally dominant, so
+ * elimination needs no pivoting in either direction.
+ *
+ * The elimination runs from both ends in one loop, rows 1..k down and rows n-1..k+1 up with
+ * k = n / 2, so its two chains of dependent divisions overlap. The c vector holds the
+ * eliminated right-hand sides and the offdiag vector the multipliers: of c_{i+1} for i <= k,
+ * of c_{i-1} for i > k. The two middle rows give c_k and c_{k+1}, back substitution runs
+ * outward from them, and the conditions give c_0 and c_n. Aborts unless the knots are
+ * strictly increasing.
+ */
 static void
 _ncm_spline_cubic_notaknot_prepare_base (NcmSpline *s)
 {
-  NcmSplineCubic *sc           = NCM_SPLINE_CUBIC (s);
-  NcmVector *s_xv              = ncm_spline_peek_xv (s);
-  NcmVector *s_yv              = ncm_spline_peek_yv (s);
-  const guint s_len            = ncm_spline_get_len (s);
-  const size_t size            = s_len;
-  const size_t n               = size - 1;
-  const size_t sys_size        = size - 2;
-  const size_t nm1             = n - 1;
-  const size_t nm2             = nm1 - 1;
-  const size_t nm3             = nm2 - 1;
-  const gdouble h_0            = ncm_vector_get (s_xv, 1) - ncm_vector_get (s_xv, 0);
-  const gdouble h_1            = ncm_vector_get (s_xv, 2) - ncm_vector_get (s_xv, 1);
-  const gdouble h_nm1          = ncm_vector_get (s_xv, n)   - ncm_vector_get (s_xv, nm1);
-  const gdouble h_nm2          = ncm_vector_get (s_xv, nm1) - ncm_vector_get (s_xv, nm2);
-  const gdouble h_0_p_2h_1     = h_0   + 2.0 * h_1;
-  const gdouble h_nm1_p_2h_nm2 = h_nm1 + 2.0 * h_nm2;
-  const gdouble ydiff_0        = ncm_vector_get (s_yv, 1) - ncm_vector_get (s_yv, 0);
-  const gdouble ydiff_1        = ncm_vector_get (s_yv, 2) - ncm_vector_get (s_yv, 1);
-  register gdouble h_i         = h_0;
-  register gdouble h_ip1       = h_1;
-  register gdouble ydiff_i     = ydiff_0;
-  register gdouble ydiff_ip1   = ydiff_1;
-  NcmVector *c_vec             = ncm_spline_cubic_peek_c_vec (sc);
-  NcmVector *diag              = ncm_spline_cubic_peek_diag_vec (sc);
-  NcmVector *offdiag           = ncm_spline_cubic_peek_offdiag_vec (sc);
-  size_t i;
+  NcmSplineCubic *sc = NCM_SPLINE_CUBIC (s);
+  NcmVector *s_xv    = ncm_spline_peek_xv (s);
+  NcmVector *s_yv    = ncm_spline_peek_yv (s);
+  const gdouble *x   = ncm_vector_data (s_xv);
+  const gdouble *y   = ncm_vector_data (s_yv);
+  const gsize xs     = ncm_vector_stride (s_xv);
+  const gsize ys     = ncm_vector_stride (s_yv);
+  const gsize n      = ncm_spline_get_len (s) - 1;
+  const gsize k      = n / 2;
+  const gsize n_down = k - 1;     /* rows 2..k */
+  const gsize n_up   = n - 2 - k; /* rows n-2..k+1, n_up <= n_down <= n_up + 1 */
+  /* c and offdiag come from ncm_vector_new in NcmSplineCubic, so their stride is 1 */
+  gdouble *c = ncm_vector_data (ncm_spline_cubic_peek_c_vec (sc));
+  gdouble *w = ncm_vector_data (ncm_spline_cubic_peek_offdiag_vec (sc));
+  gdouble h_0, h_1, h_nm2, h_nm1;
+  gdouble d_h, d_s, d_u, d_ip, d_g; /* down: h_{i-1}, s_{i-1}, upper entry and 1 / pivot of row i - 1, its c */
+  gdouble u_h, u_s, u_l, u_ip, u_g; /* up: h_i, s_i, lower entry and 1 / pivot of row i + 1, its c */
+  gsize j;
 
-  g_assert (sys_size > 1);
-#ifdef NUMCOSMO_CHECK_SPLINE_NODES
+  g_assert_cmpuint (n, >=, 3);
 
-  if (!(h_0 > 0.0) || !(h_1 > 0.0) || !(h_nm1 > 0.0))
-    g_error ("_ncm_spline_cubic_notaknot_prepare_base: the knots must be strictly increasing, "
-             "but x[0, 1, 2] = (% 20.15g, % 20.15g, % 20.15g) and x[%zu, %zu] = (% 20.15g, % 20.15g).",
-             ncm_vector_get (s_xv, 0), ncm_vector_get (s_xv, 1), ncm_vector_get (s_xv, 2),
-             nm1, n, ncm_vector_get (s_xv, nm1), ncm_vector_get (s_xv, n));
+  _NCM_SPLINE_CUBIC_NOTAKNOT_STEP (h_0, x, xs, 0);
+  _NCM_SPLINE_CUBIC_NOTAKNOT_STEP (h_1, x, xs, 1);
+  _NCM_SPLINE_CUBIC_NOTAKNOT_STEP (h_nm2, x, xs, n - 2);
+  _NCM_SPLINE_CUBIC_NOTAKNOT_STEP (h_nm1, x, xs, n - 1);
 
-#endif
-
-  for (i = 1; i <= nm3; i++)
   {
-    h_i       = h_ip1;
-    h_ip1     = ncm_vector_get (s_xv, i + 2) - ncm_vector_get (s_xv, i + 1);
-    ydiff_i   = ydiff_ip1;
-    ydiff_ip1 = ncm_vector_get (s_yv, i + 2) - ncm_vector_get (s_yv, i + 1);
+    const gdouble s_0   = (y[ys] - y[0]) / h_0;
+    const gdouble s_1   = (y[2 * ys] - y[ys]) / h_1;
+    const gdouble s_nm2 = (y[(n - 1) * ys] - y[(n - 2) * ys]) / h_nm2;
+    const gdouble s_nm1 = (y[n * ys] - y[(n - 1) * ys]) / h_nm1;
 
-#ifdef NUMCOSMO_CHECK_SPLINE_NODES
+    d_ip = 1.0 / (h_0 + 2.0 * h_1);
+    d_u  = h_1 - h_0;
+    d_g  = 3.0 * (s_1 - s_0) * h_1 / (h_0 + h_1) * d_ip;
+    d_h  = h_1;
+    d_s  = s_1;
+    w[1] = d_u * d_ip;
+    c[1] = d_g;
 
-    if (!(h_ip1 > 0.0))
-      g_error ("_ncm_spline_cubic_notaknot_prepare_base: the knots must be strictly increasing, "
-               "but x[%zu] = % 20.15g and x[%zu] = % 20.15g.",
-               i + 1, ncm_vector_get (s_xv, i + 1), i + 2, ncm_vector_get (s_xv, i + 2));
+    u_ip     = 1.0 / (h_nm1 + 2.0 * h_nm2);
+    u_l      = h_nm2 - h_nm1;
+    u_g      = 3.0 * (s_nm1 - s_nm2) * h_nm2 / (h_nm1 + h_nm2) * u_ip;
+    u_h      = h_nm2;
+    u_s      = s_nm2;
+    w[n - 1] = u_l * u_ip;
+    c[n - 1] = u_g;
+  }
 
-#endif
+  for (j = 0; j < n_down; j++)
+  {
+    const gsize id = 2 + j;
+    gdouble h_d;
+
+    _NCM_SPLINE_CUBIC_NOTAKNOT_STEP (h_d, x, xs, id);
 
     {
-      const gdouble g_i   = 1.0 / h_i;
-      const gdouble g_ip1 = 1.0 / h_ip1;
+      const gdouble s_d  = (y[(id + 1) * ys] - y[id * ys]) / h_d;
+      const gdouble ip_d = 1.0 / (2.0 * (d_h + h_d) - d_h * d_u * d_ip);
 
-      ncm_vector_fast_set (offdiag, i, h_ip1);
-      ncm_vector_fast_set (diag,    i, 2.0 * (h_ip1 + h_i));
-      ncm_vector_fast_set (c_vec,   1 + i, 3.0 * (ydiff_ip1 * g_ip1 -  ydiff_i * g_i));
+      d_g   = (3.0 * (s_d - d_s) - d_h * d_g) * ip_d;
+      w[id] = h_d * ip_d;
+      c[id] = d_g;
+      d_u   = h_d;
+      d_ip  = ip_d;
+      d_h   = h_d;
+      d_s   = s_d;
+    }
+
+    if (j < n_up)
+    {
+      const gsize iu = n - 2 - j;
+      gdouble h_u;
+
+      _NCM_SPLINE_CUBIC_NOTAKNOT_STEP (h_u, x, xs, iu - 1);
+
+      {
+        const gdouble s_u  = (y[iu * ys] - y[(iu - 1) * ys]) / h_u;
+        const gdouble ip_u = 1.0 / (2.0 * (h_u + u_h) - u_h * u_l * u_ip);
+
+        u_g   = (3.0 * (u_s - s_u) - u_h * u_g) * ip_u;
+        w[iu] = h_u * ip_u;
+        c[iu] = u_g;
+        u_l   = h_u;
+        u_ip  = ip_u;
+        u_h   = h_u;
+        u_s   = s_u;
+      }
     }
   }
 
+  /* d_g and u_g now hold the right-hand sides of rows k and k + 1 */
+  d_g      = (d_g - w[k] * u_g) / (1.0 - w[k] * w[k + 1]);
+  u_g      = u_g - w[k + 1] * d_g;
+  c[k]     = d_g;
+  c[k + 1] = u_g;
+
+  for (j = 1; j <= n_down; j++)
   {
-    const gdouble g_0 = 1.0 / h_0;
-    const gdouble g_1 = 1.0 / h_1;
+    d_g      = c[k - j] - w[k - j] * d_g;
+    c[k - j] = d_g;
 
-    ncm_vector_fast_set (c_vec,         0, 3.0 * (ydiff_1 * g_1 -  ydiff_0 * g_0) / h_0_p_2h_1);
-    ncm_vector_fast_set (c_vec,         1, ncm_vector_fast_get (c_vec, 0) * h_1 / (h_1 + h_0));
-
-    ncm_vector_fast_addto (diag,    1, (h_0 - h_1) * h_1 / h_0_p_2h_1);
-    ncm_vector_fast_subfrom (c_vec,     2, h_1 * ncm_vector_fast_get (c_vec, 1));
+    if (j <= n_up)
+    {
+      u_g          = c[k + 1 + j] - w[k + 1 + j] * u_g;
+      c[k + 1 + j] = u_g;
+    }
   }
 
-  {
-    const gdouble ydiff_nm2 = ncm_vector_get (s_yv, nm1) - ncm_vector_get (s_yv, nm2);
-    const gdouble ydiff_nm1 = ncm_vector_get (s_yv, n)   - ncm_vector_get (s_yv, nm1);
-    const gdouble g_nm2     = 1.0 / h_nm2;
-    const gdouble g_nm1     = 1.0 / h_nm1;
-
-    ncm_vector_fast_set (c_vec,   n, 3.0 * (ydiff_nm1 * g_nm1 - ydiff_nm2 * g_nm2) / h_nm1_p_2h_nm2);
-    ncm_vector_fast_set (c_vec, nm1, ncm_vector_fast_get (c_vec, n) * h_nm2 / (h_nm2 + h_nm1));
-
-    ncm_vector_fast_addto (diag,    nm1 - 2, (h_nm1 - h_nm2) * h_nm2 / h_nm1_p_2h_nm2);
-    ncm_vector_fast_subfrom (c_vec, 1 + nm1 - 2, h_nm2 * ncm_vector_fast_get (c_vec, nm1));
-  }
-
-  {
-    gsize loc_sys_size = sys_size - 2;
-    gint info          = ncm_lapack_dptsv (ncm_vector_ptr (diag, 1),
-                                           ncm_vector_ptr (offdiag, 1),
-                                           ncm_vector_ptr (c_vec, 2),
-                                           ncm_vector_ptr (c_vec, 2),
-                                           loc_sys_size);
-
-    NCM_LAPACK_CHECK_INFO ("dptsv", info);
-  }
-
-  {
-    const gdouble c_2   = ncm_vector_fast_get (c_vec, 2);
-    const gdouble c_nm2 = ncm_vector_fast_get (c_vec, nm2);
-
-    ncm_vector_fast_subfrom (c_vec, 0, c_2 * (2.0 * h_0 + h_1) / h_0_p_2h_1);
-    ncm_vector_fast_subfrom (c_vec, 1, c_2 * (h_1 - h_0) / h_0_p_2h_1);
-
-    ncm_vector_fast_subfrom (c_vec, nm1, c_nm2 * (h_nm2 - h_nm1) / h_nm1_p_2h_nm2);
-    ncm_vector_fast_subfrom (c_vec,   n, c_nm2 * (h_nm2 + 2.0 * h_nm1) / h_nm1_p_2h_nm2);
-  }
+  c[0] = c[1] + h_0 * (c[1] - c[2]) / h_1;
+  c[n] = c[n - 1] + h_nm1 * (c[n - 1] - c[n - 2]) / h_nm2;
 
   return;
+}
+
+static void
+_ncm_spline_cubic_notaknot_knot_error (const gdouble *x, const gsize xs, const gsize i)
+{
+  g_error ("_ncm_spline_cubic_notaknot_prepare_base: the knots must be strictly increasing, "
+           "but x[%zu] = % 20.15g and x[%zu] = % 20.15g.",
+           i, x[i * xs], i + 1, x[(i + 1) * xs]);
 }
 
 static void
@@ -266,28 +294,27 @@ _ncm_spline_cubic_notaknot_prepare (NcmSpline *s)
   NcmSplineCubic *sc = NCM_SPLINE_CUBIC (s);
   NcmVector *s_xv    = ncm_spline_peek_xv (s);
   NcmVector *s_yv    = ncm_spline_peek_yv (s);
-  const guint s_len  = ncm_spline_get_len (s);
-  const size_t size  = s_len;
-  const size_t n     = size - 1;
-  size_t i;
+  const gdouble *x   = ncm_vector_data (s_xv);
+  const gdouble *y   = ncm_vector_data (s_yv);
+  const gsize xs     = ncm_vector_stride (s_xv);
+  const gsize ys     = ncm_vector_stride (s_yv);
+  const gsize n      = ncm_spline_get_len (s) - 1;
+  /* b, c and d come from ncm_vector_new in NcmSplineCubic, so their stride is 1 */
+  gdouble *b = ncm_vector_data (ncm_spline_cubic_peek_b_vec (sc));
+  gdouble *c = ncm_vector_data (ncm_spline_cubic_peek_c_vec (sc));
+  gdouble *d = ncm_vector_data (ncm_spline_cubic_peek_d_vec (sc));
+  gsize i;
 
   _ncm_spline_cubic_notaknot_prepare_base (s);
 
+  for (i = 0; i < n; i++)
   {
-    NcmVector *b_vec = ncm_spline_cubic_peek_b_vec (sc);
-    NcmVector *c_vec = ncm_spline_cubic_peek_c_vec (sc);
-    NcmVector *d_vec = ncm_spline_cubic_peek_d_vec (sc);
+    const gdouble dx    = x[(i + 1) * xs] - x[i * xs];
+    const gdouble dy    = y[(i + 1) * ys] - y[i * ys];
+    const gdouble inv_h = 1.0 / dx;
 
-    for (i = 0; i < n; i++)
-    {
-      const gdouble dx    = ncm_vector_get (s_xv, i + 1) - ncm_vector_get (s_xv, i);
-      const gdouble dy    = ncm_vector_get (s_yv, i + 1) - ncm_vector_get (s_yv, i);
-      const gdouble c_ip1 = ncm_vector_fast_get (c_vec, i + 1);
-      const gdouble c_i   = ncm_vector_fast_get (c_vec, i);
-
-      ncm_vector_fast_set (b_vec, i, (dy / dx) - dx * (c_ip1 + 2.0 * c_i) / 3.0);
-      ncm_vector_fast_set (d_vec, i, (c_ip1 - c_i) / (3.0 * dx));
-    }
+    b[i] = dy * inv_h - dx * (c[i + 1] + 2.0 * c[i]) * (1.0 / 3.0);
+    d[i] = (c[i + 1] - c[i]) * inv_h * (1.0 / 3.0);
   }
 
   return;
