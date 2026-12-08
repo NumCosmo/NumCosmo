@@ -2879,6 +2879,22 @@
     "nick": "hii-heii-z",
     "type": "Nc.HIReionCambSParams"
   },
+  "NC_HIREION_POWER_LAW_ALPHA": {
+    "nick": "alpha",
+    "type": "Nc.HIReionPowerLawSParams"
+  },
+  "NC_HIREION_POWER_LAW_HEIII_Z": {
+    "nick": "heiii-z",
+    "type": "Nc.HIReionPowerLawSParams"
+  },
+  "NC_HIREION_POWER_LAW_Z_EARLY": {
+    "nick": "z-early",
+    "type": "Nc.HIReionPowerLawSParams"
+  },
+  "NC_HIREION_POWER_LAW_Z_END": {
+    "nick": "z-end",
+    "type": "Nc.HIReionPowerLawSParams"
+  },
   "NC_MULTIPLICITY_FUNC_BHATTACHARYA_CONVENTION_BHATTACHARYA2011": {
     "nick": "bhattacharya2011",
     "type": "Nc.MultiplicityFuncBhattacharyaConvention"

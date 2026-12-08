@@ -65,6 +65,8 @@ struct _NcHIReion
 
 GType nc_hireion_get_type (void) G_GNUC_CONST;
 
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (NcHIReion, g_object_unref)
+
 NCM_MSET_MODEL_DECLARE_ID (nc_hireion);
 
 NcHIReion *nc_hireion_ref (NcHIReion *reion);
