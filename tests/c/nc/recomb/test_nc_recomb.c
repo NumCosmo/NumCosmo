@@ -33,6 +33,8 @@ void test_nc_recomb_seager_wmap_zstar (void);
 void test_nc_recomb_seager_Xe_ini (void);
 void test_nc_recomb_cbe_seager_redshifts (void);
 void test_nc_recomb_v_tau_reion_min (void);
+void test_nc_recomb_cbe_seager_reion_camb (void);
+void test_nc_recomb_cbe_seager_no_reion (void);
 void test_nc_recomb_seager_Xe_panels (void);
 void test_nc_recomb_seager_Xe_panels_tight (void);
 
@@ -48,10 +50,34 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/recomb/seager/wmap/Xe_ini", &test_nc_recomb_seager_Xe_ini);
   g_test_add_func ("/nc/recomb/cbe/seager/redshifts", &test_nc_recomb_cbe_seager_redshifts);
   g_test_add_func ("/nc/recomb/v_tau_reion_min", &test_nc_recomb_v_tau_reion_min);
+  g_test_add_func ("/nc/recomb/cbe/seager/reion_camb", &test_nc_recomb_cbe_seager_reion_camb);
+  g_test_add_func ("/nc/recomb/cbe/seager/no_reion", &test_nc_recomb_cbe_seager_no_reion);
   g_test_add_func ("/nc/recomb/seager/Xe_panels", &test_nc_recomb_seager_Xe_panels);
   g_test_add_func ("/nc/recomb/seager/Xe_panels/tight", &test_nc_recomb_seager_Xe_panels_tight);
 
   g_test_run ();
+}
+
+/*
+ * Compares X_e of the two backends for z from 0 to 7, the range of the reionization
+ * transitions. The tolerance 2e-5 was set from the largest difference measured in the
+ * settings of test_nc_recomb_cbe_seager_reion_camb, 8.0e-6 at z = 7.
+ */
+static void
+_test_nc_recomb_cbe_seager_cmp_Xe (NcRecomb *cbe, NcRecomb *seager, NcHICosmo *cosmo)
+{
+  const gdouble z_a[] = {0.0, 1.0, 2.0, 3.0, 3.5, 4.0, 5.0, 6.0, 7.0};
+  guint i;
+
+  nc_recomb_prepare_if_needed (cbe, cosmo);
+  nc_recomb_prepare_if_needed (seager, cosmo);
+
+  for (i = 0; i < G_N_ELEMENTS (z_a); i++)
+  {
+    const gdouble lambda = -log1p (z_a[i]);
+
+    ncm_assert_cmpdouble_e (nc_recomb_Xe (cbe, cosmo, lambda), ==, nc_recomb_Xe (seager, cosmo, lambda), 2.0e-5, 0.0);
+  }
 }
 
 static void
@@ -291,6 +317,64 @@ test_nc_recomb_v_tau_reion_min (void)
 
   nc_hiprim_free (prim);
   nc_hireion_free (reion);
+  nc_hicosmo_free (cosmo);
+  nc_recomb_free (seager);
+  nc_recomb_free (cbe);
+}
+
+void
+test_nc_recomb_cbe_seager_reion_camb (void)
+{
+  NcHIReion *reion = NC_HIREION (nc_hireion_camb_new ());
+  NcHIPrim *prim   = NC_HIPRIM (nc_hiprim_power_law_new ());
+  NcHICosmo *cosmo = NC_HICOSMO (nc_hicosmo_de_xcdm_new_full (reion, prim, NULL));
+  NcRecomb *seager = NC_RECOMB (nc_recomb_seager_new ());
+  NcRecomb *cbe    = NC_RECOMB (nc_recomb_cbe_new ());
+
+  ncm_model_orig_param_set (NCM_MODEL (reion), NC_HIREION_CAMB_HII_HEII_Z, 7.67);
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe, seager, cosmo);
+
+  /*
+   * Each setting is changed after the first use and must reach both NcHIReionCamb and
+   * CLASS. Each change moves X_e by at least 8e-3 at one of the compared redshifts.
+   */
+  g_object_set (reion, "HII-HeII-reion-delta", 1.5, NULL);
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe, seager, cosmo);
+
+  g_object_set (reion, "HII-HeII-reion-exponent", 3.0, NULL);
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe, seager, cosmo);
+
+  ncm_model_orig_param_set (NCM_MODEL (reion), NC_HIREION_CAMB_HEIII_Z, 5.0);
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe, seager, cosmo);
+
+  g_object_set (reion, "HeIII-reion-delta", 1.0, NULL);
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe, seager, cosmo);
+
+  g_object_set (reion, "HeII-reionized", FALSE, NULL);
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe, seager, cosmo);
+
+  nc_hiprim_free (prim);
+  nc_hireion_free (reion);
+  nc_hicosmo_free (cosmo);
+  nc_recomb_free (seager);
+  nc_recomb_free (cbe);
+}
+
+void
+test_nc_recomb_cbe_seager_no_reion (void)
+{
+  NcHIPrim *prim   = NC_HIPRIM (nc_hiprim_power_law_new ());
+  NcHICosmo *cosmo = NC_HICOSMO (nc_hicosmo_de_xcdm_new_full (NULL, prim, NULL));
+  NcRecomb *seager = NC_RECOMB (nc_recomb_seager_new ());
+  NcRecomb *cbe    = NC_RECOMB (nc_recomb_cbe_new ());
+
+  /* Without a reionization model X_e stays at the recombination residual down to z = 0. */
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe, seager, cosmo);
+
+  g_assert_cmpfloat (nc_recomb_Xe (cbe, cosmo, 0.0), >, 0.0);
+  g_assert_cmpfloat (nc_recomb_Xe (cbe, cosmo, 0.0), <, 1.0e-3);
+
+  nc_hiprim_free (prim);
   nc_hicosmo_free (cosmo);
   nc_recomb_free (seager);
   nc_recomb_free (cbe);

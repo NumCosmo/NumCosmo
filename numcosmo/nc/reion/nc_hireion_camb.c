@@ -123,6 +123,8 @@ nc_hireion_camb_set_property (GObject *object, guint prop_id, const GValue *valu
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
   }
+
+  ncm_model_state_mark_outdated (NCM_MODEL (reion_camb));
 }
 
 static void

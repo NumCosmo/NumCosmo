@@ -1328,20 +1328,49 @@ _nc_cbe_set_thermo (NcCBE *cbe, NcHICosmo *cosmo)
   NcHIReion *reion      = nc_hicosmo_peek_reion (cosmo);
   struct precision *ppr = (struct precision *) cbe->prec->priv;
 
-  cbe->priv->pth.YHe                  = nc_hicosmo_Yp_4He (cosmo);
-  cbe->priv->pth.recombination        = recfast;
-  cbe->priv->pth.reio_parametrization = (reion == NULL) ? reio_none : reio_camb;
-
-  g_assert (NC_IS_HIREION_CAMB (reion));
+  cbe->priv->pth.YHe           = nc_hicosmo_Yp_4He (cosmo);
+  cbe->priv->pth.recombination = recfast;
 
   cbe->priv->pth.reio_z_or_tau = reio_z;
-  cbe->priv->pth.z_reio        = ncm_model_orig_param_get (NCM_MODEL (reion), NC_HIREION_CAMB_HII_HEII_Z);
-  cbe->priv->pth.tau_reio      = nc_hireion_get_tau (reion, cosmo);
+  cbe->priv->pth.tau_reio      = 0.0;
 
-  cbe->priv->pth.reionization_exponent    = 1.5;
-  cbe->priv->pth.reionization_width       = 0.5;
-  cbe->priv->pth.helium_fullreio_redshift = 3.5;
-  cbe->priv->pth.helium_fullreio_width    = 0.5;
+  if (reion == NULL)
+  {
+    cbe->priv->pth.reio_parametrization = reio_none;
+  }
+  else if (NC_IS_HIREION_CAMB (reion))
+  {
+    gdouble HII_HeII_reion_delta, HII_HeII_reion_expo, HeIII_reion_delta;
+    gboolean HeII_reionized;
+
+    g_object_get (reion,
+                  "HII-HeII-reion-delta", &HII_HeII_reion_delta,
+                  "HII-HeII-reion-exponent", &HII_HeII_reion_expo,
+                  "HeIII-reion-delta", &HeIII_reion_delta,
+                  "HeII-reionized", &HeII_reionized,
+                  NULL);
+
+    cbe->priv->pth.reio_parametrization = reio_camb;
+
+    cbe->priv->pth.z_reio                = ncm_model_orig_param_get (NCM_MODEL (reion), NC_HIREION_CAMB_HII_HEII_Z);
+    cbe->priv->pth.reionization_exponent = HII_HeII_reion_expo;
+    cbe->priv->pth.reionization_width    = HII_HeII_reion_delta;
+    cbe->priv->pth.helium_fullreio_width = HeIII_reion_delta;
+
+    /*
+     * CLASS has no switch for the second helium reionization. Its term is
+     * X_He [1 + tanh ((z_He - z) / width)] / 2, which is exactly zero for z >= 0 when
+     * the center is at z_He = -100 width.
+     */
+    if (HeII_reionized)
+      cbe->priv->pth.helium_fullreio_redshift = ncm_model_orig_param_get (NCM_MODEL (reion), NC_HIREION_CAMB_HEIII_Z);
+    else
+      cbe->priv->pth.helium_fullreio_redshift = -100.0 * HeIII_reion_delta;
+  }
+  else
+  {
+    g_error ("_nc_cbe_set_thermo: CLASS is not compatible with the reionization model `%s'.", G_OBJECT_TYPE_NAME (reion));
+  }
 
   cbe->priv->pth.binned_reio_num            = 0;
   cbe->priv->pth.binned_reio_z              = NULL;
