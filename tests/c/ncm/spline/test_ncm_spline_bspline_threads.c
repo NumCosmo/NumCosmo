@@ -24,11 +24,10 @@
  */
 
 /*
- * Concurrent evaluation of one shared, prepared NcmSplineBSpline must return
- * the same bits as serial evaluation. The GSL workspace held by the spline is
- * scratch for every gsl_bspline_calc* call, so an evaluation path that touches
- * it from two threads corrupts both; this is the regression test for that.
- * Points outside the range are included, as the edge spans extrapolate.
+ * Concurrent evaluation of one shared, prepared NcmSplineBSpline must return the same bits
+ * as serial evaluation, for the value, the derivatives and the integral: they use stack
+ * scratch only, and a path that wrote shared scratch would corrupt both threads. Points
+ * outside the range are included, as the edge spans extrapolate.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -52,6 +51,8 @@ typedef struct _TestBSplineThreads
   gdouble *ref_deriv;
   gdouble *ref_deriv2;
   gdouble *ref_dnmax;
+  gdouble *ref_integ;
+  gdouble dx_integ;
 } TestBSplineThreads;
 
 typedef struct _BSplineWorker
@@ -112,6 +113,9 @@ _bspline_worker (gpointer data)
 
       if (ncm_spline_eval_deriv_nmax (test->s, x) != test->ref_dnmax[j])
         worker->n_bad++;
+
+      if (ncm_spline_eval_integ (test->s, x, x + test->dx_integ) != test->ref_integ[j])
+        worker->n_bad++;
     }
   }
 
@@ -168,6 +172,8 @@ test_ncm_spline_bspline_threads_new (TestBSplineThreads *test, gconstpointer pda
     test->ref_deriv  = g_new (gdouble, TEST_NEVAL);
     test->ref_deriv2 = g_new (gdouble, TEST_NEVAL);
     test->ref_dnmax  = g_new (gdouble, TEST_NEVAL);
+    test->ref_integ  = g_new (gdouble, TEST_NEVAL);
+    test->dx_integ   = 0.01 * width;
 
     /* 2% of the points sit outside the range on each side. */
     for (j = 0; j < TEST_NEVAL; j++)
@@ -179,6 +185,7 @@ test_ncm_spline_bspline_threads_new (TestBSplineThreads *test, gconstpointer pda
       test->ref_deriv[j]  = ncm_spline_eval_deriv (test->s, test->x_eval[j]);
       test->ref_deriv2[j] = ncm_spline_eval_deriv2 (test->s, test->x_eval[j]);
       test->ref_dnmax[j]  = ncm_spline_eval_deriv_nmax (test->s, test->x_eval[j]);
+      test->ref_integ[j]  = ncm_spline_eval_integ (test->s, test->x_eval[j], test->x_eval[j] + test->dx_integ);
     }
   }
 
@@ -195,6 +202,7 @@ test_ncm_spline_bspline_threads_free (TestBSplineThreads *test, gconstpointer pd
   g_free (test->ref_deriv);
   g_free (test->ref_deriv2);
   g_free (test->ref_dnmax);
+  g_free (test->ref_integ);
 }
 
 static void

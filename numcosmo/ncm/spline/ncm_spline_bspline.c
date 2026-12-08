@@ -27,10 +27,17 @@
  *
  * Interpolating B-spline of order 2 to %NCM_SPLINE_BSPLINE_MAX_ORDER.
  *
- * Interpolates the values at the knots of #NcmSpline with one control point per knot,
- * B-spline knots placed by gsl_bspline_init_interp(), and a banded collocation solve, so
- * preparation costs $O(n)$. Outside the knots, the value, the derivatives and the
- * integral extrapolate the edge polynomial.
+ * Interpolates the values at the knots of #NcmSpline with one control point per knot. The
+ * B-spline knots are the first and last samples, each repeated order times, and between
+ * them the means of order - 1 consecutive samples. The control points solve the banded
+ * collocation system, so preparation costs $O(n)$ in time and memory. Preparation aborts
+ * when the samples are not strictly increasing. Outside the knots, the value, the
+ * derivatives and the integral extrapolate the edge polynomial.
+ *
+ * The extrapolation multiplies errors of the samples. On uniform samples that change by
+ * $\pm\delta$ alternately, the value $10$ sample spacings beyond an end knot changes by
+ * about $10^5\,\delta$ at order $6$ and $10^8\,\delta$ at order $10$; the factor grows with
+ * the order and with the distance.
  *
  * A cubic spline is $C^2$ and its interpolation error stays well above machine precision
  * at any sample density; higher orders reach it. Maximum error at the interval midpoints
@@ -43,10 +50,9 @@
  * |    500|  5.2e-10|  6.6e-14|  6.7e-16|  6.7e-16|
  * |   2000|  2.0e-12|  4.4e-16|  4.4e-16|  4.4e-16|
  *
- * On a prepared spline, ncm_spline_eval() may be called concurrently: it uses stack
- * scratch and reads only state fixed by preparation. The derivatives and the integral use
- * the GSL workspace and serialize on an internal lock. Preparing concurrently with any
- * evaluation is not supported, as for every #NcmSpline.
+ * On a prepared spline, the value, the derivatives and the integral may be computed
+ * concurrently: they use stack scratch and read only state fixed by preparation. Preparing
+ * concurrently with any evaluation is not supported, as for every #NcmSpline.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -60,29 +66,26 @@
 #include "ncm/integration/ncm_integrate.h"
 
 #ifndef NUMCOSMO_GIR_SCAN
-#include <gsl/gsl_bspline.h>
+#include <math.h>
 #include <string.h>
-#include <gsl/gsl_integration.h>
-#include <gsl/gsl_linalg.h>
-#include <gsl/gsl_math.h>
 #endif /* NUMCOSMO_GIR_SCAN */
 
 struct _NcmSplineBSpline
 {
   /*< private >*/
   NcmSpline parent_instance;
-  gsl_bspline_workspace *w; /* NULL after ncm_spline_bspline_release_workspace() */
-  GArray *knots;            /* copy of w->knots: with c, all that _eval reads */
-  gsl_vector *c;            /* control points */
-  gsl_matrix *XB;           /* banded collocation matrix, reused across prepares */
-  gsl_vector_uint *piv;
+  GArray *knots;       /* alloc_len + order B-spline knots */
+  GArray *c;           /* alloc_len control points */
+  GArray *band;        /* collocation matrix, NULL after ncm_spline_bspline_release_workspace() */
+  const gdouble *gl_x; /* Gauss-Legendre rule of (order + 1) / 2 points, set with the order */
+  const gdouble *gl_w;
   guint order;
-  gsize alloc_len; /* length the workspace was allocated for */
+  gsize alloc_len; /* number of control points the arrays hold */
   gdouble reltol;  /* > 0 selects the order automatically */
   gdouble abstol;
   gdouble achieved_err; /* estimated interpolation error of the chosen order */
   gchar *inst_name;
-  GMutex lock; /* serializes the paths that write gsl workspace scratch */
+  GMutex lock; /* guards inst_name */
 };
 
 G_DEFINE_TYPE (NcmSplineBSpline, ncm_spline_bspline, NCM_TYPE_SPLINE)
@@ -98,11 +101,11 @@ enum
 static void
 ncm_spline_bspline_init (NcmSplineBSpline *sbs)
 {
-  sbs->w            = NULL;
   sbs->knots        = NULL;
   sbs->c            = NULL;
-  sbs->XB           = NULL;
-  sbs->piv          = NULL;
+  sbs->band         = NULL;
+  sbs->gl_x         = NULL;
+  sbs->gl_w         = NULL;
   sbs->order        = 0;
   sbs->alloc_len    = 0;
   sbs->reltol       = 0.0;
@@ -116,11 +119,9 @@ ncm_spline_bspline_init (NcmSplineBSpline *sbs)
 static void
 _ncm_spline_bspline_free_workspace (NcmSplineBSpline *sbs)
 {
-  g_clear_pointer (&sbs->w, gsl_bspline_free);
   g_clear_pointer (&sbs->knots, g_array_unref);
-  g_clear_pointer (&sbs->c, gsl_vector_free);
-  g_clear_pointer (&sbs->XB, gsl_matrix_free);
-  g_clear_pointer (&sbs->piv, gsl_vector_uint_free);
+  g_clear_pointer (&sbs->c, g_array_unref);
+  g_clear_pointer (&sbs->band, g_array_unref);
   sbs->alloc_len = 0;
 }
 
@@ -228,9 +229,8 @@ ncm_spline_bspline_class_init (NcmSplineBSplineClass *klass)
    * When positive, preparation sets #NcmSplineBSpline:order to the lowest even order from
    * $4$ whose estimated error is at most $\max(\mathrm{reltol}\,(y_\mathrm{max} -
    * y_\mathrm{min}), \mathrm{abstol})$, and aborts if none is. The error of order $m$
-   * is estimated as the largest difference from order $m + 2$ at the interval midpoints;
-   * %NCM_SPLINE_BSPLINE_MAX_ORDER, which has no higher order to compare with, is given
-   * the estimate of the order below it.
+   * is estimated as the largest difference from order $m + 2$ at the interval midpoints,
+   * so the highest order selected is %NCM_SPLINE_BSPLINE_MAX_ORDER minus $2$.
    */
   g_object_class_install_property (object_class,
                                    PROP_RELTOL,
@@ -282,129 +282,133 @@ _ncm_spline_bspline_name (NcmSpline *s)
   return sbs->inst_name;
 }
 
+/*
+ * Sizes the knots and the control points for the length of the spline. The arrays are
+ * created once and resized afterwards, so a change of length reuses their memory; a change
+ * of order frees them, see ncm_spline_bspline_set_order().
+ */
 static void
 _ncm_spline_bspline_reset (NcmSpline *s)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE (s);
   const gsize s_len     = ncm_spline_get_len (s);
 
-  if (sbs->alloc_len == s_len)
-    return;
-
-  _ncm_spline_bspline_free_workspace (sbs);
+  if (sbs->knots == NULL)
+  {
+    sbs->knots = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    sbs->c     = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  }
 
   /* One control point per sample: the fit is an interpolation, not a smoothing. */
-  sbs->w     = gsl_bspline_alloc_ncontrol (sbs->order, s_len);
-  sbs->knots = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), s_len + sbs->order);
-  sbs->c     = gsl_vector_alloc (s_len);
-
   g_array_set_size (sbs->knots, s_len + sbs->order);
-  sbs->XB  = gsl_matrix_alloc (s_len, 3 * (sbs->order - 1) + 1);
-  sbs->piv = gsl_vector_uint_alloc (s_len);
+  g_array_set_size (sbs->c, s_len);
 
   sbs->alloc_len = s_len;
 }
 
-/* Fits @order into the given workspace; FALSE when GSL fails. */
-static gboolean
-_ncm_spline_bspline_fit (const gsl_vector *xv, const gsl_vector *yv, const guint order,
-                         gsl_bspline_workspace *w, gsl_matrix *XB, gsl_vector_uint *piv,
-                         gsl_vector *c)
+/*
+ * Fits the interpolating B-spline of @order through the @n samples (x[i xs], y[i ys]):
+ * writes its knots into @t, its collocation matrix and LU factors into @ab and its control
+ * points into @c. Aborts when the samples are not strictly increasing or the factorization
+ * fails.
+ */
+static void
+_ncm_spline_bspline_fit (const gsize n, const gdouble *x, const gsize xs, const gdouble *y, const gsize ys,
+                         const guint order, gdouble *t, gdouble *ab, gdouble *c)
 {
-  const gsize band  = order - 1;
-  const gsize s_len = xv->size;
+  gsize info, i;
 
-  if (gsl_bspline_init_interp (xv, w) != GSL_SUCCESS)
-    return FALSE;
+  /* Also rejects NaN */
+  for (i = 0; i + 1 < n; i++)
+    if (!(x[i * xs] < x[(i + 1) * xs]))
+      g_error ("_ncm_spline_bspline_fit: the %u samples are not strictly increasing: "
+               "x[%u] = %.17g, x[%u] = %.17g.", (guint) n, (guint) i, x[i * xs], (guint) (i + 1), x[(i + 1) * xs]);
 
-  if (gsl_bspline_col_interp (xv, XB, w) != GSL_SUCCESS)
-    return FALSE;
+  _ncm_bspline_interp_knots (order, n, x, xs, t);
+  _ncm_bspline_collocation (order, n, t, x, xs, ab);
 
-  if (gsl_linalg_LU_band_decomp (s_len, band, band, XB, piv) != GSL_SUCCESS)
-    return FALSE;
+  info = _ncm_bspline_band_lu (n, order - 1, ab);
 
-  if (gsl_linalg_LU_band_solve (band, band, XB, piv, yv, c) != GSL_SUCCESS)
-    return FALSE;
+  if (info != 0)
+    g_error ("_ncm_spline_bspline_fit: order %u interpolation of %u samples has pivot %u "
+             "zero or not finite.", order, (guint) n, (guint) (info - 1));
 
-  return TRUE;
+  for (i = 0; i < n; i++)
+    c[i] = y[i * ys];
+
+  _ncm_bspline_band_solve (n, order - 1, ab, c);
 }
 
-/* Largest difference between the @order and @ref_order fits at the interval midpoints,
- * or +inf when either fit fails. */
+/*
+ * Largest difference at the interval midpoints between the fit of @order, (t_lo, c_lo), and
+ * the fit of @order + 2, (t_hi, c_hi), of the same @n samples.
+ */
 static gdouble
-_ncm_spline_bspline_estimate_error (const gsl_vector *xv, const gsl_vector *yv,
-                                    const guint order, const guint ref_order)
+_ncm_spline_bspline_midpoint_diff (const gsize n, const gdouble *x, const gsize xs, const guint order,
+                                   const gdouble *t_lo, const gdouble *c_lo, const gdouble *t_hi, const gdouble *c_hi)
 {
-  const gsize s_len = xv->size;
-  gdouble worst     = 0.0;
+  gdouble worst = 0.0;
   gsize i;
 
-  gsl_bspline_workspace *w_lo = gsl_bspline_alloc_ncontrol (order, s_len);
-  gsl_bspline_workspace *w_hi = gsl_bspline_alloc_ncontrol (ref_order, s_len);
-  gsl_vector *c_lo            = gsl_vector_alloc (s_len);
-  gsl_vector *c_hi            = gsl_vector_alloc (s_len);
-  gsl_matrix *XB_lo           = gsl_matrix_alloc (s_len, 3 * (order - 1) + 1);
-  gsl_matrix *XB_hi           = gsl_matrix_alloc (s_len, 3 * (ref_order - 1) + 1);
-  gsl_vector_uint *piv        = gsl_vector_uint_alloc (s_len);
-  gboolean ok;
-
-  ok = _ncm_spline_bspline_fit (xv, yv, order, w_lo, XB_lo, piv, c_lo) &&
-       _ncm_spline_bspline_fit (xv, yv, ref_order, w_hi, XB_hi, piv, c_hi);
-
-  if (ok)
+  for (i = 0; i + 1 < n; i++)
   {
-    for (i = 0; i + 1 < s_len; i++)
-    {
-      const gdouble xm = 0.5 * (gsl_vector_get (xv, i) + gsl_vector_get (xv, i + 1));
-      gdouble v_lo = 0.0, v_hi = 0.0;
+    const gdouble xm   = 0.5 * (x[i * xs] + x[(i + 1) * xs]);
+    const gdouble v_lo = _ncm_bspline_eval (order, n, t_lo, c_lo, xm);
+    const gdouble v_hi = _ncm_bspline_eval (order + 2, n, t_hi, c_hi, xm);
 
-      gsl_bspline_calc (xm, c_lo, &v_lo, w_lo);
-      gsl_bspline_calc (xm, c_hi, &v_hi, w_hi);
-
-      worst = GSL_MAX (worst, fabs (v_lo - v_hi));
-    }
+    worst = MAX (worst, fabs (v_lo - v_hi));
   }
-  else
-  {
-    worst = GSL_POSINF;
-  }
-
-  gsl_bspline_free (w_lo);
-  gsl_bspline_free (w_hi);
-  gsl_vector_free (c_lo);
-  gsl_vector_free (c_hi);
-  gsl_matrix_free (XB_lo);
-  gsl_matrix_free (XB_hi);
-  gsl_vector_uint_free (piv);
 
   return worst;
 }
 
-/* Sets the lowest even order meeting the tolerance, see #NcmSplineBSpline:reltol; aborts
- * when none does. */
+/*
+ * Sets the lowest even order meeting the tolerance, see #NcmSplineBSpline:reltol, and
+ * writes the knots and the control points of its fit into @s; aborts when none does. Each
+ * order is fitted once: the fit of order + 2, which gives the error estimate of order, is
+ * the candidate of the next step, and the fit of the selected order is the one copied into
+ * @s. The five buffers are temporaries of one selection, sized for the largest order.
+ */
 static void
-_ncm_spline_bspline_select_order (NcmSplineBSpline *sbs, const gsl_vector *xv, const gsl_vector *yv)
+_ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x, const gsize xs, const gdouble *y, const gsize ys)
 {
-  const gsize s_len   = xv->size;
-  const gdouble y_max = gsl_vector_max (yv) - gsl_vector_min (yv);
-  const gdouble tol   = GSL_MAX (sbs->reltol * fabs (y_max), sbs->abstol);
-  gdouble best_err    = GSL_POSINF;
-  guint best_order    = 0;
+  NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE (s);
+  gdouble *t_lo         = g_new (gdouble, n + NCM_SPLINE_BSPLINE_MAX_ORDER);
+  gdouble *t_hi         = g_new (gdouble, n + NCM_SPLINE_BSPLINE_MAX_ORDER);
+  gdouble *c_lo         = g_new (gdouble, n);
+  gdouble *c_hi         = g_new (gdouble, n);
+  gdouble *ab           = g_new (gdouble, n * _NCM_BSPLINE_BAND_LDAB (NCM_SPLINE_BSPLINE_MAX_ORDER));
+  gdouble y_min         = y[0];
+  gdouble y_max         = y[0];
+  gdouble best_err      = INFINITY;
+  guint best_order      = 0;
+  gboolean selected     = FALSE;
+  gdouble tol;
   guint order;
+  gsize i;
 
-  for (order = 4; order <= NCM_SPLINE_BSPLINE_MAX_ORDER; order += 2)
+  for (i = 1; i < n; i++)
+  {
+    y_min = MIN (y_min, y[i * ys]);
+    y_max = MAX (y_max, y[i * ys]);
+  }
+
+  tol = MAX (sbs->reltol * fabs (y_max - y_min), sbs->abstol);
+
+  /* The first candidate; the loop tries it only when n >= 6 */
+  if (n >= 6)
+    _ncm_spline_bspline_fit (n, x, xs, y, ys, 4, t_lo, ab, c_lo);
+
+  /* The estimate of order needs the fit of order + 2, at most the maximum order */
+  for (order = 4; order + 2 <= NCM_SPLINE_BSPLINE_MAX_ORDER; order += 2)
   {
     gdouble err;
 
-    if (order + 2 > s_len)
+    if (order + 2 > n)
       break;
 
-    if (order + 2 <= NCM_SPLINE_BSPLINE_MAX_ORDER)
-      err = _ncm_spline_bspline_estimate_error (xv, yv, order, order + 2);
-    else
-      /* No higher order to compare with: reuse the previous order's estimate, an
-       * overestimate for this one. */
-      err = best_err;
+    _ncm_spline_bspline_fit (n, x, xs, y, ys, order + 2, t_hi, ab, c_hi);
+    err = _ncm_spline_bspline_midpoint_diff (n, x, xs, order, t_lo, c_lo, t_hi, c_hi);
 
     if (err < best_err)
     {
@@ -415,62 +419,74 @@ _ncm_spline_bspline_select_order (NcmSplineBSpline *sbs, const gsl_vector *xv, c
     if (err <= tol)
     {
       ncm_spline_bspline_set_order (sbs, order);
-      sbs->achieved_err = err;
+      _ncm_spline_bspline_reset (s);
 
-      return;
+      memcpy (sbs->knots->data, t_lo, sizeof (gdouble) * (n + order));
+      memcpy (sbs->c->data, c_lo, sizeof (gdouble) * n);
+
+      sbs->achieved_err = err;
+      selected          = TRUE;
+
+      break;
+    }
+
+    /* The fit of order + 2 is the candidate of the next step */
+    {
+      gdouble *t_tmp = t_lo;
+      gdouble *c_tmp = c_lo;
+
+      t_lo = t_hi;
+      c_lo = c_hi;
+      t_hi = t_tmp;
+      c_hi = c_tmp;
     }
   }
 
-  g_error ("_ncm_spline_bspline_select_order: %u samples cannot support a requested "
-           "interpolation error of %.6e; the best supported order (%u) reaches only "
-           "%.6e. Supply more samples, or relax reltol/abstol.",
-           (guint) s_len, tol, best_order, best_err);
+  g_free (t_lo);
+  g_free (t_hi);
+  g_free (c_lo);
+  g_free (c_hi);
+  g_free (ab);
+
+  if (!selected)
+    g_error ("_ncm_spline_bspline_select_order: %u samples cannot support a requested "
+             "interpolation error of %.6e; the best supported order (%u) reaches only "
+             "%.6e. Supply more samples, or relax reltol/abstol.",
+             (guint) n, tol, best_order, best_err);
 }
 
 static void
 _ncm_spline_bspline_prepare (NcmSpline *s)
 {
-  NcmSplineBSpline *sbs    = NCM_SPLINE_BSPLINE (s);
-  NcmVector *s_xv          = ncm_spline_peek_xv (s);
-  NcmVector *s_yv          = ncm_spline_peek_yv (s);
-  const gsize s_len        = ncm_spline_get_len (s);
-  gsl_vector_const_view xv = gsl_vector_const_view_array_with_stride (ncm_vector_ptr (s_xv, 0), ncm_vector_stride (s_xv), s_len);
-  gsl_vector_const_view yv = gsl_vector_const_view_array_with_stride (ncm_vector_ptr (s_yv, 0), ncm_vector_stride (s_yv), s_len);
+  NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE (s);
+  NcmVector *s_xv       = ncm_spline_peek_xv (s);
+  NcmVector *s_yv       = ncm_spline_peek_yv (s);
+  const gsize s_len     = ncm_spline_get_len (s);
+  const gdouble *x      = ncm_vector_const_data (s_xv);
+  const gdouble *y      = ncm_vector_const_data (s_yv);
+  const gsize xs        = ncm_vector_stride (s_xv);
+  const gsize ys        = ncm_vector_stride (s_yv);
 
+  /* The selection leaves the fit of the selected order in the knots and control points */
   if (sbs->reltol > 0.0)
-    _ncm_spline_bspline_select_order (sbs, &xv.vector, &yv.vector);
+  {
+    _ncm_spline_bspline_select_order (s, s_len, x, xs, y, ys);
 
-  /* ncm_spline_prepare() does not call reset(), and a change of order frees the workspace */
-  if ((sbs->c == NULL) || (sbs->alloc_len != s_len))
+    return;
+  }
+
+  /* ncm_spline_prepare() does not call reset(), and a change of order frees the arrays */
+  if ((sbs->knots == NULL) || (sbs->alloc_len != s_len))
     _ncm_spline_bspline_reset (s);
 
   /* Released by ncm_spline_bspline_release_workspace() */
-  if (sbs->w == NULL)
-    sbs->w = gsl_bspline_alloc_ncontrol (sbs->order, s_len);
+  if (sbs->band == NULL)
+    sbs->band = g_array_new (FALSE, FALSE, sizeof (gdouble));
 
-  if (sbs->XB == NULL)
-  {
-    sbs->XB  = gsl_matrix_alloc (s_len, 3 * (sbs->order - 1) + 1);
-    sbs->piv = gsl_vector_uint_alloc (s_len);
-  }
+  g_array_set_size (sbs->band, s_len * _NCM_BSPLINE_BAND_LDAB (sbs->order));
 
-  if (!_ncm_spline_bspline_fit (&xv.vector, &yv.vector, sbs->order, sbs->w, sbs->XB, sbs->piv, sbs->c))
-    g_error ("_ncm_spline_bspline_prepare: order %u interpolation failed on %u samples.",
-             sbs->order, (guint) s_len);
-
-  memcpy (sbs->knots->data, sbs->w->knots->data, sizeof (gdouble) * sbs->knots->len);
-}
-
-/* Recreates the GSL workspace freed by ncm_spline_bspline_release_workspace() from the
- * stored knots, for the paths that call GSL. Called with the lock held. */
-static void
-_ncm_spline_bspline_ensure_workspace (NcmSplineBSpline *sbs)
-{
-  if (sbs->w != NULL)
-    return;
-
-  sbs->w = gsl_bspline_alloc_ncontrol (sbs->order, sbs->alloc_len);
-  memcpy (sbs->w->knots->data, sbs->knots->data, sizeof (gdouble) * sbs->knots->len);
+  _ncm_spline_bspline_fit (s_len, x, xs, y, ys, sbs->order,
+                           (gdouble *) sbs->knots->data, (gdouble *) sbs->band->data, (gdouble *) sbs->c->data);
 }
 
 static gsize
@@ -481,110 +497,138 @@ _ncm_spline_bspline_min_size (const NcmSpline *s)
   return sbs->order;
 }
 
-/*
- * gsl_bspline_calc() writes scratch into the workspace, so evaluation runs de Boor's
- * recursion on stack scratch instead (_ncm_bspline_eval()), for concurrent callers such
- * as the xcor kernel integrands.
- */
 static gdouble
 _ncm_spline_bspline_eval (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
 
-  return _ncm_bspline_eval (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, sbs->c->data, x);
+  return _ncm_bspline_eval (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, x);
 }
 
 static gdouble
 _ncm_spline_bspline_deriv (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
-  gdouble res           = 0.0;
 
-  g_mutex_lock (&sbs->lock);
-  _ncm_spline_bspline_ensure_workspace (sbs);
-  gsl_bspline_calc_deriv (x, sbs->c, 1, &res, sbs->w);
-  g_mutex_unlock (&sbs->lock);
-
-  return res;
+  return _ncm_bspline_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, 1, x);
 }
 
 static gdouble
 _ncm_spline_bspline_deriv2 (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
-  gdouble res           = 0.0;
 
-  g_mutex_lock (&sbs->lock);
-  _ncm_spline_bspline_ensure_workspace (sbs);
-  gsl_bspline_calc_deriv (x, sbs->c, 2, &res, sbs->w);
-  g_mutex_unlock (&sbs->lock);
-
-  return res;
+  return _ncm_bspline_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, 2, x);
 }
 
+/* The derivative of order equal to the degree */
 static gdouble
 _ncm_spline_bspline_deriv_nmax (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
-  gdouble res           = 0.0;
 
-  /* The derivative of order equal to the degree */
-  g_mutex_lock (&sbs->lock);
-  _ncm_spline_bspline_ensure_workspace (sbs);
-  gsl_bspline_calc_deriv (x, sbs->c, sbs->order - 1, &res, sbs->w);
-  g_mutex_unlock (&sbs->lock);
-
-  return res;
+  return _ncm_bspline_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, sbs->order - 1, x);
 }
 
-/* Integral of the edge polynomial over [a, b], outside the knots: Gauss-Legendre with
- * (order + 1) / 2 points is exact for its degree, order - 1. */
+/*
+ * Integral over [a, b] in span l, t[l] <= a <= b <= t[l + 1]: Gauss-Legendre with
+ * (order + 1) / 2 points is exact for its degree, order - 1. The rule is the one
+ * ncm_spline_bspline_set_order() stored, so no call here takes the lock of
+ * ncm_integral_gauss_legendre_rule().
+ */
 static gdouble
-_ncm_spline_bspline_integ_extrap (const NcmSpline *s, const gdouble a, const gdouble b)
+_ncm_spline_bspline_integ_span (NcmSplineBSpline *sbs, const gsize l, const gdouble a, const gdouble b)
 {
-  NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
-  const guint n         = (sbs->order + 1) / 2;
-  gdouble res           = 0.0;
-  const gdouble *gl_x, *gl_w;
-  guint i;
+  const guint k      = sbs->order;
+  const guint n_gl   = (k + 1) / 2;
+  const gdouble *t   = (const gdouble *) sbs->knots->data;
+  const gdouble *c   = (const gdouble *) sbs->c->data;
+  const gdouble half = 0.5 * (b - a);
+  const gdouble mid  = 0.5 * (a + b);
+  gdouble res        = 0.0;
+  guint i, m;
 
-  ncm_integral_gauss_legendre_rule (n, &gl_x, &gl_w);
+  for (i = 0; i < n_gl; i++)
+  {
+    gdouble B[NCM_SPLINE_BSPLINE_MAX_ORDER];
+    gdouble v = 0.0;
 
-  for (i = 0; i < n; i++)
-    res += 0.5 * (b - a) * gl_w[i] * _ncm_spline_bspline_eval (s, 0.5 * (a + b) + 0.5 * (b - a) * gl_x[i]);
+    _ncm_bspline_basis (k, t, l, mid + half * sbs->gl_x[i], B);
 
-  return res;
+    for (m = 0; m < k; m++)
+      v += B[m] * c[l - (k - 1) + m];
+
+    res += sbs->gl_w[i] * v;
+  }
+
+  return half * res;
 }
 
-/* gsl_bspline_calc_integ() clamps the limits to the knots, so the parts outside them are
- * integrated here, consistently with the extrapolation of _eval. Called with x0 <= x1. */
+/*
+ * Integral over [a, b], a <= b, of the edge polynomial on the @left or right side, outside
+ * the knots: the integral of its Taylor expansion about the end knot te,
+ * sum_m a_m ((b - te)^(m + 1) - (a - te)^(m + 1)) / (m + 1).
+ */
+static gdouble
+_ncm_spline_bspline_integ_extrap (NcmSplineBSpline *sbs, const gboolean left, const gdouble a, const gdouble b)
+{
+  const gsize k = sbs->order;
+  gdouble coef[NCM_SPLINE_BSPLINE_MAX_ORDER];
+  const gdouble te  = _ncm_bspline_taylor (k, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, left, coef);
+  const gdouble h_a = a - te;
+  const gdouble h_b = b - te;
+  gdouble F_a       = 0.0;
+  gdouble F_b       = 0.0;
+  gsize m;
+
+  /* Horner for the antiderivative that vanishes at te */
+  for (m = k; m-- > 0;)
+  {
+    F_a = (F_a + coef[m] / (m + 1.0)) * h_a;
+    F_b = (F_b + coef[m] / (m + 1.0)) * h_b;
+  }
+
+  return F_b - F_a;
+}
+
+/*
+ * The parts of [x0, x1], x0 <= x1, below t[k - 1] and above t[n] are integrated from the
+ * Taylor expansions about the end knots, consistently with the extrapolation of _eval; the
+ * part inside the knots is the sum of the span integrals.
+ */
 static gdouble
 _ncm_spline_bspline_integ (const NcmSpline *s, const gdouble x0, const gdouble x1)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
+  const gsize k         = sbs->order;
+  const gsize n         = sbs->alloc_len;
   const gdouble *t      = (const gdouble *) sbs->knots->data;
-  const gdouble t_lo    = t[sbs->order - 1];
-  const gdouble t_hi    = t[sbs->alloc_len];
-  const gdouble lo      = GSL_MAX (x0, t_lo);
-  const gdouble hi      = GSL_MIN (x1, t_hi);
+  const gdouble t_lo    = t[k - 1];
+  const gdouble t_hi    = t[n];
+  const gdouble lo      = MAX (x0, t_lo);
+  const gdouble hi      = MIN (x1, t_hi);
   gdouble res           = 0.0;
 
   if (x0 < t_lo)
-    res += _ncm_spline_bspline_integ_extrap (s, x0, GSL_MIN (x1, t_lo));
+    res += _ncm_spline_bspline_integ_extrap (sbs, TRUE, x0, MIN (x1, t_lo));
 
   if (x1 > t_hi)
-    res += _ncm_spline_bspline_integ_extrap (s, GSL_MAX (x0, t_hi), x1);
+    res += _ncm_spline_bspline_integ_extrap (sbs, FALSE, MAX (x0, t_hi), x1);
 
   if (lo < hi)
   {
-    gdouble inner = 0.0;
+    const gsize l0 = _ncm_bspline_find_span (k, n, t, lo);
+    const gsize l1 = _ncm_bspline_find_span (k, n, t, hi);
+    gsize l;
 
-    g_mutex_lock (&sbs->lock);
-    _ncm_spline_bspline_ensure_workspace (sbs);
-    gsl_bspline_calc_integ (lo, hi, sbs->c, &inner, sbs->w);
-    g_mutex_unlock (&sbs->lock);
+    for (l = l0; l <= l1; l++)
+    {
+      const gdouble a = (l == l0) ? lo : t[l];
+      const gdouble b = (l == l1) ? hi : t[l + 1];
 
-    res += inner;
+      if (b > a)
+        res += _ncm_spline_bspline_integ_span (sbs, l, a, b);
+    }
   }
 
   return res;
@@ -657,6 +701,7 @@ ncm_spline_bspline_set_order (NcmSplineBSpline *sbs, guint order)
     return;
 
   sbs->order = order;
+  ncm_integral_gauss_legendre_rule ((order + 1) / 2, &sbs->gl_x, &sbs->gl_w);
 
   /* The workspace depends on the order */
   _ncm_spline_bspline_free_workspace (sbs);
@@ -701,27 +746,24 @@ ncm_spline_bspline_get_achieved_error (NcmSplineBSpline *sbs)
  * ncm_spline_bspline_release_workspace:
  * @sbs: a #NcmSplineBSpline
  *
- * Frees the memory that only preparation uses, the banded collocation matrix, its pivots
- * and the GSL B-spline workspace, keeping the knots and the control points. For $n$
- * samples this leaves about $8\,(2n + \mathrm{order})$ bytes. Evaluation does not need
- * the freed memory; the derivatives and the integral recreate the GSL workspace on first
- * use, and the next preparation allocates everything again. Must not be called
+ * Frees the memory that only preparation uses, the banded collocation matrix and its
+ * factors, keeping the knots and the control points. For $n$ samples this leaves about
+ * $8\,(2n + \mathrm{order})$ bytes. The value, the derivatives and the integral do not
+ * need the freed memory, and the next preparation allocates it again. Must not be called
  * concurrently with any other use of @sbs.
  */
 void
 ncm_spline_bspline_release_workspace (NcmSplineBSpline *sbs)
 {
-  g_clear_pointer (&sbs->XB, gsl_matrix_free);
-  g_clear_pointer (&sbs->piv, gsl_vector_uint_free);
-  g_clear_pointer (&sbs->w, gsl_bspline_free);
+  g_clear_pointer (&sbs->band, g_array_unref);
 }
 
 /**
  * ncm_spline_bspline_get_breakpoints:
  * @sbs: a prepared #NcmSplineBSpline
  *
- * Gets the breakpoints of @sbs: the distinct knots from the first to the last sample,
- * placed by gsl_bspline_init_interp(). Between two consecutive breakpoints the spline is
+ * Gets the breakpoints of @sbs: the distinct knots from the first to the last sample, see
+ * #NcmSplineBSpline. Between two consecutive breakpoints the spline is
  * one polynomial of degree #NcmSplineBSpline:order minus one.
  *
  * Returns: (transfer full): a newly allocated #NcmVector with the breakpoints in
@@ -789,7 +831,7 @@ ncm_spline_bspline_dup_bspline (NcmSplineBSpline *sbs)
   control_points = ncm_vector_new (sbs->alloc_len);
 
   memcpy (ncm_vector_data (knots), sbs->knots->data, sizeof (gdouble) * sbs->knots->len);
-  memcpy (ncm_vector_data (control_points), sbs->c->data, sizeof (gdouble) * sbs->alloc_len);
+  memcpy (ncm_vector_data (control_points), sbs->c->data, sizeof (gdouble) * sbs->c->len);
 
   bs = ncm_bspline_new (sbs->order, knots, control_points);
 
