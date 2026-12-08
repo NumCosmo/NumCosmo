@@ -406,6 +406,56 @@ _ncm_bspline_band_solve (const gsize n, const gsize p, const gdouble *ab, gdoubl
 #undef _AB
 }
 
+/*
+ * Solves A y = b for two right-hand sides in one pass over the factors of
+ * _ncm_bspline_band_lu(): b holds them interleaved, b[2 i] and b[2 i + 1] for row i, and is
+ * overwritten by the two solutions.
+ */
+static inline void
+_ncm_bspline_band_solve2 (const gsize n, const gsize p, const gdouble *ab, gdouble *b)
+{
+  const gsize ldab = 3 * p + 1;
+  gsize j, i;
+
+#define _AB(r, s) ab[(s) * ldab + 2 * p + (r) - (s)]
+
+  for (j = 0; j < n; j++)
+  {
+    const gsize last  = MIN (n - 1, j + p);
+    const gdouble b0j = b[2 * j];
+    const gdouble b1j = b[2 * j + 1];
+
+    for (i = j + 1; i <= last; i++)
+    {
+      const gdouble l_ij = _AB (i, j);
+
+      b[2 * i]     -= l_ij * b0j;
+      b[2 * i + 1] -= l_ij * b1j;
+    }
+  }
+
+  for (j = n; j-- > 0;)
+  {
+    const gsize first  = (j > p) ? j - p : 0;
+    const gdouble u_jj = _AB (j, j);
+    const gdouble b0j  = b[2 * j] / u_jj;
+    const gdouble b1j  = b[2 * j + 1] / u_jj;
+
+    b[2 * j]     = b0j;
+    b[2 * j + 1] = b1j;
+
+    for (i = first; i < j; i++)
+    {
+      const gdouble u_ij = _AB (i, j);
+
+      b[2 * i]     -= u_ij * b0j;
+      b[2 * i + 1] -= u_ij * b1j;
+    }
+  }
+
+#undef _AB
+}
+
 G_END_DECLS
 
 #endif /* _NCM_BSPLINE_PRIVATE_H_ */
