@@ -492,6 +492,65 @@ test_nc_cbe_Cls (TestNcCBE *test, gconstpointer pdata)
 }
 
 void
+test_nc_cbe_reion_callback_Cls (TestNcCBE *test, gconstpointer pdata)
+{
+  const guint lmax = 32;
+  NcCBE *cbe_cb    = nc_cbe_new ();
+  NcmVector *PP    = ncm_vector_new (lmax + 1);
+  NcmVector *BB    = ncm_vector_new (lmax + 1);
+  NcmVector *TT[2];
+  NcmVector *EE[2];
+  NcmVector *TE[2];
+  guint i, l;
+
+  nc_cbe_set_reion_callback (cbe_cb, TRUE);
+
+  /*
+   * The source time grid of CLASS depends on the redshift grid of its thermodynamics
+   * table, which differs between the reio_camb scheme and the callback. At the default
+   * perturb-sampling-stepsize 0.1 this moves the low-ell C_ell by 5e-4; the comparison
+   * needs the step 0.01.
+   */
+  for (i = 0; i < 2; i++)
+  {
+    NcCBE *cbe = (i == 0) ? test->cbe : cbe_cb;
+
+    TT[i] = ncm_vector_new (lmax + 1);
+    EE[i] = ncm_vector_new (lmax + 1);
+    TE[i] = ncm_vector_new (lmax + 1);
+
+    g_object_set (nc_cbe_peek_precision (cbe), "perturb-sampling-stepsize", 0.01, NULL);
+    nc_cbe_set_target_Cls (cbe, NC_DATA_CMB_TYPE_TT | NC_DATA_CMB_TYPE_EE | NC_DATA_CMB_TYPE_TE);
+    nc_cbe_set_scalar_lmax (cbe, lmax);
+
+    nc_cbe_prepare (cbe, test->cosmo);
+    nc_cbe_get_all_Cls (cbe, PP, TT[i], EE[i], BB, TE[i]);
+  }
+
+  /* The tolerance 2e-4 was set from the largest measured difference, 5.1e-5 in TE. */
+  for (l = 2; l <= lmax; l++)
+  {
+    const gdouble TT_l = ncm_vector_get (TT[0], l);
+    const gdouble EE_l = ncm_vector_get (EE[0], l);
+
+    ncm_assert_cmpdouble_e (ncm_vector_get (TT[1], l), ==, TT_l, 2.0e-4, 0.0);
+    ncm_assert_cmpdouble_e (ncm_vector_get (EE[1], l), ==, EE_l, 2.0e-4, 0.0);
+    g_assert_cmpfloat (fabs (ncm_vector_get (TE[1], l) - ncm_vector_get (TE[0], l)), <, 2.0e-4 * sqrt (TT_l * EE_l));
+  }
+
+  for (i = 0; i < 2; i++)
+  {
+    ncm_vector_free (TT[i]);
+    ncm_vector_free (EE[i]);
+    ncm_vector_free (TE[i]);
+  }
+
+  ncm_vector_free (PP);
+  ncm_vector_free (BB);
+  nc_cbe_free (cbe_cb);
+}
+
+void
 test_nc_cbe_lcdm_new (TestNcCBE *test, gconstpointer pdata)
 {
   NcCBE *cbe       = nc_cbe_new ();

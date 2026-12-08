@@ -36,6 +36,7 @@ void test_nc_recomb_v_tau_reion_min (void);
 void test_nc_recomb_cbe_seager_reion_camb (void);
 void test_nc_recomb_cbe_seager_no_reion (void);
 void test_nc_recomb_dtau_dlambda_Xe (void);
+void test_nc_recomb_cbe_seager_reion_callback (void);
 void test_nc_recomb_seager_Xe_panels (void);
 void test_nc_recomb_seager_Xe_panels_tight (void);
 
@@ -54,6 +55,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/recomb/cbe/seager/reion_camb", &test_nc_recomb_cbe_seager_reion_camb);
   g_test_add_func ("/nc/recomb/cbe/seager/no_reion", &test_nc_recomb_cbe_seager_no_reion);
   g_test_add_func ("/nc/recomb/dtau_dlambda_Xe", &test_nc_recomb_dtau_dlambda_Xe);
+  g_test_add_func ("/nc/recomb/cbe/seager/reion_callback", &test_nc_recomb_cbe_seager_reion_callback);
   g_test_add_func ("/nc/recomb/seager/Xe_panels", &test_nc_recomb_seager_Xe_panels);
   g_test_add_func ("/nc/recomb/seager/Xe_panels/tight", &test_nc_recomb_seager_Xe_panels_tight);
 
@@ -411,6 +413,52 @@ test_nc_recomb_dtau_dlambda_Xe (void)
 
   nc_hiprim_free (prim);
   nc_hicosmo_free (cosmo);
+}
+
+void
+test_nc_recomb_cbe_seager_reion_callback (void)
+{
+  NcHIReion *reion      = NC_HIREION (nc_hireion_camb_new ());
+  NcHIPrim *prim        = NC_HIPRIM (nc_hiprim_power_law_new ());
+  NcHICosmo *cosmo      = NC_HICOSMO (nc_hicosmo_de_xcdm_new_full (reion, prim, NULL));
+  NcRecomb *seager      = NC_RECOMB (nc_recomb_seager_new ());
+  NcRecomb *cbe         = NC_RECOMB (nc_recomb_cbe_new ());
+  NcRecomb *cbe_cb      = NC_RECOMB (nc_recomb_cbe_new ());
+  const gdouble z_a[]   = {9.0, 10.0, 12.0, 15.0, 20.0, 30.0};
+  const gdouble lambda1 = -log1p (15.0);
+  guint i;
+
+  nc_cbe_set_reion_callback (nc_recomb_cbe_peek_cbe (NC_RECOMB_CBE (cbe_cb)), TRUE);
+  g_assert_true (nc_cbe_reion_callback (nc_recomb_cbe_peek_cbe (NC_RECOMB_CBE (cbe_cb))));
+  g_assert_false (nc_cbe_reion_callback (nc_recomb_cbe_peek_cbe (NC_RECOMB_CBE (cbe))));
+
+  nc_recomb_prepare_if_needed (cbe, cosmo);
+  _test_nc_recomb_cbe_seager_cmp_Xe (cbe_cb, seager, cosmo);
+
+  /*
+   * Through the callback CLASS evaluates nc_hireion_get_Xe at every redshift below the
+   * start of reionization, so X_e also agrees above the transition. The tolerance 2e-5
+   * was set from the largest measured difference, 5.6e-6 at z = 30.
+   */
+  for (i = 0; i < G_N_ELEMENTS (z_a); i++)
+  {
+    const gdouble lambda = -log1p (z_a[i]);
+
+    ncm_assert_cmpdouble_e (nc_recomb_Xe (cbe_cb, cosmo, lambda), ==, nc_recomb_Xe (seager, cosmo, lambda), 2.0e-5, 0.0);
+  }
+
+  /*
+   * The reio_camb scheme holds X_e constant above z_re + 8 widths = 17 and differs
+   * there: 5.4e-3 measured at z = 15. This separates the two schemes.
+   */
+  g_assert_cmpfloat (fabs (nc_recomb_Xe (cbe, cosmo, lambda1) / nc_recomb_Xe (seager, cosmo, lambda1) - 1.0), >, 1.0e-3);
+
+  nc_hiprim_free (prim);
+  nc_hireion_free (reion);
+  nc_hicosmo_free (cosmo);
+  nc_recomb_free (seager);
+  nc_recomb_free (cbe);
+  nc_recomb_free (cbe_cb);
 }
 
 void

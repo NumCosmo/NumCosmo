@@ -37,6 +37,7 @@
 static const TestNcCBEFunc tests[] = {
   { test_nc_cbe_calc_ps, "calc_ps", NULL },
   { test_nc_cbe_Cls, "Cls", NULL },
+  { test_nc_cbe_reion_callback_Cls, "reion_callback/Cls", NULL },
 };
 
 gint

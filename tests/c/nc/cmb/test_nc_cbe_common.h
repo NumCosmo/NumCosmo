@@ -66,6 +66,7 @@ void test_nc_cbe_calc_ps (TestNcCBE *test, gconstpointer pdata);
 void test_nc_cbe_prec (TestNcCBE *test, gconstpointer pdata);
 void test_nc_cbe_thermodyn (TestNcCBE *test, gconstpointer pdata);
 void test_nc_cbe_Cls (TestNcCBE *test, gconstpointer pdata);
+void test_nc_cbe_reion_callback_Cls (TestNcCBE *test, gconstpointer pdata);
 void test_nc_cbe_traps (TestNcCBE *test, gconstpointer pdata);
 
 /**
