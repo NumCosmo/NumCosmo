@@ -30,6 +30,7 @@
 #include <numcosmo/numcosmo.h>
 
 #include <math.h>
+#include <float.h>
 #include <glib.h>
 #include <glib-object.h>
 #include <string.h>
@@ -70,6 +71,13 @@ static void test_ncm_spline_bspline_band_lu_zero_pivot (void);
 static void test_ncm_spline_bspline_large (void);
 static void test_ncm_spline_bspline_not_increasing (void);
 static void test_ncm_spline_bspline_not_increasing_subprocess (void);
+static void test_ncm_spline_bspline_cond_uniform (void);
+static void test_ncm_spline_bspline_cond_geometric (void);
+static void test_ncm_spline_bspline_rounding_bound_weighted (void);
+static void test_ncm_spline_bspline_rounding_bound_abort (void);
+static void test_ncm_spline_bspline_rounding_bound_abort_subprocess (void);
+static void test_ncm_spline_bspline_tol_rounding_abort (void);
+static void test_ncm_spline_bspline_tol_rounding_abort_subprocess (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -108,6 +116,13 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/spline_bspline/large", &test_ncm_spline_bspline_large);
   g_test_add_func ("/ncm/spline_bspline/not_increasing", &test_ncm_spline_bspline_not_increasing);
   g_test_add_func ("/ncm/spline_bspline/not_increasing/subprocess", &test_ncm_spline_bspline_not_increasing_subprocess);
+  g_test_add_func ("/ncm/spline_bspline/cond/uniform", &test_ncm_spline_bspline_cond_uniform);
+  g_test_add_func ("/ncm/spline_bspline/cond/geometric", &test_ncm_spline_bspline_cond_geometric);
+  g_test_add_func ("/ncm/spline_bspline/rounding_bound/weighted", &test_ncm_spline_bspline_rounding_bound_weighted);
+  g_test_add_func ("/ncm/spline_bspline/rounding_bound/abort", &test_ncm_spline_bspline_rounding_bound_abort);
+  g_test_add_func ("/ncm/spline_bspline/rounding_bound/abort/subprocess", &test_ncm_spline_bspline_rounding_bound_abort_subprocess);
+  g_test_add_func ("/ncm/spline_bspline/tol_rounding_abort", &test_ncm_spline_bspline_tol_rounding_abort);
+  g_test_add_func ("/ncm/spline_bspline/tol_rounding_abort/subprocess", &test_ncm_spline_bspline_tol_rounding_abort_subprocess);
 
   g_test_run ();
 }
@@ -198,6 +213,64 @@ _poly_integ (const guint d, const gdouble a, const gdouble b)
     res += ((j % 2) ? -1.0 : 1.0) / gsl_pow_2 (j + 1.0) * (gsl_pow_uint (b, j + 1) - gsl_pow_uint (a, j + 1));
 
   return res;
+}
+
+/* The spline of @order through @n samples with abscissas x_i = @x0 * @ratio^i, or
+ * i / (@n - 1) when @ratio is 1, and zero values: the condition number does not depend on
+ * the values, and zero samples have a zero rounding bound, so no grid is refused. */
+static NcmSpline *
+_new_zero (const guint order, const guint n, const gdouble x0, const gdouble ratio)
+{
+  NcmVector *xv = ncm_vector_new (n);
+  NcmVector *yv = ncm_vector_new (n);
+  NcmSpline *s;
+  guint i;
+
+  for (i = 0; i < n; i++)
+  {
+    ncm_vector_set (xv, i, (ratio == 1.0) ? i / (n - 1.0) : x0 * pow (ratio, i));
+    ncm_vector_set (yv, i, 0.0);
+  }
+
+  s = NCM_SPLINE (ncm_spline_bspline_new_full (order, xv, yv, TRUE));
+
+  ncm_vector_free (xv);
+  ncm_vector_free (yv);
+
+  return s;
+}
+
+/* The spline of @order through log (1 + x) on 101 samples from 0: 40 intervals that grow
+ * from 1e-13 by a factor 1.5 each, then 60 intervals of the next width. The spacing is
+ * graded where the values are below 1e-6 of the largest one. */
+static NcmSpline *
+_new_graded_log1p (const guint order)
+{
+  const guint n = 101;
+  NcmVector *xv = ncm_vector_new (n);
+  NcmVector *yv = ncm_vector_new (n);
+  gdouble h     = 1.0e-13;
+  gdouble x     = 0.0;
+  NcmSpline *s;
+  guint i;
+
+  for (i = 0; i < n; i++)
+  {
+    ncm_vector_set (xv, i, x);
+    ncm_vector_set (yv, i, log1p (x));
+
+    x += h;
+
+    if (i < 40)
+      h *= 1.5;
+  }
+
+  s = NCM_SPLINE (ncm_spline_bspline_new_full (order, xv, yv, TRUE));
+
+  ncm_vector_free (xv);
+  ncm_vector_free (yv);
+
+  return s;
 }
 
 static void
@@ -637,6 +710,12 @@ test_ncm_spline_bspline_tol (void)
         ncm_spline_prepare (s);
         g_assert_cmpuint (ncm_spline_bspline_get_order (sbs), ==, cases[c].order);
       }
+
+      /* The stability numbers are those of the selected order, not of its reference */
+      ncm_assert_cmpdouble_e (ncm_spline_bspline_get_cond (sbs), ==,
+                              ncm_spline_bspline_get_cond (NCM_SPLINE_BSPLINE (fixed)), 1.0e-12, 0.0);
+      ncm_assert_cmpdouble_e (ncm_spline_bspline_get_rounding_bound (sbs), ==,
+                              ncm_spline_bspline_get_rounding_bound (NCM_SPLINE_BSPLINE (fixed)), 1.0e-12, 0.0);
 
       ncm_spline_free (fixed);
     }
@@ -1098,6 +1177,8 @@ test_ncm_spline_bspline_extrap_factor (void)
  * to zero, so it does not reach the last row of each elimination step. A(i, j) = sin (i +
  * 2 j + 1) off the diagonal and 2 p + 2 + cos (i) on it, diagonally dominant, 40 x 40, p
  * from 1 to 9; the right-hand side is A times a known solution. Measured: at most 8.9e-16.
+ * _ncm_bspline_band_solve2() solves that right-hand side and three times it in one pass:
+ * the known solution and three times it, to the same tolerance.
  */
 static void
 test_ncm_spline_bspline_band_lu_full_band (void)
@@ -1110,6 +1191,7 @@ test_ncm_spline_bspline_band_lu_full_band (void)
     const gsize ldab = _NCM_BSPLINE_BAND_LDAB (p + 1);
     gdouble ab[40 * 28];
     gdouble b[40];
+    gdouble b2[80];
     gsize i, j;
 
     memset (ab, 0, sizeof (ab));
@@ -1130,11 +1212,22 @@ test_ncm_spline_bspline_band_lu_full_band (void)
       }
     }
 
+    for (i = 0; i < n; i++)
+    {
+      b2[2 * i]     = b[i];
+      b2[2 * i + 1] = 3.0 * b[i];
+    }
+
     g_assert_cmpuint (_ncm_bspline_band_lu (n, p, ab), ==, 0);
     _ncm_bspline_band_solve (n, p, ab, b);
+    _ncm_bspline_band_solve2 (n, p, ab, b2);
 
     for (i = 0; i < n; i++)
+    {
       ncm_assert_cmpdouble_e (b[i], ==, 1.0 + 0.5 * sin (0.7 * i), 1.0e-14, 0.0);
+      ncm_assert_cmpdouble_e (b2[2 * i], ==, 1.0 + 0.5 * sin (0.7 * i), 1.0e-14, 0.0);
+      ncm_assert_cmpdouble_e (b2[2 * i + 1], ==, 3.0 * (1.0 + 0.5 * sin (0.7 * i)), 1.0e-14, 0.0);
+    }
   }
 }
 
@@ -1217,5 +1310,181 @@ test_ncm_spline_bspline_not_increasing_subprocess (void)
   }
 
   ncm_spline_bspline_new_full (4, xv, yv, TRUE);
+}
+
+/*
+ * The condition number of the collocation matrix on uniform samples, the values of the
+ * NcmSplineBSpline docs: measured 4.745868, 20.910593, 91.299280 and 445.068517 at orders
+ * 4 to 10 on 200 samples. At order 2 the matrix is the identity: the condition number is 1
+ * and the rounding bound is the double precision epsilon. Both are zero before the first
+ * preparation, and the bound is zero for zero samples.
+ */
+static void
+test_ncm_spline_bspline_cond_uniform (void)
+{
+  const struct
+  {
+    guint order;
+    gdouble cond;
+  } cases[] = {
+    {4,    4.745868},
+    {6,   20.910593},
+    {8,   91.299280},
+    {10, 445.068517},
+  };
+
+  guint c;
+
+  {
+    NcmSplineBSpline *sbs = ncm_spline_bspline_new (6);
+
+    g_assert_cmpfloat (ncm_spline_bspline_get_cond (sbs), ==, 0.0);
+    g_assert_cmpfloat (ncm_spline_bspline_get_rounding_bound (sbs), ==, 0.0);
+
+    ncm_spline_free (NCM_SPLINE (sbs));
+  }
+
+  for (c = 0; c < G_N_ELEMENTS (cases); c++)
+  {
+    NcmSpline *s = _new_zero (cases[c].order, 200, 0.0, 1.0);
+
+    ncm_assert_cmpdouble_e (ncm_spline_bspline_get_cond (NCM_SPLINE_BSPLINE (s)), ==, cases[c].cond, 1.0e-6, 0.0);
+    g_assert_cmpfloat (ncm_spline_bspline_get_rounding_bound (NCM_SPLINE_BSPLINE (s)), ==, 0.0);
+
+    ncm_spline_free (s);
+  }
+
+  {
+    NcmVector *xv = ncm_vector_new (50);
+    NcmVector *yv = ncm_vector_new (50);
+    NcmSplineBSpline *sbs;
+    guint i;
+
+    for (i = 0; i < 50; i++)
+    {
+      ncm_vector_set (xv, i, i / 49.0);
+      ncm_vector_set (yv, i, 3.0 + i / 49.0);
+    }
+
+    sbs = ncm_spline_bspline_new_full (2, xv, yv, TRUE);
+
+    g_assert_cmpfloat (ncm_spline_bspline_get_cond (sbs), ==, 1.0);
+    g_assert_cmpfloat (ncm_spline_bspline_get_rounding_bound (sbs), ==, DBL_EPSILON);
+
+    ncm_spline_free (NCM_SPLINE (sbs));
+    ncm_vector_free (xv);
+    ncm_vector_free (yv);
+  }
+}
+
+/*
+ * The condition number on 200 samples in geometric progression, x_i = q^i, the limits of
+ * the NcmSplineBSpline docs. Measured: 64.7 at order 4 and q = 1.66; 292 at order 6 and
+ * q = 1.2, 1.4e23 at q = 1.3; 517 at order 8 and q = 1.08, 7.0e7 at q = 1.12.
+ */
+static void
+test_ncm_spline_bspline_cond_geometric (void)
+{
+  const struct
+  {
+    guint order;
+    gdouble ratio;
+    gdouble lo;
+    gdouble hi;
+  } cases[] = {
+    {4, 1.66, 1.0,    1.0e2},
+    {6, 1.20, 1.0,    1.0e3},
+    {6, 1.30, 1.0e20, 1.0e26},
+    {8, 1.08, 1.0,    1.0e3},
+    {8, 1.12, 1.0e6,  1.0e9},
+  };
+
+  guint c;
+
+  for (c = 0; c < G_N_ELEMENTS (cases); c++)
+  {
+    NcmSpline *s       = _new_zero (cases[c].order, 200, 1.0, cases[c].ratio);
+    const gdouble cond = ncm_spline_bspline_get_cond (NCM_SPLINE_BSPLINE (s));
+
+    g_assert_cmpfloat (cond, >, cases[c].lo);
+    g_assert_cmpfloat (cond, <, cases[c].hi);
+
+    ncm_spline_free (s);
+  }
+}
+
+/*
+ * The rounding bound weighs the inverse of the collocation matrix by the absolute values
+ * of the samples. On the graded samples of _new_graded_log1p() at order 6 the condition
+ * number is 1.6e14, so the double precision epsilon times it is 3.6e-2, while the large
+ * entries of the inverse multiply values below 1e-6 of the largest: the bound is 2.9e-10,
+ * the spline is accepted, and its error at the interval midpoints, 6.7e-12 of the largest
+ * value (7.4e-13 with -march=x86-64-v3), is below the bound.
+ */
+static void
+test_ncm_spline_bspline_rounding_bound_weighted (void)
+{
+  NcmSpline *s          = _new_graded_log1p (6);
+  NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE (s);
+  NcmVector *xv         = ncm_spline_peek_xv (s);
+  const guint n         = ncm_vector_len (xv);
+  const gdouble cond    = ncm_spline_bspline_get_cond (sbs);
+  const gdouble bound   = ncm_spline_bspline_get_rounding_bound (sbs);
+  const gdouble y_max   = log1p (ncm_vector_get (xv, n - 1));
+  gdouble err           = 0.0;
+  guint i;
+
+  for (i = 0; i + 1 < n; i++)
+  {
+    const gdouble xm = 0.5 * (ncm_vector_get (xv, i) + ncm_vector_get (xv, i + 1));
+
+    err = GSL_MAX (err, fabs (ncm_spline_eval (s, xm) - log1p (xm)));
+  }
+
+  g_assert_cmpfloat (cond, >, 1.0e13);
+  g_assert_cmpfloat (DBL_EPSILON * cond, >, 1.0e-3);
+  g_assert_cmpfloat (bound, <, 1.0e-9);
+  g_assert_cmpfloat (bound, <=, DBL_EPSILON * cond);
+  g_assert_cmpfloat (bound, <, NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX);
+  g_assert_cmpfloat (err, <=, bound * y_max);
+
+  ncm_spline_free (s);
+}
+
+/* The same samples at order 8 have a rounding bound of 1.1e5: the preparation aborts. */
+static void
+test_ncm_spline_bspline_rounding_bound_abort (void)
+{
+  g_test_trap_subprocess ("/ncm/spline_bspline/rounding_bound/abort/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*order 8 interpolation of 101 samples multiplies their rounding beyond use*");
+}
+
+static void
+test_ncm_spline_bspline_rounding_bound_abort_subprocess (void)
+{
+  _new_graded_log1p (8);
+}
+
+/*
+ * A tolerance below the rounding bound of the selected order aborts. The Gaussian on 500
+ * uniform samples at reltol 1.7e-15: orders 4 and 6 have estimates of 5.2e-10 and 6.6e-14,
+ * order 8 has 6.7e-16 and is selected, and its rounding bound is 4.1e-15; the last two are
+ * the same with and without -march=x86-64-v3.
+ */
+static void
+test_ncm_spline_bspline_tol_rounding_abort (void)
+{
+  g_test_trap_subprocess ("/ncm/spline_bspline/tol_rounding_abort/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*is below the bound*rounding of the 500 samples gives at the selected order 8*");
+}
+
+static void
+test_ncm_spline_bspline_tol_rounding_abort_subprocess (void)
+{
+  NcmSpline *s = NCM_SPLINE (ncm_spline_bspline_new_tol (1.7e-15, 0.0));
+
+  _fill_gauss (s, 500, TRUE);
 }
 

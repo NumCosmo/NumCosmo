@@ -44,6 +44,8 @@ NcmSplineBSpline *ncm_spline_bspline_new_tol (gdouble reltol, gdouble abstol);
 void ncm_spline_bspline_set_order (NcmSplineBSpline *sbs, guint order);
 guint ncm_spline_bspline_get_order (NcmSplineBSpline *sbs);
 gdouble ncm_spline_bspline_get_achieved_error (NcmSplineBSpline *sbs);
+gdouble ncm_spline_bspline_get_cond (NcmSplineBSpline *sbs);
+gdouble ncm_spline_bspline_get_rounding_bound (NcmSplineBSpline *sbs);
 NcmVector *ncm_spline_bspline_get_breakpoints (NcmSplineBSpline *sbs);
 void ncm_spline_bspline_release_workspace (NcmSplineBSpline *sbs);
 NcmBSpline *ncm_spline_bspline_dup_bspline (NcmSplineBSpline *sbs);
@@ -61,6 +63,15 @@ NcmBSpline *ncm_spline_bspline_dup_bspline (NcmSplineBSpline *sbs);
  * Largest B-spline order supported.
  */
 #define NCM_SPLINE_BSPLINE_MAX_ORDER (10)
+
+/**
+ * NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX:
+ *
+ * Largest value of ncm_spline_bspline_get_rounding_bound() that preparation accepts, the
+ * square root of the double precision epsilon: above it the rounding of the samples can
+ * take more than half of the significant digits of the spline.
+ */
+#define NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX (1.4901161193847656e-08)
 
 G_END_DECLS
 
