@@ -355,6 +355,75 @@ ncm_lapack_dgesv (gint n, gint nrhs, gdouble *a, gint lda, gint *ipiv, gdouble *
 }
 
 /**
+ * ncm_lapack_dgbtrf:
+ * @m: number of rows of the matrix
+ * @n: number of columns of the matrix
+ * @kl: number of subdiagonals
+ * @ku: number of superdiagonals
+ * @ab: the band matrix, in LAPACK band storage
+ * @ldab: its leading dimension, at least $2 k_l + k_u + 1$
+ * @ipiv: the pivot indices, $\min(m, n)$ of them
+ *
+ * Factors the band matrix $A$ as $A = P L U$ by LU factorization with partial pivoting,
+ * with LAPACK DGBTRF. @ab is read in column-major order: entry $A_{ij}$ (zero-based) is
+ * `ab[j * ldab + kl + ku + i - j]`, and the first @kl rows of each column are the space
+ * for the fill-in. @ab is overwritten by the factorization. Aborts without LAPACK.
+ *
+ * Returns: the LAPACK `info`: zero on success, $-i$ if argument $i$ is invalid, positive for the
+ * failure described in the LAPACK documentation.
+ */
+gint
+ncm_lapack_dgbtrf (gint m, gint n, gint kl, gint ku, gdouble *ab, gint ldab, gint *ipiv)
+{
+#if defined (HAVE_LAPACK) && defined (HAVE_DGBTRF_)
+  gint info = 0;
+
+  dgbtrf_ (&m, &n, &kl, &ku, ab, &ldab, ipiv, &info);
+
+  return info;
+
+#else /* No fall back */
+  g_error ("ncm_lapack_dgbtrf: lapack not present, no fallback implemented.");
+
+#endif
+}
+
+/**
+ * ncm_lapack_dgbtrs:
+ * @trans: 'N' to solve $A x = b$, 'T' to solve $A^T x = b$
+ * @n: order of the matrix
+ * @kl: number of subdiagonals
+ * @ku: number of superdiagonals
+ * @nrhs: number of right-hand sides
+ * @ab: the factorization from ncm_lapack_dgbtrf()
+ * @ldab: its leading dimension
+ * @ipiv: the pivot indices from ncm_lapack_dgbtrf()
+ * @b: the right-hand sides, one per row
+ * @ldb: their leading dimension
+ *
+ * Solves the band system with the factorization from ncm_lapack_dgbtrf(), with LAPACK
+ * DGBTRS; @trans refers to $A$ as stored in @ab in column-major order. @b is overwritten
+ * by the solutions. Aborts without LAPACK.
+ *
+ * Returns: the LAPACK `info`: zero on success, $-i$ if argument $i$ is invalid.
+ */
+gint
+ncm_lapack_dgbtrs (gchar trans, gint n, gint kl, gint ku, gint nrhs, const gdouble *ab, gint ldab, const gint *ipiv, gdouble *b, gint ldb)
+{
+#if defined (HAVE_LAPACK) && defined (HAVE_DGBTRS_)
+  gint info = 0;
+
+  dgbtrs_ (&trans, &n, &kl, &ku, &nrhs, ab, &ldab, ipiv, b, &ldb, &info);
+
+  return info;
+
+#else /* No fall back */
+  g_error ("ncm_lapack_dgbtrs: lapack not present, no fallback implemented.");
+
+#endif
+}
+
+/**
  * ncm_lapack_dsytrf:
  * @uplo: 'U' or 'L', the triangle of @a stored, in the row-major sense
  * @n: order of the matrix

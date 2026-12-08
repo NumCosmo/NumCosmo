@@ -769,6 +769,8 @@ have_lapack = lapack_dep.found()
 if have_lapack
   numcosmo_conf.set('HAVE_LAPACK', true)
   lapack_functions = [
+    'dgbtrf_',
+    'dgbtrs_',
     'dgeev_',
     'dgeevx_',
     'dgelqf_',
