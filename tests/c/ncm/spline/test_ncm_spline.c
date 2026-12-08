@@ -58,6 +58,14 @@ typedef struct _TestNcmSplineFunc
   const gchar *name;
 } TestNcmSplineFunc;
 
+typedef struct _TestNcmSplineTrap
+{
+  void (*func) (TestNcmSpline *test, gconstpointer pdata);
+
+  const gchar *name;
+  const gchar *stderr_pattern; /* the message the subprocess must abort with */
+} TestNcmSplineTrap;
+
 #define _NCM_SPLINE_TEST_NKNOTS 1000
 #define _TEST_NCM_SPLINE_REPEATED_NKNOTS 8
 #define _NCM_SPLINE_TEST_DX 0.003
@@ -132,18 +140,18 @@ static void test_ncm_spline_gsl_steffen_monotone (void);
 static void test_ncm_spline_gsl_deriv_nmax (void);
 void _test_ncm_spline_add_tests (void ( *tnew ) (TestNcmSpline *test, gconstpointer pdata), void (*tfree) (TestNcmSpline *test, gconstpointer pdata), const gchar *name);
 
-TestNcmSplineFunc _test_ncm_spline_traps[] = {
-  {&test_ncm_spline_invalid_vector_sizes,     "/vector/invalid/sizes/subprocess"},
-  {&test_ncm_spline_invalid_min_vector_sizes, "/vector/invalid/min_sizes/subprocess"},
-  {&test_ncm_spline_invalid_x_vector,         "/vector/invalid/x/subprocess"},
-  {&test_ncm_spline_invalid_y_vector,         "/vector/invalid/y/subprocess"},
-  {&test_ncm_spline_invalid_xy_vector,        "/vector/invalid/xy/subprocess"},
-  {&test_ncm_spline_invalid_array_sizes,      "/array/invalid/sizes/subprocess"},
-  {&test_ncm_spline_invalid_min_array_sizes,  "/array/invalid/min_sizes/subprocess"},
-  {&test_ncm_spline_invalid_x_array,          "/array/invalid/x/subprocess"},
-  {&test_ncm_spline_invalid_y_array,          "/array/invalid/y/subprocess"},
-  {&test_ncm_spline_invalid_xy_array,         "/array/invalid/xy/subprocess"},
-  {NULL, NULL}
+TestNcmSplineTrap _test_ncm_spline_traps[] = {
+  {&test_ncm_spline_invalid_vector_sizes,     "/vector/invalid/sizes/subprocess",     "*has not the same size*"},
+  {&test_ncm_spline_invalid_min_vector_sizes, "/vector/invalid/min_sizes/subprocess", "*min size for*"},
+  {&test_ncm_spline_invalid_x_vector,         "/vector/invalid/x/subprocess",         "*assertion failed: (xv != NULL && yv != NULL)*"},
+  {&test_ncm_spline_invalid_y_vector,         "/vector/invalid/y/subprocess",         "*assertion failed: (xv != NULL && yv != NULL)*"},
+  {&test_ncm_spline_invalid_xy_vector,        "/vector/invalid/xy/subprocess",        "*assertion failed: (xv != NULL && yv != NULL)*"},
+  {&test_ncm_spline_invalid_array_sizes,      "/array/invalid/sizes/subprocess",      "*has not the same size*"},
+  {&test_ncm_spline_invalid_min_array_sizes,  "/array/invalid/min_sizes/subprocess",  "*min size for*"},
+  {&test_ncm_spline_invalid_x_array,          "/array/invalid/x/subprocess",          "*'a' should not be NULL*"},
+  {&test_ncm_spline_invalid_y_array,          "/array/invalid/y/subprocess",          "*'a' should not be NULL*"},
+  {&test_ncm_spline_invalid_xy_array,         "/array/invalid/xy/subprocess",         "*'a' should not be NULL*"},
+  {NULL, NULL, NULL}
 };
 
 TestNcmSplineFunc _test_ncm_spline_tests[] = {
@@ -1614,7 +1622,7 @@ test_ncm_spline_invalid_array_sizes (TestNcmSpline *test, gconstpointer pdata)
   GArray *y = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), test->nknots + 1);
 
   g_array_set_size (x, test->nknots);
-  g_array_set_size (x, test->nknots + 1);
+  g_array_set_size (y, test->nknots + 1);
 
   NcmSpline *s = ncm_spline_new_array (test->s_base, x, y, FALSE);
 
@@ -1682,6 +1690,7 @@ test_ncm_spline_traps (TestNcmSpline *test, gconstpointer pdata)
 
     g_test_trap_subprocess (tname, 0, 0);
     g_test_trap_assert_failed ();
+    g_test_trap_assert_stderr (_test_ncm_spline_traps[i].stderr_pattern);
     g_free (tname);
   }
 }
