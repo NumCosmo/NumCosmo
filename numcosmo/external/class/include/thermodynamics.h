@@ -621,11 +621,11 @@ extern "C" {
 
 //@{
 
-#define _m_e_ 9.10938215e-31  /**< electron mass in Kg */
-#define _m_p_ 1.672621637e-27 /**< proton mass in Kg */
-#define _m_H_ 1.673575e-27    /**< Hydrogen mass in Kg */
-#define _not4_ 3.9715         /**< Helium to Hydrogen mass ratio */
-#define _sigma_ 6.6524616e-29 /**< Thomson cross-section in m^2 */
+#define _m_e_ (ncm_c_mass_e ())               /**< 9.10938215e-31 electron mass in Kg */
+#define _m_p_ (ncm_c_mass_p ())               /**< 1.672621637e-27 proton mass in Kg */
+#define _m_H_ (ncm_c_mass_1H ())              /**< 1.673575e-27 Hydrogen mass in Kg */
+#define _not4_ (ncm_c_mass_ratio_4He_1H ())   /**< 3.9715 Helium to Hydrogen mass ratio */
+#define _sigma_ (ncm_c_thomson_cs ())         /**< 6.6524616e-29 Thomson cross-section in m^2 */
 
 //@}
 
