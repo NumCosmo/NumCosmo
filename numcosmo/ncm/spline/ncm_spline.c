@@ -787,6 +787,7 @@ static guint _ncm_spline_get_index_no_stride_accel (const NcmSpline *s, const gd
 static guint _ncm_spline_get_index_no_stride (const NcmSpline *s, const gdouble x);
 static guint _ncm_spline_get_index_stride_accel (const NcmSpline *s, const gdouble x);
 static guint _ncm_spline_get_index_stride (const NcmSpline *s, const gdouble x);
+static inline guint _ncm_spline_bucket_of (const gdouble x, const gdouble x_min, const gdouble one_over_dx, const guint n_buckets);
 
 /**
  * ncm_spline_post_prepare:
@@ -801,34 +802,51 @@ ncm_spline_post_prepare (NcmSpline *s)
 {
   NcmSplinePrivate * const self = ncm_spline_get_instance_private (s);
   NcmVector *xv                 = self->xv;
-  const guint n_buckets         = (guint) (self->len - 1);
-  const gdouble x_min           = ncm_vector_get (xv, 0);
-  const gdouble x_max           = ncm_vector_get (xv, self->len - 1);
+  const gsize len               = self->len;
+  const guint n_buckets         = (guint) (len - 1);
+  const gdouble *x              = ncm_vector_data (xv);
+  const gsize xs                = ncm_vector_stride (xv);
+  const gdouble x_min           = x[0];
+  const gdouble x_max           = x[(len - 1) * xs];
   const gdouble dx              = (x_max - x_min) / n_buckets;
-  guint i                       = 0;
-  guint j                       = 0;
+  const gdouble one_over_dx     = 1.0 / dx;
+  gsize run                     = 0;
+  gsize *bucket;
+  guint i;
+  gsize m;
 
   g_array_set_size (self->bucket, n_buckets + 1);
+  bucket            = &g_array_index (self->bucket, gsize, 0);
   self->bucket_dx   = dx;
-  self->one_over_dx = 1.0 / dx;
+  self->one_over_dx = one_over_dx;
   self->x_min       = x_min;
   self->x_max       = x_max;
-  self->start_right = self->len - 1;
-  self->last_poly   = self->len - 2;
+  self->start_right = len - 1;
+  self->last_poly   = len - 2;
   self->x_data      = ncm_vector_data (xv);
-  self->stride      = ncm_vector_stride (xv);
+  self->stride      = xs;
 
+  /*
+   * The table entry bucket[i], i < n_buckets, is the largest m with b (x_m) < i, and 0 for
+   * i = 0, where b is the bucket _ncm_spline_bucket_of() returns. The lookup computes b (x)
+   * with the same function, and b is non-decreasing in x, so knots with b (x_m) < b (x) lie
+   * below x and knots with b (x_m) > b (x) above it: bucket[b (x)] and bucket[b (x) + 1]
+   * bracket the interval of x. In increasing m, bucket[b (x_m) + 1] = m keeps the largest m
+   * per bucket and the running maximum gives the table, with no branch on the knots.
+   */
   for (i = 0; i <= n_buckets; i++)
+    bucket[i] = 0;
+
+  for (m = 1; m < len; m++)
+    bucket[_ncm_spline_bucket_of (x[m * xs], x_min, one_over_dx, n_buckets) + 1] = m;
+
+  for (i = 0; i < n_buckets; i++)
   {
-    gdouble x_bucket = x_min + i * dx;
-
-    while ((j < self->len - 1) && (ncm_vector_get (xv, j + 1) < x_bucket))
-      j++;
-
-    g_array_index (self->bucket, gsize, i) = j;
+    run       = MAX (run, bucket[i]);
+    bucket[i] = run;
   }
 
-  g_array_index (self->bucket, gsize, n_buckets) = self->len - 2;
+  bucket[n_buckets] = len - 2;
 
   if (ncm_vector_stride (self->xv) == 1)
   {
@@ -1110,11 +1128,7 @@ _ncm_spline_get_index_no_stride (const NcmSpline *s, const gdouble x)
     return self->last_poly;
 
   {
-    const guint n_buckets = self->bucket->len - 1;
-    guint i_bucket        = (guint) ((x - self->x_min) * self->one_over_dx);
-
-    if (i_bucket >= n_buckets)
-      i_bucket = n_buckets - 1;
+    const guint i_bucket = _ncm_spline_bucket_of (x, self->x_min, self->one_over_dx, self->bucket->len - 1);
 
     left  = g_array_index (self->bucket, gsize, i_bucket);
     right = g_array_index (self->bucket, gsize, i_bucket + 1);
@@ -1149,11 +1163,7 @@ _ncm_spline_get_index_stride (const NcmSpline *s, const gdouble x)
 
   if (TRUE)
   {
-    const guint n_buckets = self->bucket->len - 1;
-    guint i_bucket        = (guint) ((x - self->x_min) * self->one_over_dx);
-
-    if (i_bucket >= n_buckets)
-      i_bucket = n_buckets - 1;
+    const guint i_bucket = _ncm_spline_bucket_of (x, self->x_min, self->one_over_dx, self->bucket->len - 1);
 
     left  = g_array_index (self->bucket, gsize, i_bucket);
     right = g_array_index (self->bucket, gsize, i_bucket + 1);
@@ -1163,6 +1173,19 @@ _ncm_spline_get_index_stride (const NcmSpline *s, const gdouble x)
     return left;
 
   return _ncm_spline_bsearch_stride (self->x_data, self->stride, x, left, right + 1);
+}
+
+/*
+ * Returns the bucket of x >= x_min, floor ((x - x_min) / dx) capped at n_buckets - 1. The
+ * table of ncm_spline_post_prepare() and the lookups both call it, so both compute the bucket
+ * with the same rounding.
+ */
+static inline guint
+_ncm_spline_bucket_of (const gdouble x, const gdouble x_min, const gdouble one_over_dx, const guint n_buckets)
+{
+  const guint i_bucket = (guint) ((x - x_min) * one_over_dx);
+
+  return (i_bucket >= n_buckets) ? n_buckets - 1 : i_bucket;
 }
 
 /**

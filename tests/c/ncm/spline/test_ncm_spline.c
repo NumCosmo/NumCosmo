@@ -108,6 +108,7 @@ static void _test_ncm_spline_get_index_worker (NcmSpline *s, NcmVector *xv, NcmV
 
 static void test_ncm_spline_cubic_notaknot_extrapolates (void);
 static void test_ncm_spline_cubic_notaknot_cubic (void);
+static void test_ncm_spline_get_index_tables (void);
 static void test_ncm_spline_gsl_domain_nan (void);
 static void test_ncm_spline_integ_reversed (void);
 static void test_ncm_spline_curvature_norms (void);
@@ -192,6 +193,7 @@ main (gint argc, gchar *argv[])
                               "spline_gsl/steffen");
   g_test_add_func ("/ncm/spline_cubic_notaknot/extrapolates", &test_ncm_spline_cubic_notaknot_extrapolates);
   g_test_add_func ("/ncm/spline_cubic_notaknot/cubic", &test_ncm_spline_cubic_notaknot_cubic);
+  g_test_add_func ("/ncm/spline/get_index/tables", &test_ncm_spline_get_index_tables);
   g_test_add_func ("/ncm/spline_gsl/domain_nan", &test_ncm_spline_gsl_domain_nan);
   g_test_add_func ("/ncm/spline/integ_reversed", &test_ncm_spline_integ_reversed);
   g_test_add_func ("/ncm/spline/curvature_norms", &test_ncm_spline_curvature_norms);
@@ -2135,6 +2137,132 @@ test_ncm_spline_cubic_notaknot_cubic (void)
     ncm_spline_free (s);
     ncm_vector_free (xv);
     ncm_vector_free (yv);
+  }
+}
+
+static guint
+_test_ncm_spline_ref_index (const gdouble *x, const gsize xs, const guint len, const gdouble xp)
+{
+  guint lo = 0, hi = len - 1;
+
+  if (xp < x[0])
+    return 0;
+
+  if (xp >= x[(len - 1) * xs])
+    return len - 2;
+
+  while (hi - lo > 1)
+  {
+    const guint mid = (lo + hi) / 2;
+
+    if (x[mid * xs] <= xp)
+      lo = mid;
+    else
+      hi = mid;
+  }
+
+  return lo;
+}
+
+/*
+ * The interval index agrees with a binary search over the knots, for both strides, at every
+ * knot, one ulp around it, midpoints and random points. The knot sets are uniform (kind 0, on
+ * the bucket edges up to rounding), integer, random, clustered, uniform at offset 1e9 with
+ * spacing 1e-6 (rounding comparable to the spacing), and one ulp above and below the bucket
+ * edges x_min + i dx (kinds 5 and 6), where a bucket off by one gives a wrong index.
+ */
+static void
+test_ncm_spline_get_index_tables (void)
+{
+  const guint len = 2001;
+  guint kind, stride;
+
+  for (kind = 0; kind < 7; kind++)
+  {
+    for (stride = 1; stride <= 2; stride++)
+    {
+      gdouble *xy   = g_new0 (gdouble, 2 * len * stride);
+      NcmVector *xv = ncm_vector_new_data_static (xy, len, stride);
+      NcmVector *yv = ncm_vector_new_data_static (xy + len * stride, len, stride);
+      NcmSpline *s;
+      const gdouble *x;
+      guint i;
+
+      for (i = 0; i < len; i++)
+      {
+        const gdouble u = i / (len - 1.0);
+        gdouble xi;
+
+        switch (kind)
+        {
+          case 0:
+            xi = -1.7 + i * (4.8 / (len - 1.0));
+            break;
+          case 1:
+            xi = i;
+            break;
+          case 2:
+            xi = (i == 0) ? 0.3 : ncm_vector_get (xv, i - 1) + g_test_rand_double_range (0.05, 2.0);
+            break;
+          case 3:
+            xi = 0.5 + 0.5 * tanh (8.0 * (u - 0.37)) + 0.01 * u;
+            break;
+          case 4:
+            xi = 1.0e9 + 1.0e-6 * i;
+            break;
+          default:
+          {
+            const gdouble a  = -1.3;
+            const gdouble b  = 2.9;
+            const gdouble dx = (b - a) / (len - 1);
+
+            if (i == 0)
+              xi = a;
+            else if (i == len - 1)
+              xi = b;
+            else
+              xi = nextafter (a + i * dx, (kind == 5) ? G_MAXDOUBLE : -G_MAXDOUBLE);
+
+            break;
+          }
+        }
+
+        ncm_vector_set (xv, i, xi);
+        ncm_vector_set (yv, i, sin (u));
+      }
+
+      s = NCM_SPLINE (ncm_spline_cubic_notaknot_new_full (xv, yv, TRUE));
+      x = ncm_vector_data (xv);
+
+      for (i = 0; i < len; i++)
+      {
+        const gdouble xi    = x[i * stride];
+        const gdouble xp[3] = {xi, nextafter (xi, -G_MAXDOUBLE), nextafter (xi, G_MAXDOUBLE)};
+        guint l;
+
+        for (l = 0; l < 3; l++)
+          g_assert_cmpuint (ncm_spline_get_index (s, xp[l]), ==, _test_ncm_spline_ref_index (x, stride, len, xp[l]));
+
+        if (i + 1 < len)
+        {
+          const gdouble xm = 0.5 * (xi + x[(i + 1) * stride]);
+
+          g_assert_cmpuint (ncm_spline_get_index (s, xm), ==, _test_ncm_spline_ref_index (x, stride, len, xm));
+        }
+      }
+
+      for (i = 0; i < 10000; i++)
+      {
+        const gdouble xr = g_test_rand_double_range (x[0], x[(len - 1) * stride]);
+
+        g_assert_cmpuint (ncm_spline_get_index (s, xr), ==, _test_ncm_spline_ref_index (x, stride, len, xr));
+      }
+
+      ncm_spline_free (s);
+      ncm_vector_free (xv);
+      ncm_vector_free (yv);
+      g_free (xy);
+    }
   }
 }
 
