@@ -1848,8 +1848,8 @@ def test_adaptive_midpoint_all_points_old_after() -> None:
 def test_adaptive_midpoint_auto_bootstrap_few_samples() -> None:
     """Test that adaptive_midpoint when starting with <6 samples.
 
-    The cubic notaknot spline requires at least 6 samples, but adaptive_midpoint
-    should automatically bootstrap from any number >= 2 by adding midpoints.
+    adaptive_midpoint starts from 6 samples and reaches them from any number >= 2
+    by adding midpoints.
     """
 
     def f(x: float, y: Ncm.Vector) -> None:
@@ -1858,7 +1858,7 @@ def test_adaptive_midpoint_auto_bootstrap_few_samples() -> None:
     fss = Ncm.FunctionSampleSet.new(1)
     base_spline = Ncm.SplineCubicNotaknot.new()
 
-    # Start with only 3 samples (less than the 6 required for cubic notaknot)
+    # Start with only 3 samples (fewer than the 6 adaptive_midpoint starts from)
     for x in [0.0, math.pi, 2.0 * math.pi]:
         fss.add_func(x, f)
 

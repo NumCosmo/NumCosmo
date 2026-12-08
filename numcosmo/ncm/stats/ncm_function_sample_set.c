@@ -92,6 +92,7 @@
 #include "build_cfg.h"
 
 #include "ncm/stats/ncm_function_sample_set.h"
+#include "ncm/spline/ncm_spline_func_private.h"
 #include "ncm/core/ncm_cfg.h"
 
 enum
@@ -1883,8 +1884,9 @@ static void _ncm_function_sample_set_flag_same_width_right (GList *node, const g
  *
  * Refines @fss by midpoint insertion, starting from its old samples (see
  * ncm_function_sample_set_mark_all_old()): the refinement tests each new point against
- * the spline of the old ones. A set with fewer than 6 samples (the cubic not-a-knot
- * minimum) first receives midpoints as old points until it has 6; fewer than 2 aborts. Then, on each iteration, every interval with interval_ok below
+ * the spline of the old ones. A set with fewer than 6 samples first receives midpoints as
+ * old points until it has 6, whatever the minimum size of @base_spline; fewer than 2 aborts.
+ * Then, on each iteration, every interval with interval_ok below
  * @min_pass_threshold receives its midpoint (evaluated with @f), and
  * ncm_function_sample_set_refine() tests the new points. The process stops when every
  * interval reaches @min_pass_threshold, or after @max_iter iterations with a message
@@ -1958,9 +1960,7 @@ ncm_function_sample_set_adaptive_midpoint_full (NcmFunctionSampleSet     *fss,
   guint n_failed       = 0;
   guint iteration;
 
-  /* The Cubic not-a-knot spline requires at least 6 samples.
-   * If we have fewer but at least 2, add midpoints until we reach 6.
-   */
+  /* Start from NCM_SPLINE_FUNC_START_KNOTS samples: from at least 2, add midpoints until then. */
   {
     const guint nsamples = ncm_function_sample_set_get_nsamples (fss);
 
@@ -1968,10 +1968,9 @@ ncm_function_sample_set_adaptive_midpoint_full (NcmFunctionSampleSet     *fss,
       g_error ("Adaptive ncm_function_sample_set_adaptive_midpoint: "
                "need at least 2 samples, got %u", nsamples);
 
-    if (nsamples < 6)
+    if (nsamples < NCM_SPLINE_FUNC_START_KNOTS)
     {
-      /* Add midpoints to reach at least 6 samples */
-      while (ncm_function_sample_set_get_nsamples (fss) < 6)
+      while (ncm_function_sample_set_get_nsamples (fss) < NCM_SPLINE_FUNC_START_KNOTS)
       {
         NcmFunctionSampleSetIter it_s;
         NcmFunctionSampleSetIter *it = &it_s;

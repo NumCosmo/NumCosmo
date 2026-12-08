@@ -106,6 +106,7 @@ void test_ncm_spline_traps (TestNcmSpline *test, gconstpointer pdata);
 static void _test_ncm_spline_get_index_worker (NcmSpline *s, NcmVector *xv, NcmVector *yv, const guint size);
 
 static void test_ncm_spline_cubic_notaknot_extrapolates (void);
+static void test_ncm_spline_cubic_notaknot_cubic (void);
 static void test_ncm_spline_gsl_domain_nan (void);
 static void test_ncm_spline_integ_reversed (void);
 static void test_ncm_spline_curvature_norms (void);
@@ -189,6 +190,7 @@ main (gint argc, gchar *argv[])
                               &test_ncm_spline_free_empty,
                               "spline_gsl/steffen");
   g_test_add_func ("/ncm/spline_cubic_notaknot/extrapolates", &test_ncm_spline_cubic_notaknot_extrapolates);
+  g_test_add_func ("/ncm/spline_cubic_notaknot/cubic", &test_ncm_spline_cubic_notaknot_cubic);
   g_test_add_func ("/ncm/spline_gsl/domain_nan", &test_ncm_spline_gsl_domain_nan);
   g_test_add_func ("/ncm/spline/integ_reversed", &test_ncm_spline_integ_reversed);
   g_test_add_func ("/ncm/spline/curvature_norms", &test_ncm_spline_curvature_norms);
@@ -2057,6 +2059,54 @@ test_ncm_spline_notaknot_repeated_knot_subprocess (void)
   }
 
   ncm_spline_cubic_notaknot_new_full (xv, yv, TRUE);
+}
+
+static gdouble
+_test_ncm_spline_cubic_poly (const gdouble x)
+{
+  return 2.0 + x * (1.0 + x * (-0.5 + 0.1 * x));
+}
+
+/* From four knots on, nonuniform and in strided vectors, the spline is the cubic through them. */
+static void
+test_ncm_spline_cubic_notaknot_cubic (void)
+{
+  const guint sizes[] = {4, 5, 6, 9};
+  guint k;
+
+  for (k = 0; k < G_N_ELEMENTS (sizes); k++)
+  {
+    const guint n = sizes[k];
+    gdouble xy[2 * 9];
+    NcmVector *xv = ncm_vector_new_data_static (xy, n, 2);
+    NcmVector *yv = ncm_vector_new_data_static (xy + 1, n, 2);
+    NcmSpline *s;
+    gdouble x0, x1;
+    guint i;
+
+    for (i = 0; i < n; i++)
+    {
+      const gdouble x = i + 0.25 * sin (3.0 * i);
+
+      ncm_vector_set (xv, i, x);
+      ncm_vector_set (yv, i, _test_ncm_spline_cubic_poly (x));
+    }
+
+    s  = NCM_SPLINE (ncm_spline_cubic_notaknot_new_full (xv, yv, TRUE));
+    x0 = ncm_vector_get (xv, 0);
+    x1 = ncm_vector_get (xv, n - 1);
+
+    for (i = 0; i <= 200; i++)
+    {
+      const gdouble x = x0 + (x1 - x0) * i / 200.0;
+
+      ncm_assert_cmpdouble_e (ncm_spline_eval (s, x), ==, _test_ncm_spline_cubic_poly (x), 1.0e-14, 0.0);
+    }
+
+    ncm_spline_free (s);
+    ncm_vector_free (xv);
+    ncm_vector_free (yv);
+  }
 }
 
 /* After ncm_spline_cubic_d2_set_d2 the spline reproduces x^3 from its values and second derivatives */

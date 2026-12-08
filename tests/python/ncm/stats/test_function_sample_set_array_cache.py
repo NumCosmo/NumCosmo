@@ -22,7 +22,7 @@ def test_array_cache_multiple_points_between_knots() -> None:
     fss = Ncm.FunctionSampleSet.new(2)
     base_spline = Ncm.SplineCubicNotaknot.new()
 
-    # Add initial points (at least 6 for cubic notaknot)
+    # Add initial points (at least 4 for cubic notaknot)
     for x in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]:
         y = Ncm.Vector.new(2)
         y.set(0, x**2)
@@ -92,7 +92,7 @@ def test_array_cache_add_points_at_beginning() -> None:
     fss = Ncm.FunctionSampleSet.new(2)
     base_spline = Ncm.SplineCubicNotaknot.new()
 
-    # Add initial points starting at x=10 (at least 6 for cubic notaknot)
+    # Add initial points starting at x=10 (at least 4 for cubic notaknot)
     for x in [10.0, 12.0, 14.0, 16.0, 18.0, 20.0]:
         y = Ncm.Vector.new(2)
         y.set(0, x)
@@ -185,7 +185,7 @@ def test_array_cache_multiple_sequential_conversions() -> None:
     fss = Ncm.FunctionSampleSet.new(3)
     base_spline = Ncm.SplineCubicNotaknot.new()
 
-    # Start with minimal points (at least 6 for cubic notaknot)
+    # Start with minimal points (at least 4 for cubic notaknot)
     for x in [0.0, 2.0, 4.0, 6.0, 8.0, 10.0]:
         y = Ncm.Vector.new(3)
         y.set(0, x)
@@ -263,7 +263,7 @@ def test_array_cache_with_iterator_insertions() -> None:
     fss = Ncm.FunctionSampleSet.new(2)
     base_spline = Ncm.SplineCubicNotaknot.new()
 
-    # Add initial sparse grid (at least 6 for cubic notaknot)
+    # Add initial sparse grid (at least 4 for cubic notaknot)
     for x in [0.0, 2.0, 4.0, 6.0, 8.0, 10.0]:
         y = Ncm.Vector.new(2)
         y.set(0, math.sin(x))

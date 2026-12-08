@@ -60,7 +60,7 @@ def test_auto_range_gaussian_boundary_extension() -> None:
     abstol = 1e-8  # Absolute tolerance for internal refinement
     max_iterations = 20  # Safety limit
 
-    # Initialize with at least 6 knots for cubic notaknot
+    # Initialize with at least 4 knots for cubic notaknot
     initial_knots = np.linspace(x_min, x_max, 8)
     for x in initial_knots:
         y = Ncm.Vector.new(1)
