@@ -32,7 +32,12 @@
 #include <math.h>
 #include <glib.h>
 #include <glib-object.h>
+#include <string.h>
 #include <gsl/gsl_sf_gamma.h>
+#include <gsl/gsl_bspline.h>
+#include <gsl/gsl_linalg.h>
+
+#include "ncm/spline/ncm_bspline_private.h"
 
 /* The Gaussian of the accuracy table in the NcmSplineBSpline docs */
 #define GAUSS_MU 1200.0
@@ -55,6 +60,16 @@ static void test_ncm_spline_bspline_tol_unreachable (void);
 static void test_ncm_spline_bspline_tol_unreachable_subprocess (void);
 static void test_ncm_spline_bspline_min_size (void);
 static void test_ncm_spline_bspline_min_size_subprocess (void);
+static void test_ncm_spline_bspline_polynomial (void);
+static void test_ncm_spline_bspline_gsl_reference (void);
+static void test_ncm_spline_bspline_band_lu_lapack (void);
+static void test_ncm_spline_bspline_end_knot_limit (void);
+static void test_ncm_spline_bspline_extrap_factor (void);
+static void test_ncm_spline_bspline_band_lu_full_band (void);
+static void test_ncm_spline_bspline_band_lu_zero_pivot (void);
+static void test_ncm_spline_bspline_large (void);
+static void test_ncm_spline_bspline_not_increasing (void);
+static void test_ncm_spline_bspline_not_increasing_subprocess (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -81,6 +96,18 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/spline_bspline/tol_unreachable/subprocess", &test_ncm_spline_bspline_tol_unreachable_subprocess);
   g_test_add_func ("/ncm/spline_bspline/min_size", &test_ncm_spline_bspline_min_size);
   g_test_add_func ("/ncm/spline_bspline/min_size/subprocess", &test_ncm_spline_bspline_min_size_subprocess);
+  g_test_add_func ("/ncm/spline_bspline/polynomial", &test_ncm_spline_bspline_polynomial);
+  g_test_add_func ("/ncm/spline_bspline/gsl_reference", &test_ncm_spline_bspline_gsl_reference);
+#if defined (HAVE_LAPACK) && defined (HAVE_DGBTRF_) && defined (HAVE_DGBTRS_)
+  g_test_add_func ("/ncm/spline_bspline/band_lu_lapack", &test_ncm_spline_bspline_band_lu_lapack);
+#endif /* defined (HAVE_LAPACK) && defined (HAVE_DGBTRF_) && defined (HAVE_DGBTRS_) */
+  g_test_add_func ("/ncm/spline_bspline/end_knot_limit", &test_ncm_spline_bspline_end_knot_limit);
+  g_test_add_func ("/ncm/spline_bspline/extrap_factor", &test_ncm_spline_bspline_extrap_factor);
+  g_test_add_func ("/ncm/spline_bspline/band_lu_full_band", &test_ncm_spline_bspline_band_lu_full_band);
+  g_test_add_func ("/ncm/spline_bspline/band_lu_zero_pivot", &test_ncm_spline_bspline_band_lu_zero_pivot);
+  g_test_add_func ("/ncm/spline_bspline/large", &test_ncm_spline_bspline_large);
+  g_test_add_func ("/ncm/spline_bspline/not_increasing", &test_ncm_spline_bspline_not_increasing);
+  g_test_add_func ("/ncm/spline_bspline/not_increasing/subprocess", &test_ncm_spline_bspline_not_increasing_subprocess);
 
   g_test_run ();
 }
@@ -138,6 +165,39 @@ _max_midpoint_error (NcmSpline *s)
   }
 
   return err;
+}
+
+/* The polynomial p(x) = sum_j (-1)^j x^j / (j + 1) of degree d, its derivative of order m
+ * and its integral over [a, b] */
+static gdouble
+_poly (const guint d, const guint m, const gdouble x)
+{
+  gdouble res = 0.0;
+  guint j, q;
+
+  for (j = m; j <= d; j++)
+  {
+    gdouble f = ((j % 2) ? -1.0 : 1.0) / (j + 1.0);
+
+    for (q = 0; q < m; q++)
+      f *= j - q;
+
+    res += f * gsl_pow_uint (x, j - m);
+  }
+
+  return res;
+}
+
+static gdouble
+_poly_integ (const guint d, const gdouble a, const gdouble b)
+{
+  gdouble res = 0.0;
+  guint j;
+
+  for (j = 0; j <= d; j++)
+    res += ((j % 2) ? -1.0 : 1.0) / gsl_pow_2 (j + 1.0) * (gsl_pow_uint (b, j + 1) - gsl_pow_uint (a, j + 1));
+
+  return res;
 }
 
 static void
@@ -418,7 +478,7 @@ test_ncm_spline_bspline_release_workspace (void)
     ncm_vector_free (b_ref);
   }
 
-  /* Release again with the GSL workspace recreated by the derivative */
+  /* Release again after the derivatives and the integral */
   ncm_spline_bspline_release_workspace (NCM_SPLINE_BSPLINE (s));
   g_assert_cmpfloat (ncm_spline_eval (s, x), ==, ncm_spline_eval (ref, x));
 
@@ -539,6 +599,48 @@ test_ncm_spline_bspline_tol (void)
     g_assert_cmpfloat (err, <=, cases[c].reltol);
     ncm_assert_cmpdouble_e (ncm_spline_bspline_get_achieved_error (sbs), ==, err, 0.5, 0.0);
 
+    /*
+     * The selection keeps the fit of the selected order: the spline of that order on the
+     * same samples, up to the rounding of two compiled copies of the fit, also when
+     * prepared again. Differences relative to the largest value, derivative or integral
+     * over the points. Measured: equal bits without fused multiply-add; with
+     * -march=x86-64-v3, where the copy for the first candidate order is compiled for that
+     * constant, 2.1e-15, 6.6e-14 and 1.5e-16. The fit of order + 2 differs by the achieved
+     * error, 2.7e-11 or more in four of the cases.
+     */
+    {
+      NcmSpline *fixed     = _new_gauss (cases[c].order, cases[c].n);
+      gdouble scale[3]     = {0.0, 0.0, 0.0};
+      const gdouble tol[3] = {1.0e-13, 1.0e-12, 1.0e-14};
+      guint pass, i;
+
+      for (i = 0; i <= 44; i++)
+      {
+        const gdouble x = GAUSS_XF * (i - 2.0) / 40.0;
+
+        scale[0] = GSL_MAX (scale[0], fabs (ncm_spline_eval (fixed, x)));
+        scale[1] = GSL_MAX (scale[1], fabs (ncm_spline_eval_deriv (fixed, x)));
+        scale[2] = GSL_MAX (scale[2], fabs (ncm_spline_eval_integ (fixed, 0.0, x)));
+      }
+
+      for (pass = 0; pass < 2; pass++)
+      {
+        for (i = 0; i <= 44; i++)
+        {
+          const gdouble x = GAUSS_XF * (i - 2.0) / 40.0;
+
+          ncm_assert_cmpdouble_e (ncm_spline_eval (s, x), ==, ncm_spline_eval (fixed, x), 0.0, tol[0] * scale[0]);
+          ncm_assert_cmpdouble_e (ncm_spline_eval_deriv (s, x), ==, ncm_spline_eval_deriv (fixed, x), 0.0, tol[1] * scale[1]);
+          ncm_assert_cmpdouble_e (ncm_spline_eval_integ (s, 0.0, x), ==, ncm_spline_eval_integ (fixed, 0.0, x), 0.0, tol[2] * scale[2]);
+        }
+
+        ncm_spline_prepare (s);
+        g_assert_cmpuint (ncm_spline_bspline_get_order (sbs), ==, cases[c].order);
+      }
+
+      ncm_spline_free (fixed);
+    }
+
     ncm_spline_free (s);
   }
 
@@ -585,5 +687,535 @@ test_ncm_spline_bspline_min_size_subprocess (void)
   NcmSpline *s = NCM_SPLINE (ncm_spline_bspline_new (8));
 
   _fill_gauss (s, 5, TRUE);
+}
+
+/*
+ * A spline of order k reproduces every polynomial of degree k - 1, so its value, its
+ * derivatives of orders 1 to k - 1 and its integrals are the polynomial's up to rounding,
+ * inside and outside the knots, and its derivative of order k is zero. Samples uniform on
+ * [0.3, 2], n from k (one span) to k + 7, every order. The error grows with the order, the
+ * derivative order and the number of samples: measured at most 1.3e-8 relative for the
+ * derivatives (order 10, n = 17, ninth derivative) and 8.4e-10 for the integrals. With
+ * k + 50 samples, inside the knots only: measured 1.7e-15 for the value and 2.0e-15 for
+ * the integral.
+ */
+static void
+test_ncm_spline_bspline_polynomial (void)
+{
+  const gdouble xs[]      = {-0.2, 0.3, 0.55, 1.0, 1.333, 2.0, 2.4};
+  const gdouble lims[][2] = {
+    {
+      0.3, 2.0
+    }, {
+      0.5, 0.51
+    }, {
+      -0.5, 2.5
+    }, {
+      1.1, 1.9
+    }, {
+      2.1, 3.0
+    }, {
+      -1.0, 0.0
+    }
+  };
+  const guint extra[] = {0, 1, 7, 50};
+  guint k, e;
+
+  for (k = 2; k <= NCM_SPLINE_BSPLINE_MAX_ORDER; k++)
+  {
+    for (e = 0; e < G_N_ELEMENTS (extra); e++)
+    {
+      const guint n         = k + extra[e];
+      const gboolean inside = (extra[e] > 7);
+      NcmVector *xv         = ncm_vector_new (n);
+      NcmVector *yv         = ncm_vector_new (n);
+      NcmSplineBSpline *sbs;
+      NcmSpline *s;
+      NcmBSpline *bs;
+      const gdouble *t, *c;
+      guint i, m;
+
+      for (i = 0; i < n; i++)
+      {
+        const gdouble x = 0.3 + 1.7 * i / (n - 1.0);
+
+        ncm_vector_set (xv, i, x);
+        ncm_vector_set (yv, i, _poly (k - 1, 0, x));
+      }
+
+      sbs = ncm_spline_bspline_new_full (k, xv, yv, TRUE);
+      s   = NCM_SPLINE (sbs);
+      bs  = ncm_spline_bspline_dup_bspline (sbs);
+      t   = ncm_vector_const_data (ncm_bspline_peek_knots (bs));
+      c   = ncm_vector_const_data (ncm_bspline_peek_control_points (bs));
+
+      for (i = 0; i < G_N_ELEMENTS (xs); i++)
+      {
+        const gdouble x = xs[i];
+
+        if (inside && ((x < 0.3) || (x > 2.0)))
+          continue;
+
+        if (inside)
+        {
+          ncm_assert_cmpdouble_e (ncm_spline_eval (s, x), ==, _poly (k - 1, 0, x), 1.0e-13, 0.0);
+          continue;
+        }
+
+        ncm_assert_cmpdouble_e (ncm_spline_eval (s, x), ==, _poly (k - 1, 0, x), 1.0e-7, 1.0e-7);
+
+        for (m = 1; m < k; m++)
+          ncm_assert_cmpdouble_e (_ncm_bspline_eval_deriv (k, n, t, c, m, x), ==, _poly (k - 1, m, x), 1.0e-7, 1.0e-7);
+
+        g_assert_cmpfloat (_ncm_bspline_eval_deriv (k, n, t, c, k, x), ==, 0.0);
+        ncm_assert_cmpdouble_e (ncm_spline_eval_deriv (s, x), ==, _poly (k - 1, 1, x), 1.0e-7, 1.0e-7);
+        ncm_assert_cmpdouble_e (ncm_spline_eval_deriv2 (s, x), ==, _poly (k - 1, 2, x), 1.0e-7, 1.0e-7);
+        ncm_assert_cmpdouble_e (ncm_spline_eval_deriv_nmax (s, x), ==, _poly (k - 1, k - 1, x), 1.0e-7, 1.0e-7);
+      }
+
+      for (i = 0; i < G_N_ELEMENTS (lims); i++)
+      {
+        const gdouble a = lims[i][0];
+        const gdouble b = lims[i][1];
+
+        if (inside && ((a < 0.3) || (b > 2.0)))
+          continue;
+
+        ncm_assert_cmpdouble_e (ncm_spline_eval_integ (s, a, b), ==, _poly_integ (k - 1, a, b),
+                                inside ? 1.0e-13 : 1.0e-8, inside ? 0.0 : 1.0e-8);
+      }
+
+      ncm_bspline_free (bs);
+      ncm_spline_free (s);
+      ncm_vector_free (xv);
+      ncm_vector_free (yv);
+    }
+  }
+}
+
+/*
+ * Agreement with GSL's B-spline interpolation (gsl_bspline_init_interp(),
+ * gsl_bspline_col_interp(), the pivoted banded LU, gsl_bspline_calc_deriv(),
+ * gsl_bspline_calc_integ()), an independent implementation of the same method. A Gaussian
+ * on 200 uniform samples, every order. The fit: knots within 4.3e-16, control points within
+ * 5.7e-15 of the largest. The evaluation, on GSL's knots and control points: every
+ * derivative order inside the knots equal without fused multiply-add and within 3.6e-15
+ * with -march=x86-64-v3, up to 5% of the range outside within 1.0e-13, the value from the
+ * basis functions within 7.8e-16. The spline itself inside the knots: value 8.9e-16, first
+ * derivative 1.1e-13, second 2.1e-11, integral 7.8e-16. Outside the knots the spline
+ * itself is not compared: at 5% of the range its value differs from GSL's by up to 1.7e-13
+ * from the control point differences alone, since the evaluation agrees on equal control
+ * points.
+ */
+static void
+test_ncm_spline_bspline_gsl_reference (void)
+{
+  const guint n = 200;
+  guint k;
+
+  for (k = 2; k <= NCM_SPLINE_BSPLINE_MAX_ORDER; k++)
+  {
+    NcmVector *xv = ncm_vector_new (n);
+    NcmVector *yv = ncm_vector_new (n);
+    gsl_bspline_workspace *w;
+    gsl_matrix *XB;
+    gsl_vector_uint *piv;
+    gsl_vector *gc;
+    NcmSplineBSpline *sbs;
+    NcmSpline *s;
+    NcmBSpline *bs;
+    const gdouble *t, *c;
+    gdouble c_max = 0.0;
+    guint i, m;
+
+    for (i = 0; i < n; i++)
+    {
+      const gdouble x = 0.3 + 1.7 * i / (n - 1.0);
+
+      ncm_vector_set (xv, i, x);
+      ncm_vector_set (yv, i, exp (-0.5 * gsl_pow_2 ((x - 1.1) / 0.3)));
+    }
+
+    sbs = ncm_spline_bspline_new_full (k, xv, yv, TRUE);
+    s   = NCM_SPLINE (sbs);
+    bs  = ncm_spline_bspline_dup_bspline (sbs);
+    t   = ncm_vector_const_data (ncm_bspline_peek_knots (bs));
+    c   = ncm_vector_const_data (ncm_bspline_peek_control_points (bs));
+
+    {
+      gsl_vector_view gx = gsl_vector_view_array (ncm_vector_data (xv), n);
+      gsl_vector_view gy = gsl_vector_view_array (ncm_vector_data (yv), n);
+
+      w   = gsl_bspline_alloc_ncontrol (k, n);
+      XB  = gsl_matrix_alloc (n, 3 * (k - 1) + 1);
+      piv = gsl_vector_uint_alloc (n);
+      gc  = gsl_vector_alloc (n);
+
+      g_assert_cmpint (gsl_bspline_init_interp (&gx.vector, w), ==, GSL_SUCCESS);
+      g_assert_cmpint (gsl_bspline_col_interp (&gx.vector, XB, w), ==, GSL_SUCCESS);
+      g_assert_cmpint (gsl_linalg_LU_band_decomp (n, k - 1, k - 1, XB, piv), ==, GSL_SUCCESS);
+      g_assert_cmpint (gsl_linalg_LU_band_solve (k - 1, k - 1, XB, piv, &gy.vector, gc), ==, GSL_SUCCESS);
+    }
+
+    for (i = 0; i < n + k; i++)
+      ncm_assert_cmpdouble_e (t[i], ==, gsl_vector_get (w->knots, i), 1.0e-15, 0.0);
+
+    for (i = 0; i < n; i++)
+      c_max = GSL_MAX (c_max, fabs (gsl_vector_get (gc, i)));
+
+    for (i = 0; i < n; i++)
+      ncm_assert_cmpdouble_e (c[i], ==, gsl_vector_get (gc, i), 0.0, 1.0e-13 * c_max);
+
+    for (i = 0; i <= 1100; i++)
+    {
+      const gdouble x       = 0.3 + 1.7 * (i - 50.0) / 1000.0;
+      const gboolean inside = (x >= 0.3) && (x <= 2.0);
+      const gdouble *gt     = w->knots->data;
+      gdouble ref[NCM_SPLINE_BSPLINE_MAX_ORDER + 1];
+
+      /* Up to the derivative of order k, zero in both, so ref[2] is set at order 2 */
+      for (m = 0; m <= k; m++)
+      {
+        gsl_bspline_calc_deriv (x, gc, m, &ref[m], w);
+        ncm_assert_cmpdouble_e (_ncm_bspline_eval_deriv (k, n, gt, gc->data, m, x), ==, ref[m],
+                                inside ? 1.0e-13 : 1.0e-12, inside ? 1.0e-13 : 1.0e-12);
+      }
+
+      ncm_assert_cmpdouble_e (_ncm_bspline_eval (k, n, gt, gc->data, x), ==, ref[0], 4.0e-15, 4.0e-15);
+
+      if (inside)
+      {
+        ncm_assert_cmpdouble_e (ncm_spline_eval (s, x), ==, ref[0], 1.0e-13, 1.0e-13);
+        ncm_assert_cmpdouble_e (ncm_spline_eval_deriv (s, x), ==, ref[1], 1.0e-12, 1.0e-12);
+        ncm_assert_cmpdouble_e (ncm_spline_eval_deriv2 (s, x), ==, ref[2], 1.0e-10, 1.0e-10);
+      }
+    }
+
+    for (i = 0; i < 20; i++)
+    {
+      const gdouble a = 0.3 + 1.7 * i / 23.0;
+      const gdouble b = 0.3 + 1.7 * (i + 3.3) / 23.0;
+      gdouble ref;
+
+      gsl_bspline_calc_integ (a, b, gc, &ref, w);
+      ncm_assert_cmpdouble_e (ncm_spline_eval_integ (s, a, b), ==, ref, 1.0e-14, 0.0);
+    }
+
+    gsl_bspline_free (w);
+    gsl_matrix_free (XB);
+    gsl_vector_uint_free (piv);
+    gsl_vector_free (gc);
+    ncm_bspline_free (bs);
+    ncm_spline_free (s);
+    ncm_vector_free (xv);
+    ncm_vector_free (yv);
+  }
+}
+
+/*
+ * The LU factorization without pivoting of the collocation matrix solves the system as
+ * accurately as LAPACK's pivoted banded LU (DGBTRF/DGBTRS) on the same matrix: 2000 samples,
+ * uniform on [0.3, 2] or geometric on [1e-3, 1e3], every order. LAPACK swaps rows from
+ * order 6 on. Measured: residuals at most 2.6 epsilon max |y| for both, solutions differ by
+ * at most 4.8e-14 of the largest.
+ */
+static void
+test_ncm_spline_bspline_band_lu_lapack (void)
+{
+  const gsize n = 2000;
+  guint grid, k;
+
+  for (grid = 0; grid < 2; grid++)
+  {
+    for (k = 2; k <= NCM_SPLINE_BSPLINE_MAX_ORDER; k++)
+    {
+      const gsize p    = k - 1;
+      const gsize ldab = _NCM_BSPLINE_BAND_LDAB (k);
+      gdouble *x       = g_new (gdouble, n);
+      gdouble *y       = g_new (gdouble, n);
+      gdouble *t       = g_new (gdouble, n + k);
+      gdouble *A       = g_new (gdouble, n * ldab);
+      gdouble *ab_own  = g_new (gdouble, n * ldab);
+      gdouble *ab_lp   = g_new (gdouble, n * ldab);
+      gdouble *c_own   = g_new (gdouble, n);
+      gdouble *c_lp    = g_new (gdouble, n);
+      gint *ipiv       = g_new (gint, n);
+      gdouble y_max    = 0.0;
+      gdouble c_max    = 0.0;
+      gsize i, j;
+
+      for (i = 0; i < n; i++)
+      {
+        x[i]  = (grid == 0) ? 0.3 + 1.7 * i / (n - 1.0) : 1.0e-3 * pow (1.0e6, i / (n - 1.0));
+        y[i]  = sin (3.0 * log (x[i])) + 0.1 * x[i];
+        y_max = GSL_MAX (y_max, fabs (y[i]));
+      }
+
+      _ncm_bspline_interp_knots (k, n, x, 1, t);
+      _ncm_bspline_collocation (k, n, t, x, 1, A);
+
+      memcpy (ab_own, A, sizeof (gdouble) * n * ldab);
+      memcpy (ab_lp, A, sizeof (gdouble) * n * ldab);
+      memcpy (c_own, y, sizeof (gdouble) * n);
+      memcpy (c_lp, y, sizeof (gdouble) * n);
+
+      g_assert_cmpuint (_ncm_bspline_band_lu (n, p, ab_own), ==, 0);
+      _ncm_bspline_band_solve (n, p, ab_own, c_own);
+
+      g_assert_cmpint (ncm_lapack_dgbtrf (n, n, p, p, ab_lp, ldab, ipiv), ==, 0);
+      g_assert_cmpint (ncm_lapack_dgbtrs ('N', n, p, p, 1, ab_lp, ldab, ipiv, c_lp, n), ==, 0);
+
+      for (i = 0; i < n; i++)
+        c_max = GSL_MAX (c_max, fabs (c_lp[i]));
+
+      for (i = 0; i < n; i++)
+      {
+        const gsize j0 = (i > p) ? i - p : 0;
+        const gsize j1 = GSL_MIN (n - 1, i + p);
+        gdouble r_own  = -y[i];
+        gdouble r_lp   = -y[i];
+
+        for (j = j0; j <= j1; j++)
+        {
+          const gdouble a_ij = A[j * ldab + 2 * p + i - j];
+
+          r_own += a_ij * c_own[j];
+          r_lp  += a_ij * c_lp[j];
+        }
+
+        g_assert_cmpfloat (fabs (r_own), <=, 16.0 * GSL_DBL_EPSILON * y_max);
+        g_assert_cmpfloat (fabs (r_lp), <=, 16.0 * GSL_DBL_EPSILON * y_max);
+        ncm_assert_cmpdouble_e (c_own[i], ==, c_lp[i], 0.0, 1.0e-12 * c_max);
+      }
+
+      g_free (x);
+      g_free (y);
+      g_free (t);
+      g_free (A);
+      g_free (ab_own);
+      g_free (ab_lp);
+      g_free (c_own);
+      g_free (c_lp);
+      g_free (ipiv);
+    }
+  }
+}
+
+/*
+ * The value at an end knot is the limit of the extrapolated value to the last bit. Samples
+ * on [0, 1] and on [-1, 0], so that an end knot is 0: at the smallest subnormal distance
+ * from it every term of the Taylor expansion but the constant one underflows, and the
+ * extrapolated value is that constant.
+ */
+static void
+test_ncm_spline_bspline_end_knot_limit (void)
+{
+  const guint n = 50;
+  guint k, side;
+
+  for (k = 2; k <= NCM_SPLINE_BSPLINE_MAX_ORDER; k++)
+  {
+    for (side = 0; side < 2; side++)
+    {
+      const gdouble x_out = (side == 0) ? -GSL_DBL_MIN * GSL_DBL_EPSILON : GSL_DBL_MIN * GSL_DBL_EPSILON;
+      NcmVector *xv       = ncm_vector_new (n);
+      NcmVector *yv       = ncm_vector_new (n);
+      NcmSpline *s;
+      guint i;
+
+      for (i = 0; i < n; i++)
+      {
+        const gdouble x = i / (n - 1.0) - side;
+
+        ncm_vector_set (xv, i, x);
+        ncm_vector_set (yv, i, exp (-0.5 * gsl_pow_2 ((x - 0.1) / 0.3)) + 0.1 * x);
+      }
+
+      s = NCM_SPLINE (ncm_spline_bspline_new_full (k, xv, yv, TRUE));
+
+      g_assert_cmpfloat (x_out, !=, 0.0);
+      g_assert_cmpfloat (ncm_spline_eval (s, x_out), ==, ncm_spline_eval (s, 0.0));
+
+      ncm_spline_free (s);
+      ncm_vector_free (xv);
+      ncm_vector_free (yv);
+    }
+  }
+}
+
+/*
+ * The factor by which the extrapolation multiplies alternating changes of the samples, the
+ * one of the NcmSplineBSpline docs: by linearity it is the value outside the knots of the
+ * spline through y_i = (-1)^i. Uniform samples, 10 spacings beyond each end knot. Order 2
+ * extrapolates the last segment, 1 + 2 * 10 = 21. Measured: 1.87e5 at order 6 and 1.63e8
+ * at order 10, the same for 50, 200 and 2000 samples.
+ */
+static void
+test_ncm_spline_bspline_extrap_factor (void)
+{
+  const struct
+  {
+    guint order;
+    gdouble lo;
+    gdouble hi;
+  } cases[] = {
+    {2,  21.0 * (1.0 - 1.0e-13), 21.0 * (1.0 + 1.0e-13)},
+    {6,  1.0e5, 1.0e6},
+    {10, 1.0e8, 1.0e9},
+  };
+
+  const guint n = 50;
+  guint c, i;
+
+  for (c = 0; c < G_N_ELEMENTS (cases); c++)
+  {
+    NcmVector *xv = ncm_vector_new (n);
+    NcmVector *yv = ncm_vector_new (n);
+    NcmSpline *s;
+
+    for (i = 0; i < n; i++)
+    {
+      ncm_vector_set (xv, i, i);
+      ncm_vector_set (yv, i, (i % 2) ? -1.0 : 1.0);
+    }
+
+    s = NCM_SPLINE (ncm_spline_bspline_new_full (cases[c].order, xv, yv, TRUE));
+
+    g_assert_cmpfloat (fabs (ncm_spline_eval (s, -10.0)), >, cases[c].lo);
+    g_assert_cmpfloat (fabs (ncm_spline_eval (s, -10.0)), <, cases[c].hi);
+    g_assert_cmpfloat (fabs (ncm_spline_eval (s, n - 1.0 + 10.0)), >, cases[c].lo);
+    g_assert_cmpfloat (fabs (ncm_spline_eval (s, n - 1.0 + 10.0)), <, cases[c].hi);
+
+    ncm_spline_free (s);
+    ncm_vector_free (xv);
+    ncm_vector_free (yv);
+  }
+}
+
+/*
+ * The factorization and the solve on a matrix with every entry of the band nonzero. The
+ * collocation matrix of the averaged knots has its outermost sub- and superdiagonal equal
+ * to zero, so it does not reach the last row of each elimination step. A(i, j) = sin (i +
+ * 2 j + 1) off the diagonal and 2 p + 2 + cos (i) on it, diagonally dominant, 40 x 40, p
+ * from 1 to 9; the right-hand side is A times a known solution. Measured: at most 8.9e-16.
+ */
+static void
+test_ncm_spline_bspline_band_lu_full_band (void)
+{
+  const gsize n = 40;
+  gsize p;
+
+  for (p = 1; p < NCM_SPLINE_BSPLINE_MAX_ORDER; p++)
+  {
+    const gsize ldab = _NCM_BSPLINE_BAND_LDAB (p + 1);
+    gdouble ab[40 * 28];
+    gdouble b[40];
+    gsize i, j;
+
+    memset (ab, 0, sizeof (ab));
+
+    for (i = 0; i < n; i++)
+    {
+      const gsize j0 = (i > p) ? i - p : 0;
+      const gsize j1 = GSL_MIN (n - 1, i + p);
+
+      b[i] = 0.0;
+
+      for (j = j0; j <= j1; j++)
+      {
+        const gdouble a_ij = (i == j) ? 2.0 * p + 2.0 + cos (i) : sin (i + 2.0 * j + 1.0);
+
+        ab[j * ldab + 2 * p + i - j] = a_ij;
+        b[i]                        += a_ij * (1.0 + 0.5 * sin (0.7 * j));
+      }
+    }
+
+    g_assert_cmpuint (_ncm_bspline_band_lu (n, p, ab), ==, 0);
+    _ncm_bspline_band_solve (n, p, ab, b);
+
+    for (i = 0; i < n; i++)
+      ncm_assert_cmpdouble_e (b[i], ==, 1.0 + 0.5 * sin (0.7 * i), 1.0e-14, 0.0);
+  }
+}
+
+/*
+ * The factorization returns j + 1 for a zero or non-finite pivot in column j. Tridiagonal
+ * 4 x 4 matrices in the band storage of _NCM_BSPLINE_BAND_LDAB(2): A(i, j) is
+ * ab[4 j + 2 + i - j].
+ */
+static void
+test_ncm_spline_bspline_band_lu_zero_pivot (void)
+{
+  gdouble ab[16];
+  gsize j;
+
+  /* The identity plus A(0,1) = A(1,0) = 1: the pivot of column 1 is 1 - 1 */
+  memset (ab, 0, sizeof (ab));
+
+  for (j = 0; j < 4; j++)
+    ab[4 * j + 2] = 1.0;
+
+  ab[4 * 1 + 1] = 1.0;
+  ab[4 * 0 + 3] = 1.0;
+  g_assert_cmpuint (_ncm_bspline_band_lu (4, 1, ab), ==, 2);
+
+  /* The identity with A(3,3) = NaN */
+  memset (ab, 0, sizeof (ab));
+
+  for (j = 0; j < 4; j++)
+    ab[4 * j + 2] = 1.0;
+
+  ab[4 * 3 + 2] = NAN;
+  g_assert_cmpuint (_ncm_bspline_band_lu (4, 1, ab), ==, 4);
+}
+
+/*
+ * Memory grows linearly with the number of samples: 200000 samples of order 6 need about
+ * 30 MB, of which 26 MB are the band matrix. A workspace with an n x n matrix, as the one
+ * of gsl_bspline_alloc_ncontrol(), would need 320 GB.
+ */
+static void
+test_ncm_spline_bspline_large (void)
+{
+  const guint n = 200000;
+  NcmSpline *s  = _new_gauss (6, n);
+  NcmVector *xv = ncm_spline_peek_xv (s);
+  guint i;
+
+  for (i = 0; i < n; i += 997)
+  {
+    const gdouble x = ncm_vector_get (xv, i);
+
+    ncm_assert_cmpdouble_e (ncm_spline_eval (s, x), ==, _gauss (x), 0.0, 1.0e-14);
+  }
+
+  g_assert_cmpfloat (_max_midpoint_error (s), <, 1.0e-14);
+
+  ncm_spline_free (s);
+}
+
+/* Samples that are not strictly increasing abort the preparation; here two are equal. */
+static void
+test_ncm_spline_bspline_not_increasing (void)
+{
+  g_test_trap_subprocess ("/ncm/spline_bspline/not_increasing/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*samples are not strictly increasing*");
+}
+
+static void
+test_ncm_spline_bspline_not_increasing_subprocess (void)
+{
+  NcmVector *xv = ncm_vector_new (20);
+  NcmVector *yv = ncm_vector_new (20);
+  guint i;
+
+  for (i = 0; i < 20; i++)
+  {
+    ncm_vector_set (xv, i, (i < 10) ? i : i - 1.0);
+    ncm_vector_set (yv, i, 1.0);
+  }
+
+  ncm_spline_bspline_new_full (4, xv, yv, TRUE);
 }
 

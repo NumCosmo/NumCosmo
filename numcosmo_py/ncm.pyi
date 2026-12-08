@@ -271,6 +271,21 @@ def integrate_3dim_divonne(
     ldxgiven: int,
     xgiven: float,
 ) -> typing.Tuple[bool, float, float]: ...
+def lapack_dgbtrf(
+    m: int, n: int, kl: int, ku: int, ab: float, ldab: int, ipiv: int
+) -> int: ...
+def lapack_dgbtrs(
+    trans: int,
+    n: int,
+    kl: int,
+    ku: int,
+    nrhs: int,
+    ab: float,
+    ldab: int,
+    ipiv: int,
+    b: float,
+    ldb: int,
+) -> int: ...
 def lapack_dgeev(
     jobvl: int,
     jobvr: int,

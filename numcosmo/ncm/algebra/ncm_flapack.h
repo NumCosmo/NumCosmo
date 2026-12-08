@@ -11,6 +11,8 @@ extern void dgemm_ (const char *transa, const char *transb, const int *m, const 
 extern void dgetrf_ (int *m, int *n, double *a, int *lda, int *ipiv, int *info);
 extern void dgetrs_ (char *trans, int *n, int *nrhs, double *a, int *lda, int *ipiv, double *b, int *ldb, int *info);
 extern void dgesv_ (const gint *n, const gint *nrhs, gdouble *a, const gint *lda, gint *ipiv, gdouble *b, const gint *ldb, gint *info);
+extern void dgbtrf_ (const gint *m, const gint *n, const gint *kl, const gint *ku, gdouble *ab, const gint *ldab, gint *ipiv, gint *info);
+extern void dgbtrs_ (const gchar *trans, const gint *n, const gint *kl, const gint *ku, const gint *nrhs, const gdouble *ab, const gint *ldab, const gint *ipiv, gdouble *b, const gint *ldb, gint *info);
 
 extern void dptsv_ (gint *n, gint *nrhs, gdouble *d, gdouble *e, gdouble *b, gint *ldb, gint *info);
 extern void dpotrf_ (const gchar *uplo, const gint *n, gdouble *a, const gint *lda, gint *info);

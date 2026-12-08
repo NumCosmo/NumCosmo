@@ -37,6 +37,7 @@
 static void test_ncm_lapack_dsyevd (void);
 static void test_ncm_lapack_dgeev (void);
 static void test_ncm_lapack_dgesv (void);
+static void test_ncm_lapack_dgbtrf_dgbtrs (void);
 static void test_ncm_lapack_dsytrf_dsytrs (void);
 static void test_ncm_lapack_dptsv (void);
 static void test_ncm_lapack_dgeqrf (void);
@@ -64,6 +65,9 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/lapack/dsyevd", &test_ncm_lapack_dsyevd);
   g_test_add_func ("/ncm/lapack/dgeev", &test_ncm_lapack_dgeev);
   g_test_add_func ("/ncm/lapack/dgesv", &test_ncm_lapack_dgesv);
+#if defined (HAVE_DGBTRF_) && defined (HAVE_DGBTRS_)
+  g_test_add_func ("/ncm/lapack/dgbtrf_dgbtrs", &test_ncm_lapack_dgbtrf_dgbtrs);
+#endif /* defined (HAVE_DGBTRF_) && defined (HAVE_DGBTRS_) */
   g_test_add_func ("/ncm/lapack/dsytrf_dsytrs", &test_ncm_lapack_dsytrf_dsytrs);
   g_test_add_func ("/ncm/lapack/dptsv", &test_ncm_lapack_dptsv);
   g_test_add_func ("/ncm/lapack/dgeqrf", &test_ncm_lapack_dgeqrf);
@@ -158,6 +162,58 @@ test_ncm_lapack_dgesv (void)
 
   for (i = 0; i < 3; i++)
     ncm_assert_cmpdouble_e (Ax[i], ==, b0[i], 1.0e-14, 1.0e-15);
+}
+
+/*
+ * A 5 x 5 band matrix with kl = 1 and ku = 2 whose first pivot is zero, so the
+ * factorization must swap rows. Solves A x = b ('N') and A^T x = b ('T') and checks the
+ * residuals against the dense matrix.
+ */
+static void
+test_ncm_lapack_dgbtrf_dgbtrs (void)
+{
+  const gint n          = 5;
+  const gint kl         = 1;
+  const gint ku         = 2;
+  const gint ldab       = 2 * kl + ku + 1;
+  const gdouble A[5][5] = {
+    {0.0, 2.0, 1.0, 0.0, 0.0},
+    {3.0, 1.0, -1.0, 0.5, 0.0},
+    {0.0, 4.0, 2.0, 1.0, -2.0},
+    {0.0, 0.0, 1.0, 5.0, 1.0},
+    {0.0, 0.0, 0.0, -1.0, 3.0},
+  };
+  const gdouble b0[5] = {1.0, -2.0, 0.5, 3.0, -1.0};
+  const gchar trans[] = {'N', 'T'};
+  guint tr;
+
+  for (tr = 0; tr < 2; tr++)
+  {
+    gdouble ab[5 * 6] = {0.0};
+    gdouble b[5];
+    gint ipiv[5];
+    gint i, j;
+
+    /* Column-major band storage: A(i, j) is ab[j * ldab + kl + ku + i - j] */
+    for (j = 0; j < n; j++)
+      for (i = MAX (0, j - ku); i <= MIN (n - 1, j + kl); i++)
+        ab[j * ldab + kl + ku + i - j] = A[i][j];
+
+    memcpy (b, b0, sizeof (b));
+    g_assert_cmpint (ncm_lapack_dgbtrf (n, n, kl, ku, ab, ldab, ipiv), ==, 0);
+    g_assert_cmpint (ipiv[0], ==, 2);
+    g_assert_cmpint (ncm_lapack_dgbtrs (trans[tr], n, kl, ku, 1, ab, ldab, ipiv, b, n), ==, 0);
+
+    for (i = 0; i < n; i++)
+    {
+      gdouble Ax = 0.0;
+
+      for (j = 0; j < n; j++)
+        Ax += ((tr == 0) ? A[i][j] : A[j][i]) * b[j];
+
+      ncm_assert_cmpdouble_e (Ax, ==, b0[i], 1.0e-14, 1.0e-15);
+    }
+  }
 }
 
 static void
