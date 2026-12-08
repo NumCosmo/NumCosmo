@@ -52,7 +52,6 @@ typedef struct _NcmSplineCubicPrivate
   NcmVector *b;
   NcmVector *c;
   NcmVector *d;
-  NcmVector *diag;
   NcmVector *offdiag;
   gboolean init;
   gsize len;
@@ -68,7 +67,6 @@ ncm_spline_cubic_init (NcmSplineCubic *sc)
   self->b       = NULL;
   self->c       = NULL;
   self->d       = NULL;
-  self->diag    = NULL;
   self->offdiag = NULL;
   self->init    = FALSE;
   self->len     = 0;
@@ -127,7 +125,6 @@ _ncm_spline_cubic_alloc (NcmSplineCubic *sc, gsize n)
   self->c = ncm_vector_new (n);
   self->d = ncm_vector_new (n);
 
-  self->diag    = ncm_vector_new (n);
   self->offdiag = ncm_vector_new (n);
 
   self->init = TRUE;
@@ -147,7 +144,6 @@ _ncm_spline_cubic_free (NcmSplineCubic *sc)
     ncm_vector_clear (&self->c);
     ncm_vector_clear (&self->d);
 
-    ncm_vector_clear (&self->diag);
     ncm_vector_clear (&self->offdiag);
 
     self->init = FALSE;
@@ -429,28 +425,12 @@ ncm_spline_cubic_peek_d_vec (const NcmSplineCubic *s)
 }
 
 /**
- * ncm_spline_cubic_peek_diag_vec:
- * @s: a #NcmSplineCubic
- *
- * For subclasses implementing the prepare method.
- *
- * Returns: (transfer none): workspace for the diagonal of the tridiagonal system.
- */
-NcmVector *
-ncm_spline_cubic_peek_diag_vec (const NcmSplineCubic *s)
-{
-  NcmSplineCubicPrivate * const self = ncm_spline_cubic_get_instance_private ((NcmSplineCubic *) s);
-
-  return self->diag;
-}
-
-/**
  * ncm_spline_cubic_peek_offdiag_vec:
  * @s: a #NcmSplineCubic
  *
  * For subclasses implementing the prepare method.
  *
- * Returns: (transfer none): workspace for the off-diagonal of the tridiagonal system.
+ * Returns: (transfer none): workspace for the multipliers of the tridiagonal elimination.
  */
 NcmVector *
 ncm_spline_cubic_peek_offdiag_vec (const NcmSplineCubic *s)

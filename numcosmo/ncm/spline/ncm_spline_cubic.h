@@ -50,7 +50,6 @@ NcmVector *ncm_spline_cubic_peek_b_vec (const NcmSplineCubic *s);
 NcmVector *ncm_spline_cubic_peek_c_vec (const NcmSplineCubic *s);
 NcmVector *ncm_spline_cubic_peek_d_vec (const NcmSplineCubic *s);
 
-NcmVector *ncm_spline_cubic_peek_diag_vec (const NcmSplineCubic *s);
 NcmVector *ncm_spline_cubic_peek_offdiag_vec (const NcmSplineCubic *s);
 
 G_END_DECLS
