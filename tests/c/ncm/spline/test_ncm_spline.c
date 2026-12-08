@@ -59,6 +59,7 @@ typedef struct _TestNcmSplineFunc
 } TestNcmSplineFunc;
 
 #define _NCM_SPLINE_TEST_NKNOTS 1000
+#define _TEST_NCM_SPLINE_REPEATED_NKNOTS 8
 #define _NCM_SPLINE_TEST_DX 0.003
 #define _TEST_EPSILON (1.00000001)
 
@@ -120,7 +121,7 @@ static gdouble _test_ncm_spline_weighted_d2_lp (NcmSpline *s, NcmSpline *w, cons
 static gdouble _test_ncm_spline_residuals_f2 (NcmSpline *s, NcmSpline *w, const guint p, const gdouble xi, const gdouble xf);
 static gint _test_ncm_spline_cmp_double (gconstpointer a, gconstpointer b);
 static void test_ncm_spline_notaknot_repeated_knot (void);
-static void test_ncm_spline_notaknot_repeated_knot_subprocess (void);
+static void test_ncm_spline_notaknot_repeated_knot_subprocess (gconstpointer pdata);
 static void test_ncm_spline_cubic_d2_set_d2 (void);
 static void test_ncm_spline_invalid_d2_len (void);
 static void test_ncm_spline_invalid_d2_len_subprocess (void);
@@ -200,7 +201,19 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/spline/curvature_d2_lp_residuals/odd_p", &test_ncm_spline_curvature_d2_lp_residuals_odd_p);
   g_test_add_func ("/ncm/spline/curvature_d2_lp_residuals/odd_p/subprocess", &test_ncm_spline_curvature_d2_lp_residuals_odd_p_subprocess);
   g_test_add_func ("/ncm/spline_cubic_notaknot/repeated_knot", &test_ncm_spline_notaknot_repeated_knot);
-  g_test_add_func ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess", &test_ncm_spline_notaknot_repeated_knot_subprocess);
+
+  {
+    guint i;
+
+    for (i = 0; i < _TEST_NCM_SPLINE_REPEATED_NKNOTS - 1; i++)
+    {
+      gchar *tname = g_strdup_printf ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess/%u", i);
+
+      g_test_add_data_func (tname, GUINT_TO_POINTER (i), &test_ncm_spline_notaknot_repeated_knot_subprocess);
+      g_free (tname);
+    }
+  }
+
   g_test_add_func ("/ncm/spline_cubic_d2/set_d2", &test_ncm_spline_cubic_d2_set_d2);
   g_test_add_func ("/ncm/spline_cubic_d2/invalid_d2_len", &test_ncm_spline_invalid_d2_len);
   g_test_add_func ("/ncm/spline_cubic_d2/invalid_d2_len/subprocess", &test_ncm_spline_invalid_d2_len_subprocess);
@@ -2037,24 +2050,40 @@ test_ncm_spline_curvature_d2_lp_residuals_odd_p_subprocess (void)
   ncm_spline_curvature_d2_lp_residuals_len (s, NULL, 3, 0.0, 1.0);
 }
 
+/*
+ * A repeated knot x_i = x_{i+1} aborts naming both knots, for every interval i of 8 knots:
+ * the first two and the last two intervals are checked before the elimination, 2 and 3 in
+ * its downward steps and 4 in its upward steps.
+ */
 static void
 test_ncm_spline_notaknot_repeated_knot (void)
 {
-  g_test_trap_subprocess ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess", 0, 0);
-  g_test_trap_assert_failed ();
-  g_test_trap_assert_stderr ("*strictly increasing*");
+  guint i;
+
+  for (i = 0; i < _TEST_NCM_SPLINE_REPEATED_NKNOTS - 1; i++)
+  {
+    gchar *tname   = g_strdup_printf ("/ncm/spline_cubic_notaknot/repeated_knot/subprocess/%u", i);
+    gchar *pattern = g_strdup_printf ("*strictly increasing, but x[%u] =*and x[%u] =*", i, i + 1);
+
+    g_test_trap_subprocess (tname, 0, 0);
+    g_test_trap_assert_failed ();
+    g_test_trap_assert_stderr (pattern);
+    g_free (tname);
+    g_free (pattern);
+  }
 }
 
 static void
-test_ncm_spline_notaknot_repeated_knot_subprocess (void)
+test_ncm_spline_notaknot_repeated_knot_subprocess (gconstpointer pdata)
 {
-  NcmVector *xv = ncm_vector_new (8);
-  NcmVector *yv = ncm_vector_new (8);
+  const guint rep = GPOINTER_TO_UINT (pdata);
+  NcmVector *xv   = ncm_vector_new (_TEST_NCM_SPLINE_REPEATED_NKNOTS);
+  NcmVector *yv   = ncm_vector_new (_TEST_NCM_SPLINE_REPEATED_NKNOTS);
   guint i;
 
-  for (i = 0; i < 8; i++)
+  for (i = 0; i < _TEST_NCM_SPLINE_REPEATED_NKNOTS; i++)
   {
-    ncm_vector_set (xv, i, (i == 0) ? 0.0 : 0.1 * (i - 1));
+    ncm_vector_set (xv, i, (i <= rep) ? 0.1 * i : 0.1 * (i - 1));
     ncm_vector_set (yv, i, 1.0 * i);
   }
 
