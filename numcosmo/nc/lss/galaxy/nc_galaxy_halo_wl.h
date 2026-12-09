@@ -74,6 +74,7 @@ void nc_galaxy_halo_wl_update_data_profile (NcGalaxyHaloWL *hwl, NcHaloDensityPr
 void nc_galaxy_halo_wl_prepare_bound (NcGalaxyHaloWL *hwl, NcmMSet *mset);
 gboolean nc_galaxy_halo_wl_bound_ready (NcGalaxyHaloWL *hwl);
 gboolean nc_galaxy_halo_wl_bound_holds (NcGalaxyHaloWL *hwl);
+guint64 nc_galaxy_halo_wl_get_bound_stamp (NcGalaxyHaloWL *hwl);
 gdouble nc_galaxy_halo_wl_get_radius_min (NcGalaxyHaloWL *hwl, NcGalaxyHaloWLData *data);
 void nc_galaxy_halo_wl_eval_bound (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *smd, NcHICosmo *cosmo, const gdouble R_min, const gdouble z_s, gdouble *kappa, gdouble *g_t);
 void nc_galaxy_halo_wl_set_shape_bound (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *smd, NcHICosmo *cosmo, NcGalaxyHaloWLData *data, const gdouble z_max, NcGalaxyShapeFactorData *s_data);
