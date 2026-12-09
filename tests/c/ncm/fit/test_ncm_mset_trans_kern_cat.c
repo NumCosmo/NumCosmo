@@ -46,6 +46,7 @@
 
 #define TEST_TKC_DIM 3
 #define TEST_TKC_NROWS 64
+#define TEST_TKC_MISSING_NROWS 4000
 
 typedef struct _TestNcmMSetTransKernCat
 {
@@ -62,6 +63,9 @@ static void test_ncm_mset_trans_kern_cat_choose_cut (TestNcmMSetTransKernCat *te
 static void test_ncm_mset_trans_kern_cat_rbf_repeated (TestNcmMSetTransKernCat *test, gconstpointer pdata);
 static void test_ncm_mset_trans_kern_cat_set_mset_traps (TestNcmMSetTransKernCat *test, gconstpointer pdata);
 static void test_ncm_mset_trans_kern_cat_set_mset_subprocess (TestNcmMSetTransKernCat *test, gconstpointer pdata);
+static void test_ncm_mset_trans_kern_cat_missing (TestNcmMSetTransKernCat *test, gconstpointer pdata);
+static void test_ncm_mset_trans_kern_cat_missing_traps (TestNcmMSetTransKernCat *test, gconstpointer pdata);
+static void test_ncm_mset_trans_kern_cat_missing_subprocess (TestNcmMSetTransKernCat *test, gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -95,6 +99,21 @@ main (gint argc, gchar *argv[])
               &test_ncm_mset_trans_kern_cat_set_mset_subprocess,
               &test_ncm_mset_trans_kern_cat_free);
 
+  g_test_add ("/ncm/mset/trans_kern/cat/missing", TestNcmMSetTransKernCat, NULL,
+              &test_ncm_mset_trans_kern_cat_new,
+              &test_ncm_mset_trans_kern_cat_missing,
+              &test_ncm_mset_trans_kern_cat_free);
+
+  g_test_add ("/ncm/mset/trans_kern/cat/missing/traps", TestNcmMSetTransKernCat, NULL,
+              &test_ncm_mset_trans_kern_cat_new,
+              &test_ncm_mset_trans_kern_cat_missing_traps,
+              &test_ncm_mset_trans_kern_cat_free);
+
+  g_test_add ("/ncm/mset/trans_kern/cat/missing/subprocess", TestNcmMSetTransKernCat, NULL,
+              &test_ncm_mset_trans_kern_cat_new,
+              &test_ncm_mset_trans_kern_cat_missing_subprocess,
+              &test_ncm_mset_trans_kern_cat_free);
+
   g_test_run ();
 }
 
@@ -126,6 +145,45 @@ _test_tkc_is_catalog_row (TestNcmMSetTransKernCat *test, NcmVector *thetastar)
   }
 
   return FALSE;
+}
+
+/* A catalog of the first and last parameters of the model set: the middle one is fixed. */
+static NcmMSetCatalog *
+_test_tkc_missing_catalog (TestNcmMSetTransKernCat *test, NcmMSet **mset_cat)
+{
+  NcmMSet *msetc = ncm_mset_dup (test->mset, ncm_serialize_global ());
+  NcmVector *x;
+  NcmMSetCatalog *mcat;
+  guint i, j;
+
+  ncm_mset_param_set_ftype (msetc, ncm_model_mvnd_id (), 1, NCM_PARAM_TYPE_FIXED);
+  ncm_mset_prepare_fparam_map (msetc);
+
+  mcat = ncm_mset_catalog_new (msetc, 1, 1, FALSE, "m2lnL", "-2\\ln(L)", NULL);
+  ncm_mset_catalog_set_m2lnp_var (mcat, 0);
+  ncm_mset_catalog_set_run_type (mcat, "trans-kern-cat");
+
+  x = ncm_vector_new (ncm_mset_fparams_len (msetc));
+
+  for (i = 0; i < TEST_TKC_MISSING_NROWS; i++)
+  {
+    gdouble ax[1] = { 10.0 + i };
+
+    for (j = 0; j < ncm_mset_fparams_len (msetc); j++)
+    {
+      const gdouble lb = ncm_mset_fparam_get_lower_bound (msetc, j);
+      const gdouble ub = ncm_mset_fparam_get_upper_bound (msetc, j);
+
+      ncm_vector_set (x, j, lb + (ub - lb) * ncm_rng_uniform_gen (test->rng, 0.2, 0.8));
+    }
+
+    ncm_mset_catalog_add_from_vector_array (mcat, x, ax);
+  }
+
+  ncm_vector_free (x);
+  mset_cat[0] = msetc;
+
+  return mcat;
 }
 
 static void
@@ -192,14 +250,14 @@ test_ncm_mset_trans_kern_cat_free (TestNcmMSetTransKernCat *test, gconstpointer 
   NCM_TEST_FREE (ncm_mset_trans_kern_free, NCM_MSET_TRANS_KERN (test->tcat));
 }
 
-/* The rows are copied by position: a model set whose free parameters are not the
- * catalog's, here one fewer, is refused. */
+/* A free parameter of the catalog that is fixed in the model set would be dropped
+ * silently, so it is refused. */
 static void
 test_ncm_mset_trans_kern_cat_set_mset_traps (TestNcmMSetTransKernCat *test, gconstpointer pdata)
 {
   g_test_trap_subprocess ("/ncm/mset/trans_kern/cat/set_mset/subprocess", 0, 0);
   g_test_trap_assert_failed ();
-  g_test_trap_assert_stderr ("*free parameters and the catalog*");
+  g_test_trap_assert_stderr ("*free parameters and the model set has*");
 }
 
 static void
@@ -301,5 +359,106 @@ test_ncm_mset_trans_kern_cat_rbf_repeated (TestNcmMSetTransKernCat *test, gconst
   ncm_mset_trans_kern_free (NCM_MSET_TRANS_KERN (tcat));
   ncm_stats_dist_free (NCM_STATS_DIST (sd));
   ncm_stats_dist_kernel_free (NCM_STATS_DIST_KERNEL (sdk));
+}
+
+/*
+ * A catalog of the first and last parameters seeds a model set where the middle one is
+ * also free: the mapped columns come from the rows unchanged and the middle one is drawn
+ * from N(c, (f s)^2), c and s its value and scale in the model set.
+ */
+static void
+test_ncm_mset_trans_kern_cat_missing (TestNcmMSetTransKernCat *test, gconstpointer pdata)
+{
+  NcmMSet *msetc       = NULL;
+  NcmMSetCatalog *mcat = _test_tkc_missing_catalog (test, &msetc);
+  const gdouble f      = 0.5;
+  const guint nfree    = ncm_mset_fparams_len (test->mset);
+  NcmVector *theta     = ncm_vector_new (nfree);
+  NcmVector *thetastar = ncm_vector_new (nfree);
+  NcmVector *row_vals  = ncm_vector_new (ncm_mset_fparams_len (msetc));
+  const gdouble c      = ncm_mset_fparam_get (test->mset, 1);
+  const gdouble sigma  = f * ncm_mset_fparam_get_scale (test->mset, 1);
+  gdouble sum = 0.0, sum2 = 0.0;
+  NcmMSetTransKernCat *tcat;
+  guint i, k;
+
+  g_assert_cmpuint (nfree, ==, TEST_TKC_DIM);
+
+  tcat = ncm_mset_trans_kern_cat_new (mcat, NULL);
+  g_object_set (tcat, "missing-param-scale-factor", f, NULL);
+  ncm_mset_trans_kern_set_mset (NCM_MSET_TRANS_KERN (tcat), test->mset);
+  ncm_mset_trans_kern_cat_set_sampling (tcat, NCM_MSET_TRANS_KERN_CAT_SAMPLING_CHOOSE);
+
+  ncm_mset_fparams_get_vector (test->mset, theta);
+
+  for (i = 0; i < TEST_TKC_MISSING_NROWS; i++)
+  {
+    const guint nadd = ncm_mset_catalog_nadd_vals (mcat);
+    gboolean found   = FALSE;
+    gdouble v;
+
+    ncm_mset_trans_kern_generate (NCM_MSET_TRANS_KERN (tcat), theta, thetastar, test->rng);
+
+    /* Parameters 0 and 2 of the model set are columns 0 and 1 of the catalog. */
+    ncm_vector_set (row_vals, 0, ncm_vector_get (thetastar, 0));
+    ncm_vector_set (row_vals, 1, ncm_vector_get (thetastar, 2));
+
+    for (k = 0; k < ncm_mset_catalog_len (mcat); k++)
+    {
+      NcmVector *row = ncm_mset_catalog_peek_row (mcat, k);
+
+      if ((ncm_vector_get (row, nadd + 0) == ncm_vector_get (row_vals, 0)) &&
+          (ncm_vector_get (row, nadd + 1) == ncm_vector_get (row_vals, 1)))
+      {
+        found = TRUE;
+        break;
+      }
+    }
+
+    g_assert_true (found);
+
+    v     = ncm_vector_get (thetastar, 1);
+    sum  += v;
+    sum2 += (v - c) * (v - c);
+  }
+
+  {
+    const gdouble n    = TEST_TKC_MISSING_NROWS;
+    const gdouble mean = sum / n;
+    const gdouble sd   = sqrt (sum2 / n);
+
+    /* Five standard errors of the mean and of the standard deviation. */
+    g_assert_cmpfloat (fabs (mean - c), <, 5.0 * sigma / sqrt (n));
+    g_assert_cmpfloat (fabs (sd - sigma), <, 5.0 * sigma / sqrt (2.0 * n));
+  }
+
+  ncm_vector_free (theta);
+  ncm_vector_free (thetastar);
+  ncm_vector_free (row_vals);
+  ncm_mset_trans_kern_free (NCM_MSET_TRANS_KERN (tcat));
+  ncm_mset_catalog_free (mcat);
+  ncm_mset_free (msetc);
+}
+
+/* Without the factor a free parameter absent from the catalog is refused. */
+static void
+test_ncm_mset_trans_kern_cat_missing_traps (TestNcmMSetTransKernCat *test, gconstpointer pdata)
+{
+  g_test_trap_subprocess ("/ncm/mset/trans_kern/cat/missing/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*is not in the catalog*");
+}
+
+static void
+test_ncm_mset_trans_kern_cat_missing_subprocess (TestNcmMSetTransKernCat *test, gconstpointer pdata)
+{
+  NcmMSet *msetc       = NULL;
+  NcmMSetCatalog *mcat = _test_tkc_missing_catalog (test, &msetc);
+  NcmMSetTransKernCat *tcat;
+
+  tcat = ncm_mset_trans_kern_cat_new (mcat, NULL);
+  ncm_mset_trans_kern_set_mset (NCM_MSET_TRANS_KERN (tcat), test->mset);
+
+  g_assert_not_reached ();
 }
 

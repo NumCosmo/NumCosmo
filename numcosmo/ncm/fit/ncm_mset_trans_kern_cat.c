@@ -38,6 +38,16 @@
  * as a prior sampler, e.g. for the initial points of #NcmFitESMCMC, not for
  * #NcmFitMCMC.
  *
+ * The catalog's free parameters are matched to those of the model set by full name, in
+ * any order. Every free parameter of the catalog must be free in the model set. A free
+ * parameter of the model set that the catalog does not have is an error, unless
+ * #NcmMSetTransKernCat:missing-param-scale-factor $f$ is positive: then it is drawn,
+ * independently of the others, from a Gaussian with mean $c$ and standard deviation
+ * $f\,s$, where $c$ is its value in the model set and $s$ its scale
+ * (ncm_mset_fparam_get_scale()) when ncm_mset_trans_kern_set_mset() is called. A catalog
+ * of an analysis without a parameter, such as a supernova magnitude, then provides the
+ * initial points of an analysis with it.
+ *
  */
 
 #ifdef HAVE_CONFIG_H
@@ -69,6 +79,13 @@ typedef struct _NcmMSetTransKernCatPrivate
   GTree *m2lnL_tree;
   gboolean choose_cut;
   gdouble choose_percentile;
+  gdouble missing_scale_factor;
+  gboolean identity_map;
+  GArray *cat_index;
+  NcmVector *missing_center;
+  NcmVector *missing_sigma;
+  NcmVector *cat_theta;
+  GMutex cat_theta_lock;
 } NcmMSetTransKernCatPrivate;
 
 enum
@@ -80,6 +97,7 @@ enum
   PROP_M2LNL_RELTOL,
   PROP_CHOOSE_CUT,
   PROP_CHOOSE_PERCENTILE,
+  PROP_MISSING_SCALE_FACTOR,
 };
 
 struct _NcmMSetTransKernCat
@@ -97,17 +115,24 @@ ncm_mset_trans_kern_cat_init (NcmMSetTransKernCat *tcat)
 {
   NcmMSetTransKernCatPrivate * const self = ncm_mset_trans_kern_cat_get_instance_private (tcat);
 
-  self->mcat              = NULL;
-  self->stype             = NCM_MSET_TRANS_KERN_CAT_SAMPLING_LEN;
-  self->sd                = NULL;
-  self->sd_prep           = FALSE;
-  self->m2lnL_reltol      = 0.0;
-  self->choose_cut        = FALSE;
-  self->choose_percentile = 0.0;
-  self->m2lnL_tree        = g_tree_new_full (gdouble_compare,
-                                             &self->m2lnL_reltol,
-                                             g_free,
-                                             NULL);
+  self->mcat                 = NULL;
+  self->stype                = NCM_MSET_TRANS_KERN_CAT_SAMPLING_LEN;
+  self->sd                   = NULL;
+  self->sd_prep              = FALSE;
+  self->m2lnL_reltol         = 0.0;
+  self->choose_cut           = FALSE;
+  self->choose_percentile    = 0.0;
+  self->missing_scale_factor = 0.0;
+  self->identity_map         = FALSE;
+  self->cat_index            = g_array_new (FALSE, FALSE, sizeof (guint));
+  self->missing_center       = NULL;
+  self->missing_sigma        = NULL;
+  self->cat_theta            = NULL;
+  g_mutex_init (&self->cat_theta_lock);
+  self->m2lnL_tree = g_tree_new_full (gdouble_compare,
+                                      &self->m2lnL_reltol,
+                                      g_free,
+                                      NULL);
 }
 
 static void
@@ -144,6 +169,9 @@ _ncm_mset_trans_kern_cat_set_property (GObject *object, guint prop_id, const GVa
       g_assert_cmpfloat (self->choose_percentile, >, 0.01);
       g_assert_cmpfloat (self->choose_percentile, <, 1.0);
       break;
+    case PROP_MISSING_SCALE_FACTOR:
+      self->missing_scale_factor = g_value_get_double (value);
+      break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -178,6 +206,9 @@ _ncm_mset_trans_kern_cat_get_property (GObject *object, guint prop_id, GValue *v
     case PROP_CHOOSE_PERCENTILE:
       g_value_set_double (value, self->choose_percentile);
       break;
+    case PROP_MISSING_SCALE_FACTOR:
+      g_value_set_double (value, self->missing_scale_factor);
+      break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -192,6 +223,9 @@ _ncm_mset_trans_kern_cat_dispose (GObject *object)
 
   ncm_mset_catalog_clear (&self->mcat);
   ncm_stats_dist_clear (&self->sd);
+  ncm_vector_clear (&self->missing_center);
+  ncm_vector_clear (&self->missing_sigma);
+  ncm_vector_clear (&self->cat_theta);
 
   /* Chain up : end */
   G_OBJECT_CLASS (ncm_mset_trans_kern_cat_parent_class)->dispose (object);
@@ -204,6 +238,8 @@ _ncm_mset_trans_kern_cat_finalize (GObject *object)
   NcmMSetTransKernCatPrivate * const self = ncm_mset_trans_kern_cat_get_instance_private (tcat);
 
   g_tree_destroy (self->m2lnL_tree);
+  g_array_unref (self->cat_index);
+  g_mutex_clear (&self->cat_theta_lock);
 
   /* Chain up : end */
   G_OBJECT_CLASS (ncm_mset_trans_kern_cat_parent_class)->finalize (object);
@@ -272,6 +308,21 @@ ncm_mset_trans_kern_cat_class_init (NcmMSetTransKernCatClass *klass)
                                                         1.0e-2, 1.0, 0.9,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
+  /**
+   * NcmMSetTransKernCat:missing-param-scale-factor:
+   *
+   * Factor $f$ of the standard deviation $f\,s$ of the Gaussian that draws a free parameter
+   * of the model set absent from the catalog, $s$ being the parameter's scale. Zero
+   * makes such a parameter an error in ncm_mset_trans_kern_set_mset().
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_MISSING_SCALE_FACTOR,
+                                   g_param_spec_double ("missing-param-scale-factor",
+                                                        NULL,
+                                                        "Factor of the scale of the Gaussian drawing free parameters absent from the catalog",
+                                                        0.0, G_MAXDOUBLE, 0.0,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
   tkern_class->set_mset = &_ncm_mset_trans_kern_cat_set_mset;
   tkern_class->generate = &_ncm_mset_trans_kern_cat_generate;
   tkern_class->pdf      = &_ncm_mset_trans_kern_cat_pdf;
@@ -294,23 +345,92 @@ _ncm_mset_trans_kern_cat_set_mset (NcmMSetTransKern *tkern, NcmMSet *mset)
   NcmMSetTransKernCatPrivate * const self = ncm_mset_trans_kern_cat_get_instance_private (tcat);
   NcmMSet *mcat_mset                      = ncm_mset_catalog_peek_mset (self->mcat);
   const guint nfree                       = ncm_mset_fparams_len (mset);
-  guint i;
+  const guint cat_nfree                   = ncm_mset_fparams_len (mcat_mset);
+  guint nmapped                           = 0;
+  guint i, j;
 
-  /* The rows are copied into thetastar by position: the free parameters of mset must be
-   * the catalog's, in the catalog's order. */
-  if (nfree != ncm_mset_fparams_len (mcat_mset))
-    g_error ("_ncm_mset_trans_kern_cat_set_mset: the model set has %u free parameters and the catalog %u.",
-             nfree, ncm_mset_fparams_len (mcat_mset));
+  /*
+   * Stores, for each free parameter of mset, its catalog column (found by full name;
+   * G_MAXUINT when the catalog does not have it), and the mean and standard deviation of
+   * the Gaussian for the parameters without a column. identity_map is TRUE when the
+   * catalog has the same free parameters in the same order; then a catalog point is
+   * written directly into thetastar.
+   */
+  g_array_set_size (self->cat_index, nfree);
+  ncm_vector_clear (&self->missing_center);
+  ncm_vector_clear (&self->missing_sigma);
+  ncm_vector_clear (&self->cat_theta);
+
+  self->identity_map = (nfree == cat_nfree);
 
   for (i = 0; i < nfree; i++)
   {
-    const gchar *name     = ncm_mset_fparam_full_name (mset, i);
-    const gchar *cat_name = ncm_mset_fparam_full_name (mcat_mset, i);
+    const gchar *name = ncm_mset_fparam_full_name (mset, i);
+    guint col         = G_MAXUINT;
 
-    if (strcmp (name, cat_name) != 0)
-      g_error ("_ncm_mset_trans_kern_cat_set_mset: free parameter %u is `%s' in the model set and `%s' in the catalog.",
-               i, name, cat_name);
+    for (j = 0; j < cat_nfree; j++)
+    {
+      if (strcmp (name, ncm_mset_fparam_full_name (mcat_mset, j)) == 0)
+      {
+        col = j;
+        break;
+      }
+    }
+
+    g_array_index (self->cat_index, guint, i) = col;
+
+    if (col != i)
+      self->identity_map = FALSE;
+
+    if (col != G_MAXUINT)
+      nmapped++;
+    else if (self->missing_scale_factor == 0.0)
+      g_error ("_ncm_mset_trans_kern_cat_set_mset: free parameter `%s' of the model set is not in the catalog "
+               "(set missing-param-scale-factor to draw it).", name);
   }
+
+  if (nmapped != cat_nfree)
+    g_error ("_ncm_mset_trans_kern_cat_set_mset: the catalog has %u free parameters and the model set "
+             "has %u of them free.", cat_nfree, nmapped);
+
+  if (!self->identity_map)
+  {
+    self->missing_center = ncm_vector_new (nfree);
+    self->missing_sigma  = ncm_vector_new (nfree);
+    self->cat_theta      = ncm_vector_new (cat_nfree);
+
+    for (i = 0; i < nfree; i++)
+    {
+      ncm_vector_set (self->missing_center, i, ncm_mset_fparam_get (mset, i));
+      ncm_vector_set (self->missing_sigma, i, self->missing_scale_factor * ncm_mset_fparam_get_scale (mset, i));
+    }
+  }
+}
+
+/*
+ * Whether the catalog-space vector cat_theta lies inside the bounds that mset gives to
+ * the parameters of its columns.
+ */
+static gboolean
+_ncm_mset_trans_kern_cat_valid_cat_bounds (NcmMSetTransKernCatPrivate * const self, NcmMSet *mset, NcmVector *cat_theta)
+{
+  const guint nfree = ncm_mset_fparams_len (mset);
+  guint i;
+
+  for (i = 0; i < nfree; i++)
+  {
+    const guint col = g_array_index (self->cat_index, guint, i);
+
+    if (col != G_MAXUINT)
+    {
+      const gdouble v = ncm_vector_get (cat_theta, col);
+
+      if ((v < ncm_mset_fparam_get_lower_bound (mset, i)) || (v > ncm_mset_fparam_get_upper_bound (mset, i)))
+        return FALSE;
+    }
+  }
+
+  return TRUE;
 }
 
 static void
@@ -328,7 +448,7 @@ _ncm_mset_trans_kern_cat_generate_choose (NcmMSetTransKern *tkern, NcmVector *th
   const guint max_iter                    = 100000;
   guint iter                              = 0;
 
-  g_assert_cmpuint (theta_size, ==, ncm_vector_len (theta));
+  g_assert_cmpuint (theta_size, ==, ncm_vector_len (thetastar));
 
   if (self->choose_cut)
     nth++;
@@ -352,7 +472,7 @@ _ncm_mset_trans_kern_cat_generate_choose (NcmMSetTransKern *tkern, NcmVector *th
 
     ncm_vector_memcpy2 (thetastar, row, 0, ncm_mset_catalog_nadd_vals (self->mcat), theta_size);
 
-    if (ncm_mset_fparam_valid_bounds (mset, thetastar))
+    if (self->identity_map ? ncm_mset_fparam_valid_bounds (mset, thetastar) : _ncm_mset_trans_kern_cat_valid_cat_bounds (self, mset, thetastar))
     {
       if (g_tree_lookup_extended (self->m2lnL_tree, &m2lnL_i, NULL, NULL))
       {
@@ -387,7 +507,7 @@ _ncm_mset_trans_kern_cat_generate_rbf_interp (NcmMSetTransKern *tkern, NcmVector
   const guint cat_len                     = ncm_mset_catalog_len (self->mcat);
   const guint theta_size                  = ncm_mset_fparams_len (mcat_mset);
 
-  g_assert_cmpuint (theta_size, ==, ncm_vector_len (theta));
+  g_assert_cmpuint (theta_size, ==, ncm_vector_len (thetastar));
 
   if (!self->sd_prep)
   {
@@ -453,7 +573,7 @@ _ncm_mset_trans_kern_cat_generate_kde (NcmMSetTransKern *tkern, NcmVector *theta
   const guint cat_len                     = ncm_mset_catalog_len (self->mcat);
   const guint theta_size                  = ncm_mset_fparams_len (mcat_mset);
 
-  g_assert_cmpuint (theta_size, ==, ncm_vector_len (theta));
+  g_assert_cmpuint (theta_size, ==, ncm_vector_len (thetastar));
 
   if (!self->sd_prep)
   {
@@ -501,29 +621,61 @@ _ncm_mset_trans_kern_cat_generate (NcmMSetTransKern *tkern, NcmVector *theta, Nc
 {
   NcmMSetTransKernCat *tcat               = NCM_MSET_TRANS_KERN_CAT (tkern);
   NcmMSetTransKernCatPrivate * const self = ncm_mset_trans_kern_cat_get_instance_private (tcat);
+  NcmVector *cat_theta                    = self->identity_map ? thetastar : self->cat_theta;
+
+  /*
+   * The sampler writes a point of the catalog's parameters into cat_theta; the loop below
+   * copies each column to its parameter in thetastar and draws the parameters without a
+   * column. cat_theta is shared by all calls, so the whole draw holds cat_theta_lock.
+   */
+  if (!self->identity_map)
+    g_mutex_lock (&self->cat_theta_lock);
 
   switch (self->stype)
   {
     case NCM_MSET_TRANS_KERN_CAT_SAMPLING_CHOOSE:
-      _ncm_mset_trans_kern_cat_generate_choose (tkern, theta, thetastar, rng);
+      _ncm_mset_trans_kern_cat_generate_choose (tkern, theta, cat_theta, rng);
       break;
     case NCM_MSET_TRANS_KERN_CAT_SAMPLING_RBF_INTERP:
 
       if (self->sd == NULL)
         g_error ("NcmMSetTransKernCat: RBF interpolation requires a NcmStatsDist.");
 
-      _ncm_mset_trans_kern_cat_generate_rbf_interp (tkern, theta, thetastar, rng);
+      _ncm_mset_trans_kern_cat_generate_rbf_interp (tkern, theta, cat_theta, rng);
       break;
     case NCM_MSET_TRANS_KERN_CAT_SAMPLING_KDE:
 
       if (self->sd == NULL)
         g_error ("NcmMSetTransKernCat: KDE requires a NcmStatsDist.");
 
-      _ncm_mset_trans_kern_cat_generate_kde (tkern, theta, thetastar, rng);
+      _ncm_mset_trans_kern_cat_generate_kde (tkern, theta, cat_theta, rng);
       break;
     default:
       g_assert_not_reached ();
       break;
+  }
+
+  if (!self->identity_map)
+  {
+    const guint nfree = ncm_vector_len (thetastar);
+    guint i;
+
+    ncm_rng_lock (rng);
+
+    for (i = 0; i < nfree; i++)
+    {
+      const guint col = g_array_index (self->cat_index, guint, i);
+
+      if (col != G_MAXUINT)
+        ncm_vector_set (thetastar, i, ncm_vector_get (cat_theta, col));
+      else
+        ncm_vector_set (thetastar, i, ncm_rng_gaussian_gen (rng,
+                                                            ncm_vector_get (self->missing_center, i),
+                                                            ncm_vector_get (self->missing_sigma, i)));
+    }
+
+    ncm_rng_unlock (rng);
+    g_mutex_unlock (&self->cat_theta_lock);
   }
 }
 
