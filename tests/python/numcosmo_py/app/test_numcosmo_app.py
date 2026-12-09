@@ -736,6 +736,55 @@ def test_run_mcmc_apes_init_catalog(simple_experiment):
         raise result.exception
 
 
+def test_run_mcmc_apes_init_catalog_missing_param(simple_experiment):
+    """from-catalog draws a free parameter absent from the catalog from a Gaussian."""
+    filename, _ = simple_experiment
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    reduced_exp = ser.dict_str_from_yaml_file(filename.as_posix())
+    reduced_mset = reduced_exp.peek("model-set")
+    assert isinstance(reduced_mset, Ncm.MSet)
+    reduced_mset.param_set_ftype(Ncm.ModelMVND.id(), 4, Ncm.ParamType.FIXED)
+    reduced = filename.with_name("reduced_experiment.yaml")
+    Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED).dict_str_to_yaml_file(
+        reduced_exp, reduced.as_posix()
+    )
+    reduced_out = reduced.with_suffix(".out.yaml")
+    result = runner.invoke(
+        app,
+        ["run", "mcmc", "apes", reduced.as_posix(), "--output", reduced_out.as_posix()],
+    )
+    if result.exit_code != 0:
+        raise result.exception
+
+    output = filename.with_suffix(".missing.yaml")
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "mcmc",
+            "apes",
+            filename.as_posix(),
+            "--output",
+            output.as_posix(),
+            "--initial-points-sampler",
+            IniSampler.FROM_CATALOG.value,
+            "--initial-catalog",
+            reduced_out.absolute().with_suffix(".mcmc.fits").as_posix(),
+            "--initial-catalog-missing-scale-factor",
+            "0.1",
+        ],
+    )
+    if result.exit_code != 0:
+        raise result.exception
+
+    storage = Ncm.MSetCatalogStorageFits.new(
+        output.absolute().with_suffix(".mcmc.fits").as_posix(), True
+    )
+    assert storage is not None
+    mcat = Ncm.MSetCatalog.new_from_storage(storage)
+    assert mcat.peek_mset().fparams_len() == 5
+
+
 def test_run_mcmc_apes_gauss_cov_without_covariance(simple_experiment):
     """gauss-cov needs a covariance: none given and none in a fresh product file."""
     filename, _ = simple_experiment
