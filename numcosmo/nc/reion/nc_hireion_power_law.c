@@ -28,20 +28,12 @@
  *
  * Reionization history with a power-law ionized fraction in redshift.
  *
- * The fraction of the reionization completed at redshift $z$ is
- * $$p(z) = \left(\frac{z_\mathrm{early} - z}{z_\mathrm{early} - z_\mathrm{end}}\right)^\alpha$$
- * for $z_\mathrm{end} < z < z_\mathrm{early}$, $p = 1$ for $z \leq z_\mathrm{end}$
- * and $p = 0$ for $z \geq z_\mathrm{early}$. The ionized fraction is
- * $X_e = X_{e,\mathrm{rec}} + (1 + X_\mathrm{He} - X_{e,\mathrm{rec}})\, p(z)$,
- * where $X_{e,\mathrm{rec}}$ is the value left by recombination and $X_\mathrm{He}$ is
- * the helium to hydrogen number ratio, see nc_hicosmo_XHe(). The second helium
- * reionization adds $X_\mathrm{He}$ through a hyperbolic tangent in redshift centered on
- * $z^\mathrm{He}_\mathrm{re}$ with width #NcHIReionPowerLaw:HeIII-reion-delta, unless
- * #NcHIReionPowerLaw:HeII-reionized is %FALSE.
- *
- * The model is valid for $z_\mathrm{end} < z_\mathrm{early}$, see ncm_model_params_valid().
- * The exponent is bounded below by 2, so that $X_e$ and its first derivative are
- * continuous at $z_\mathrm{early}$.
+ * The fraction of hydrogen and singly ionized helium that is ionized grows as
+ * $[(z_\mathrm{early} - z) / (z_\mathrm{early} - z_\mathrm{end})]^\alpha$ between
+ * $z_\mathrm{early}$ and $z_\mathrm{end}$. The model is valid for
+ * $z_\mathrm{end} < z_\mathrm{early}$, see ncm_model_params_valid(). The definition,
+ * the second helium reionization and the reason for the bound $\alpha \geq 2$ are in
+ * <a href="../../theory/nc/reion/reionization.html#power-law-history">Cosmic Reionization</a>.
  *
  */
 

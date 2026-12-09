@@ -30,7 +30,8 @@
  *
  * This object implements the reionization as done in CAMB. It is a simple
  * model that allows to set the reionization redshifts and the width of the
- * reionization windows.
+ * reionization windows. The definition is in
+ * <a href="../../theory/nc/reion/reionization.html#hyperbolic-tangent-history">Cosmic Reionization</a>.
  *
  */
 

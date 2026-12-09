@@ -884,7 +884,8 @@ nc_cbe_set_thermodyn (NcCBE *cbe, gboolean use_thermodyn)
  *
  * Sets whether CLASS evaluates every reionization model through the callback to
  * nc_hireion_get_Xe(). When %FALSE, the default, #NcHIReionCamb uses the CLASS
- * reio_camb scheme and every other #NcHIReion uses the callback.
+ * reio_camb scheme and every other #NcHIReion uses the callback, see
+ * <a href="../../theory/nc/reion/reionization.html#reionization-in-class">Cosmic Reionization</a>.
  *
  */
 void

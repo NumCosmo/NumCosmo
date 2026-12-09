@@ -15,6 +15,7 @@ project:
     - theory/nc/background/distances.qmd
     - theory/nc/background/hcosmo_bi.qmd
     - theory/nc/recomb/recombination.qmd
+    - theory/nc/reion/reionization.qmd
     - theory/nc/powspec/transfer_func_eh.qmd
     - theory/nc/lss/galaxy/wl_ellipticity.qmd
     - theory/nc/lss/galaxy/galaxy_wl_framework.qmd
@@ -156,6 +157,8 @@ website:
                 text: "Bianchi I Orientation"
               - href: theory/nc/recomb/recombination.qmd
                 text: "Cosmic Recombination"
+              - href: theory/nc/reion/reionization.qmd
+                text: "Cosmic Reionization"
           - section: "Linear Theory & Power Spectrum"
             contents:
               - href: theory/nc/powspec/transfer_func_eh.qmd
