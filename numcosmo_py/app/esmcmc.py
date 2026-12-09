@@ -270,6 +270,18 @@ class RunMCMC(RunCommonOptions):
         ),
     ] = 0
 
+    initial_catalog_missing_scale_factor: Annotated[
+        float,
+        typer.Option(
+            help=(
+                "Draw free parameters absent from the initial catalog from a "
+                "Gaussian centered at their starting value with standard deviation "
+                "this factor times their scale; 0 makes them an error."
+            ),
+            min=0.0,
+        ),
+    ] = 0.0
+
     exploration: Annotated[
         int,
         typer.Option(
@@ -391,6 +403,9 @@ class RunMCMC(RunCommonOptions):
             init_sampler = Ncm.MSetTransKernCat.new(mcat, None)
 
             init_sampler.set_sampling(Ncm.MSetTransKernCatSampling.CHOOSE)
+            init_sampler.props.missing_param_scale_factor = (
+                self.initial_catalog_missing_scale_factor
+            )
             init_sampler.set_mset(self.mset)
             init_sampler.set_prior_from_mset()
         else:

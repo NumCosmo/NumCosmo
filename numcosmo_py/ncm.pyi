@@ -7503,6 +7503,8 @@ class MSetTransKernCat(MSetTransKern):
         Whether to cut the catalog at the choose-percentile before choosing
       choose-percentile -> gdouble: choose-percentile
         Max percentile to choose from
+      missing-param-scale-factor -> gdouble: missing-param-scale-factor
+        Factor of the scale of the Gaussian drawing free parameters absent from the catalog
 
     Properties from NcmMSetTransKern:
       mset -> NcmMSet: mset
@@ -7517,6 +7519,7 @@ class MSetTransKernCat(MSetTransKern):
         choose_cut: bool
         choose_percentile: float
         m2lnL_reltol: float
+        missing_param_scale_factor: float
         sampling_type: MSetTransKernCatSampling
         stats_dist: StatsDist
         mset: MSet
@@ -7528,6 +7531,7 @@ class MSetTransKernCat(MSetTransKern):
         choose_cut: bool = ...,
         choose_percentile: float = ...,
         m2lnL_reltol: float = ...,
+        missing_param_scale_factor: float = ...,
         sampling_type: MSetTransKernCatSampling = ...,
         stats_dist: StatsDist = ...,
         mset: MSet = ...,
