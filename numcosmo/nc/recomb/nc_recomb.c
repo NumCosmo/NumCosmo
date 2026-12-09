@@ -1334,11 +1334,7 @@ _nc_recomb_prepare_tau_splines (NcRecomb *recomb, NcHICosmo *cosmo)
   func.recomb = recomb;
   func.cosmo  = cosmo;
 
-  {
-    const gdouble n_b0 = nc_hicosmo_Omega_b0 (cosmo) * ncm_c_crit_number_density_p () * nc_hicosmo_h2 (cosmo);
-
-    func.mc_sigmaT_n_0 = -ncm_c_c () * ncm_c_thomson_cs () * (nc_hicosmo_Yp_1H (cosmo) * n_b0);
-  }
+  func.mc_sigmaT_n_0 = -ncm_c_c () * ncm_c_thomson_cs () * nc_hicosmo_H_number_density (cosmo);
 
   F.params = &func;
 

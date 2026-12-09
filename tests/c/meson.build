@@ -618,6 +618,10 @@ model_tests = [
         'sources': ['nc/recomb/test_nc_recomb.c'],
     },
     {
+        'name': 'nc_hireion_camb',
+        'sources': ['nc/reion/test_nc_hireion_camb.c'],
+    },
+    {
         'name': 'nc_hiprim',
         'sources': ['nc/primordial/test_nc_hiprim.c'],
     },

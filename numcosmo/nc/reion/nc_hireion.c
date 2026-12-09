@@ -282,7 +282,7 @@ _nc_hireion_get_tau (NcHIReion *reion, NcHICosmo *cosmo)
   F.function = &_nc_hireion_dtau_dlambda;
   F.params   = &tau_int;
 
-  gsl_integration_qag (&F, lambda_i, 0.0, 1.0, reion->prec, NCM_INTEGRAL_PARTITION, 6, *w, &result, &error);
+  gsl_integration_qag (&F, lambda_i, 0.0, 0.0, reion->prec, NCM_INTEGRAL_PARTITION, 6, *w, &result, &error);
 
   ncm_memory_pool_return (w);
 
