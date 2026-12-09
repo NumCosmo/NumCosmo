@@ -145,6 +145,7 @@ gdouble nc_cbe_thermodyn_z_d (NcCBE *cbe);
 NcmSpline2d *nc_cbe_get_matter_ps (NcCBE *cbe);
 
 gdouble nc_cbe_get_sigma8 (NcCBE *cbe);
+guint nc_cbe_get_perturb_tau_size (NcCBE *cbe);
 
 void nc_cbe_get_all_Cls (NcCBE *cbe, NcmVector *PHIPHI_Cls, NcmVector *TT_Cls, NcmVector *EE_Cls, NcmVector *BB_Cls, NcmVector *TE_Cls);
 
