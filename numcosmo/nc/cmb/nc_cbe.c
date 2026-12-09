@@ -2401,6 +2401,27 @@ nc_cbe_get_sigma8 (NcCBE *cbe)
 }
 
 /**
+ * nc_cbe_get_perturb_tau_size:
+ * @cbe: a #NcCBE
+ *
+ * Gets the number of conformal-time samples of the CLASS source functions computed by
+ * the last nc_cbe_prepare(). The step between samples is
+ * #NcCBEPrecision:perturb-sampling-stepsize divided by the variation rate of the
+ * thermodynamical quantities and of the metric (late ISW effect), added in quadrature.
+ * Aborts if the last preparation did not compute the perturbations.
+ *
+ * Returns: the number of conformal-time samples of the source functions.
+ */
+guint
+nc_cbe_get_perturb_tau_size (NcCBE *cbe)
+{
+  if (!cbe->allocated || !cbe->priv->ppt.has_perturbations)
+    g_error ("nc_cbe_get_perturb_tau_size: the last preparation did not compute the perturbations.");
+
+  return cbe->priv->ppt.tau_size;
+}
+
+/**
  * nc_cbe_get_all_Cls:
  * @cbe: a #NcCBE
  * @PHIPHI_Cls: a #NcmVector

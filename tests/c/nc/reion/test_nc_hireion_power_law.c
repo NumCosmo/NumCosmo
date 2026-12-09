@@ -49,6 +49,7 @@ void test_nc_hireion_power_law_helium (TestNcHIReionPowerLaw *test, gconstpointe
 void test_nc_hireion_power_law_valid (TestNcHIReionPowerLaw *test, gconstpointer pdata);
 void test_nc_hireion_power_law_tau (TestNcHIReionPowerLaw *test, gconstpointer pdata);
 void test_nc_hireion_power_law_cbe_seager (TestNcHIReionPowerLaw *test, gconstpointer pdata);
+void test_nc_hireion_power_law_cbe_tau_size (TestNcHIReionPowerLaw *test, gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -80,6 +81,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/hireion/power_law/cbe_seager", TestNcHIReionPowerLaw, NULL,
               &test_nc_hireion_power_law_new,
               &test_nc_hireion_power_law_cbe_seager,
+              &test_nc_hireion_power_law_free);
+  g_test_add ("/nc/hireion/power_law/cbe_tau_size", TestNcHIReionPowerLaw, NULL,
+              &test_nc_hireion_power_law_new,
+              &test_nc_hireion_power_law_cbe_tau_size,
               &test_nc_hireion_power_law_free);
 
   g_test_run ();
@@ -291,5 +296,47 @@ test_nc_hireion_power_law_cbe_seager (TestNcHIReionPowerLaw *test, gconstpointer
 
   nc_recomb_free (seager);
   nc_recomb_free (cbe);
+}
+
+void
+test_nc_hireion_power_law_cbe_tau_size (TestNcHIReionPowerLaw *test, gconstpointer pdata)
+{
+  NcHIReion *reion_camb = NC_HIREION (nc_hireion_camb_new ());
+  NcHIPrim *prim        = NC_HIPRIM (nc_hiprim_power_law_new ());
+  NcHICosmo *cosmo_camb = NC_HICOSMO (nc_hicosmo_de_xcdm_new_full (reion_camb, prim, NULL));
+  NcCBE *cbe            = nc_cbe_new ();
+  guint tau_size_pl, tau_size_camb;
+  gdouble tau;
+
+  ncm_model_orig_param_set (NCM_MODEL (test->reion), NC_HIREION_POWER_LAW_Z_END, 18.0);
+  ncm_model_orig_param_set (NCM_MODEL (test->reion), NC_HIREION_POWER_LAW_ALPHA, 3.0);
+  tau = nc_hireion_get_tau (test->reion, test->cosmo);
+  ncm_model_orig_param_set (NCM_MODEL (reion_camb), NC_HIREION_CAMB_HII_HEII_Z,
+                            nc_hireion_camb_calc_z_from_tau (NC_HIREION_CAMB (reion_camb), cosmo_camb, tau));
+
+  g_object_set (nc_cbe_peek_precision (cbe), "reionization-sampling", 1.0e-3, NULL);
+  nc_cbe_set_target_Cls (cbe, NC_DATA_CMB_TYPE_TT);
+  nc_cbe_set_scalar_lmax (cbe, 32);
+
+  nc_cbe_prepare (cbe, test->cosmo);
+  tau_size_pl = nc_cbe_get_perturb_tau_size (cbe);
+
+  nc_cbe_prepare (cbe, cosmo_camb);
+  tau_size_camb = nc_cbe_get_perturb_tau_size (cbe);
+
+  /*
+   * The number of source time samples of the power-law history (z_end 18, alpha 3,
+   * z_early 20) stays below twice that of the tanh history with the same optical depth.
+   * X_e rises to full ionization within 2 in z below the start of the CLASS reionization
+   * table. Measured at reionization-sampling 1e-3: 919 against 628 with linear
+   * interpolation above that start; 12762 with a spline across the coarse
+   * recombination nodes there.
+   */
+  g_assert_cmpuint (tau_size_pl, <, 2 * tau_size_camb);
+
+  nc_cbe_free (cbe);
+  nc_hicosmo_free (cosmo_camb);
+  nc_hireion_free (reion_camb);
+  nc_hiprim_free (prim);
 }
 

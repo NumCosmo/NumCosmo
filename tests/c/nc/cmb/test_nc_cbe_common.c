@@ -56,6 +56,7 @@ static void test_nc_cbe_pad_new (TestNcCBE *test, gconstpointer pdata);
 void test_nc_cbe_free (TestNcCBE *test, gconstpointer pdata);
 void test_nc_cbe_compare_bg (TestNcCBE *test, gconstpointer pdata);
 void test_nc_cbe_traps (TestNcCBE *test, gconstpointer pdata);
+static void test_nc_cbe_perturb_tau_size_unprepared (TestNcCBE *test, gconstpointer pdata);
 
 static const TestNcCBEFunc models[TEST_NC_CBE_MODEL_LEN] =
 {
@@ -101,6 +102,11 @@ test_nc_cbe_main (gint argc, gchar *argv[], const TestNcCBEFunc *tests,
     g_test_add ("/nc/cbe/invalid/model/subprocess", TestNcCBE, NULL,
                 &test_nc_cbe_pad_new,
                 &test_nc_cbe_compare_bg,
+                &test_nc_cbe_free);
+
+    g_test_add ("/nc/cbe/perturb_tau_size/unprepared/subprocess", TestNcCBE, NULL,
+                &test_nc_cbe_lcdm_new,
+                &test_nc_cbe_perturb_tau_size_unprepared,
                 &test_nc_cbe_free);
   }
 
@@ -627,5 +633,15 @@ test_nc_cbe_traps (TestNcCBE *test, gconstpointer pdata)
 {
   g_test_trap_subprocess ("/nc/cbe/invalid/model/subprocess", 0, 0);
   g_test_trap_assert_failed ();
+
+  g_test_trap_subprocess ("/nc/cbe/perturb_tau_size/unprepared/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*the last preparation did not compute the perturbations*");
+}
+
+static void
+test_nc_cbe_perturb_tau_size_unprepared (TestNcCBE *test, gconstpointer pdata)
+{
+  nc_cbe_get_perturb_tau_size (test->cbe);
 }
 

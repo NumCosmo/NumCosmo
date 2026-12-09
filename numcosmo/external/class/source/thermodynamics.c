@@ -181,8 +181,10 @@ int thermodynamics_at_z(
   else {
 
     /* some very specific cases require linear interpolation because of a break in the derivative of the functions */
+    /* reio_callback: linear between the start redshift of the reionization table and twice it, where the table changes from the coarse recombination nodes to the fine reionization nodes */
     if (((pth->reio_parametrization == reio_half_tanh) && (z < 2*pth->z_reio))
-        || ((pth->reio_parametrization == reio_inter) && (z < 50.))) {
+        || ((pth->reio_parametrization == reio_inter) && (z < 50.))
+        || ((pth->reio_parametrization == reio_callback) && (z > pth->reio_callback_z_start) && (z < 2.*pth->reio_callback_z_start))) {
 
       class_call(array_interpolate_linear(
                                           pth->z_table,
