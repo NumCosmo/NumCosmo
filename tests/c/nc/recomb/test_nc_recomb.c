@@ -35,6 +35,7 @@ void test_nc_recomb_cbe_seager_redshifts (void);
 void test_nc_recomb_v_tau_reion_min (void);
 void test_nc_recomb_cbe_seager_reion_camb (void);
 void test_nc_recomb_cbe_seager_no_reion (void);
+void test_nc_recomb_dtau_dlambda_Xe (void);
 void test_nc_recomb_seager_Xe_panels (void);
 void test_nc_recomb_seager_Xe_panels_tight (void);
 
@@ -52,6 +53,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/recomb/v_tau_reion_min", &test_nc_recomb_v_tau_reion_min);
   g_test_add_func ("/nc/recomb/cbe/seager/reion_camb", &test_nc_recomb_cbe_seager_reion_camb);
   g_test_add_func ("/nc/recomb/cbe/seager/no_reion", &test_nc_recomb_cbe_seager_no_reion);
+  g_test_add_func ("/nc/recomb/dtau_dlambda_Xe", &test_nc_recomb_dtau_dlambda_Xe);
   g_test_add_func ("/nc/recomb/seager/Xe_panels", &test_nc_recomb_seager_Xe_panels);
   g_test_add_func ("/nc/recomb/seager/Xe_panels/tight", &test_nc_recomb_seager_Xe_panels_tight);
 
@@ -378,6 +380,37 @@ test_nc_recomb_cbe_seager_no_reion (void)
   nc_hicosmo_free (cosmo);
   nc_recomb_free (seager);
   nc_recomb_free (cbe);
+}
+
+void
+test_nc_recomb_dtau_dlambda_Xe (void)
+{
+  NcHIPrim *prim      = NC_HIPRIM (nc_hiprim_power_law_new ());
+  NcHICosmo *cosmo    = NC_HICOSMO (nc_hicosmo_de_xcdm_new_full (NULL, prim, NULL));
+  const gdouble n_H0  = nc_hicosmo_H_number_density (cosmo);
+  const gdouble z_a[] = {0.0, 10.0, 1100.0, 3000.0, 6000.0, 10000.0};
+  guint i;
+
+  /*
+   * The optical depth per unit X_e uses the hydrogen number density of
+   * nc_hicosmo_H_number_density, the baryon density over the hydrogen atom mass. With
+   * the proton mass in its place the two sides differ by 5.4e-4.
+   */
+  for (i = 0; i < G_N_ELEMENTS (z_a); i++)
+  {
+    const gdouble x      = 1.0 + z_a[i];
+    const gdouble lambda = -log (x);
+    const gdouble H      = nc_hicosmo_H (cosmo, z_a[i]) / ncm_c_kpc ();
+    const gdouble dtau   = -ncm_c_c () * ncm_c_thomson_cs () * n_H0 * gsl_pow_3 (x) / H;
+
+    g_assert_cmpfloat (dtau, <, 0.0);
+    ncm_assert_cmpdouble_e (nc_recomb_dtau_dlambda_Xe (cosmo, lambda), ==, dtau, 1.0e-13, 0.0);
+    ncm_assert_cmpdouble_e (nc_recomb_He_fully_ionized_dtau_dlambda (cosmo, lambda), ==,
+                            nc_recomb_He_fully_ionized_Xe (cosmo, x) * dtau, 1.0e-13, 0.0);
+  }
+
+  nc_hiprim_free (prim);
+  nc_hicosmo_free (cosmo);
 }
 
 void
