@@ -54,6 +54,13 @@ class HIPrimModel(StrEnum):
     TWO_FLUIDS = "two-fluids"
 
 
+class HIReionModel(StrEnum):
+    """Reionization history of the cosmology for CMB experiments."""
+
+    CAMB = "camb"
+    POWER_LAW = "power-law"
+
+
 class Cosmology:
     """NumCosmo cosmology class.
 
@@ -177,12 +184,30 @@ class Cosmology:
         """Prepare the cosmology for calculations."""
 
 
+def _create_reion(reion_model: HIReionModel) -> Nc.HIReion:
+    """Create the reionization model of `reion_model` with its free parameters."""
+    reion: Nc.HIReion
+    match reion_model:
+        case HIReionModel.CAMB:
+            reion = Nc.HIReionCamb.new()
+            reion.param_set_desc("z_re", {"fit": True})
+        case HIReionModel.POWER_LAW:
+            reion = Nc.HIReionPowerLaw.new()
+            reion.param_set_desc("z_end", {"fit": True})
+            reion.param_set_desc("alpha", {"fit": True})
+        case _:
+            raise ValueError(f"Invalid reionization model: {reion_model}")
+
+    return reion
+
+
 def create_cosmo(
     massive_nu: bool = True,
     fit_nu_mass: bool = False,
     prim_model: HIPrimModel = HIPrimModel.POWER_LAW,
     preset: str | None = None,
     n_run_length: int = 0,
+    reion_model: HIReionModel = HIReionModel.CAMB,
 ) -> Nc.HICosmo:
     """Create a cosmology for CMB experiments.
 
@@ -202,6 +227,11 @@ def create_cosmo(
     spectrum (NcHIPrimPowerLaw:n-run-length), each free with value 0: 1 adds the running
     n_run_0, 2 also the running of the running n_run_1. A negative value, or a positive
     value with another primordial model, raises ValueError.
+
+    `reion_model` selects the reionization history: the hyperbolic tangent of
+    Nc.HIReionCamb with z_re free, or the power law of Nc.HIReionPowerLaw with z_end and
+    alpha free. The distributed cosmology presets set z_re, so `preset` with the power
+    law raises GLib.Error.
     """
     if preset is not None and fit_nu_mass:
         raise ValueError("create_cosmo: preset and fit_nu_mass both set the fit flags.")
@@ -239,8 +269,7 @@ def create_cosmo(
         case _:
             raise ValueError(f"Invalid primordial model: {prim_model}")
 
-    reion = Nc.HIReionCamb.new()
-    reion.param_set_desc("z_re", {"fit": True})
+    reion = _create_reion(reion_model)
 
     if massive_nu:
         cosmo = Nc.HICosmoDEXcdm(massnu_length=1, prim=prim, reion=reion)

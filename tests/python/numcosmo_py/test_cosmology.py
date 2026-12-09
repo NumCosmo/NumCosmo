@@ -31,6 +31,7 @@ from numcosmo_py import Nc, Ncm
 from numcosmo_py.cosmology import (
     Cosmology,
     HIPrimModel,
+    HIReionModel,
     ParameterDesc,
     apply_preset,
     create_cosmo,
@@ -230,6 +231,46 @@ def test_cosmology_from_preset():
     cosmology = Cosmology.from_preset("planck2018_ttteee_lowl_lowe_lensing")
     _assert_preset_values(cosmology.mset, "planck2018_ttteee_lowl_lowe_lensing")
     assert cosmology.dist.comoving(cosmology.cosmo, 1.0) > 0.0
+
+
+@pytest.mark.parametrize(
+    "reion_model,reion_cls,free",
+    [
+        (HIReionModel.CAMB, Nc.HIReionCamb, {"z_re"}),
+        (HIReionModel.POWER_LAW, Nc.HIReionPowerLaw, {"z_end", "alpha"}),
+    ],
+)
+def test_create_cosmo_reion_model(reion_model, reion_cls, free):
+    """create_cosmo builds the reionization history and frees its parameters."""
+    cosmo = create_cosmo(reion_model=reion_model)
+    reion = cosmo.peek_reion()
+
+    assert isinstance(reion, reion_cls)
+    fitted = {
+        reion.param_name(i)
+        for i in range(reion.len())
+        if reion.param_get_ftype(i) == Ncm.ParamType.FREE
+    }
+    assert fitted == free
+
+
+def test_create_cosmo_default_reion_model():
+    """The default reionization history is the hyperbolic tangent."""
+    assert isinstance(create_cosmo().peek_reion(), Nc.HIReionCamb)
+
+
+def test_create_cosmo_invalid_reion():
+    """An unknown reionization model raises ValueError."""
+    with pytest.raises(ValueError, match="Invalid reionization model"):
+        _ = create_cosmo(reion_model="invalid")
+
+
+def test_create_cosmo_preset_power_law_reion():
+    """The cosmology presets set z_re: GLib.Error with the power-law history."""
+    with pytest.raises(GLib.Error, match="z_re"):
+        _ = create_cosmo(
+            preset="planck2018_tt_lowl_lowe", reion_model=HIReionModel.POWER_LAW
+        )
 
 
 def test_create_cosmo_invalid_prim():

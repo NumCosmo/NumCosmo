@@ -93,6 +93,7 @@ from numcosmo_py.experiments.jpas_forecast24 import (
 )
 from numcosmo_py.experiments.planck18 import (
     HIPrimModel,
+    HIReionModel,
     Planck18Types,
     generate_planck18_native,
     generate_planck18_tt,
@@ -241,6 +242,15 @@ class GeneratePlanck:
         typer.Option(help="Primordial model to use.", show_default=True),
     ] = HIPrimModel.POWER_LAW
 
+    reion_model: Annotated[
+        HIReionModel,
+        typer.Option(
+            help="Reionization history: camb is the hyperbolic tangent with z_re "
+            "free, power-law has z_end and alpha free.",
+            show_default=True,
+        ),
+    ] = HIReionModel.CAMB
+
     massive_nu: Annotated[
         bool,
         typer.Option(
@@ -358,6 +368,7 @@ class GeneratePlanck:
                 lowe=self.lowe,
                 highl=self.highl,
                 n_run_length=self.n_run_length,
+                reion_model=self.reion_model,
             )
         elif self.from_release:
             raise ValueError("--from-release requires --native.")
@@ -371,6 +382,7 @@ class GeneratePlanck:
                 lowe=self.lowe,
                 highl=self.highl,
                 n_run_length=self.n_run_length,
+                reion_model=self.reion_model,
             )
         elif self.data_type == Planck18Types.TTTEEE:
             exp, mfunc_array = generate_planck18_ttteee(
@@ -382,6 +394,7 @@ class GeneratePlanck:
                 lowe=self.lowe,
                 highl=self.highl,
                 n_run_length=self.n_run_length,
+                reion_model=self.reion_model,
             )
         else:
             raise ValueError(f"Invalid data type: {self.data_type}")
@@ -394,7 +407,9 @@ class GeneratePlanck:
 
         dataset = likelihood.peek_dataset()
         assert isinstance(dataset, Ncm.Dataset)
-        mset_set_parameters(mset, self.data_type, self.prim_model, self.highl)
+        mset_set_parameters(
+            mset, self.data_type, self.prim_model, self.highl, self.reion_model
+        )
 
         if self.include_snia is not None:
             dist = exp.get("distance")
