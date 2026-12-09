@@ -1,0 +1,323 @@
+---
+title: Cosmic Reionization
+format:
+  html: default
+  ipynb: default
+---
+
+{{< include /_functions.qmd >}}
+
+::: {.hidden}
+$$
+\newcommand{\He}{\text{He}}
+\newcommand{\Hy}{\text{H}}
+\newcommand{\e}{{\text{e}^-}}
+$$
+:::
+
+The free-electron fraction $X_\e$ of the universe after recombination is raised again, from
+about $2\times 10^{-4}$ to more than one, when the first sources ionize hydrogen and helium.
+The cosmic microwave background depends on this history through the Thomson optical depth
+and the visibility function. The abstract class [[numcosmo|NcHIReion]] is the model of the
+history. It is a submodel of [[numcosmo|NcHICosmo]], the recombination classes of
+[Cosmic Recombination](../recomb/recombination.qmd) combine it with the fraction left by
+recombination, and [[numcosmo|NcCBE]] passes it to CLASS. This page states what a
+reionization model provides, the two implemented histories, [[numcosmo|NcHIReionCamb]] and
+[[numcosmo|NcHIReionPowerLaw]], and how each one reaches CLASS.
+
+## Notation
+
+The abundances follow [Cosmic Recombination](../recomb/recombination.qmd). The fraction of a
+species $f$ is $X_f \equiv n_f / n_\Hy$, where $n_f$ is its number density and $n_\Hy$ is the
+number density of hydrogen nuclei. The free-electron fraction is $X_\e$ and the helium to
+hydrogen number ratio is $X_\He$, computed by [[numcosmo|nc_hicosmo_XHe]]. Fully ionized
+hydrogen with singly ionized helium gives $X_\e = 1 + X_\He$, and doubly ionized helium
+gives $X_\e = 1 + 2 X_\He$. The time variable is $\lambda \equiv -\ln(1 + z)$, where $z$ is
+the redshift. The symbol $X_{\e,\mathrm{rec}}(\lambda)$ denotes the free-electron fraction
+that recombination alone gives at $\lambda$.
+
+## The reionization model
+
+A reionization model is defined by two functions.
+
+The first function is the redshift $z_\mathrm{init}$ at which reionization starts. For
+$z \geq z_\mathrm{init}$ the model leaves the recombination fraction unchanged. The function
+[[numcosmo|nc_hireion_get_init_x]] returns $1 + z_\mathrm{init}$.
+
+The second function is the free-electron fraction $X_\e(\lambda, X_{\e,\mathrm{rec}})$,
+given the recombination fraction at the same $\lambda$. The function
+[[numcosmo|nc_hireion_get_Xe]] implements it. The recombination fraction is an argument
+because it comes from another object: [[numcosmo|NcRecombSeager]] evaluates the model with
+its own solution, and CLASS evaluates it with the solution of its recombination code.
+
+## Optical depth
+
+The reionization optical depth is
+$$
+\tau_\mathrm{reion} =
+\int_{\lambda_\mathrm{init}}^{0} X_\e(\lambda, 0)\,
+\frac{c\,\sigma_T\, n_{\Hy 0}\, e^{-3\lambda}}{H(\lambda)}\,\mathrm{d}\lambda,
+$$
+where $\lambda_\mathrm{init} \equiv -\ln(1 + z_\mathrm{init})$, $c$ is the speed of light,
+$\sigma_T$ is the Thomson cross section, $n_{\Hy 0}$ is the hydrogen number density today,
+computed by [[numcosmo|nc_hicosmo_H_number_density]], and $H$ is the Hubble function. The
+recombination fraction is set to zero in the integrand, so $\tau_\mathrm{reion}$ counts
+only the electrons released by reionization. The function [[numcosmo|nc_hireion_get_tau]]
+computes the integral to the relative tolerance [[numcosmo|NcHIReion:prec]].
+
+For [[numcosmo|NcHIReionCamb]], the reparametrization
+[[numcosmo|NcHIReionCambReparamTau]] replaces the parameter $z_\mathrm{re}$ by
+$\tau_\mathrm{reion}$; [[numcosmo|nc_hireion_camb_z_to_tau]] installs it.
+
+## Hyperbolic tangent history
+
+The history of [[numcosmo|NcHIReionCamb]] is a hyperbolic tangent in the variable
+$y \equiv (1 + z)^p$ [@Lewis2008], the form used by CAMB and by CLASS. It is
+$$
+X_\e = \frac{1 + X_\He}{1 + e^{2u}} + \frac{X_{\e,\mathrm{rec}}}{1 + e^{-2u}}
++ \frac{X_\He}{1 + e^{2 u_\He}},
+\qquad
+u \equiv \frac{y - y_\mathrm{re}}{\Delta_y},
+\qquad
+u_\He \equiv \frac{z - z_\He}{\delta_\He},
+$$
+where $y_\mathrm{re} \equiv (1 + z_\mathrm{re})^p$ and
+$\Delta_y \equiv p\,(1 + z_\mathrm{re})^{p - 1}\,\delta$. Since
+$1 / (1 + e^{2u}) = [1 - \tanh u] / 2$, the first term is the fraction $1 + X_\He$ of
+hydrogen and singly ionized helium times a step that is one half at $z_\mathrm{re}$. The
+second term is the recombination fraction times the complementary step. The third term is
+the second helium reionization, a step in redshift that is one half at $z_\He$.
+
+The symbols map to the model as follows.
+
+| symbol | meaning | in the model | default |
+|---|---|---|---|
+| $z_\mathrm{re}$ | redshift of half reionization | parameter `z_re` | 13 |
+| $z_\He$ | redshift of the second helium reionization | parameter `z_He_re` | 3.5 |
+| $p$ | exponent of $y$ | property `HII-HeII-reion-exponent` | 1.5 |
+| $\delta$ | width in redshift at $z_\mathrm{re}$ | property `HII-HeII-reion-delta` | 0.5 |
+| $\delta_\He$ | width in redshift of the helium step | property `HeIII-reion-delta` | 0.5 |
+
+The properties are [[numcosmo|NcHIReionCamb:HII-HeII-reion-exponent]],
+[[numcosmo|NcHIReionCamb:HII-HeII-reion-delta]] and
+[[numcosmo|NcHIReionCamb:HeIII-reion-delta]]. The third term is omitted when
+[[numcosmo|NcHIReionCamb:HeII-reionized]] is false. The analysis of the Planck
+collaboration calls this form the redshift-symmetric parameterization and fixes
+$\delta = 0.5$ [@PlanckCollaboration2016].
+
+Reionization starts where the step of the first term equals the square of the double
+precision machine epsilon $\epsilon \approx 2.2\times 10^{-16}$,
+$$
+(1 + z_\mathrm{init})^p = y_\mathrm{re} - \Delta_y \ln \epsilon .
+$$
+For $z_\mathrm{re} = 7.67$ this gives $z_\mathrm{init} = 21.3$ with $\delta = 0.5$ and
+$z_\mathrm{init} = 40.2$ with $\delta = 1.5$.
+
+## Power-law history
+
+The history of [[numcosmo|NcHIReionPowerLaw]] is the redshift-asymmetric parameterization of
+[@PlanckCollaboration2016]. The fraction of the reionization completed at redshift $z$ is
+$$
+p_\mathrm{r}(z) =
+\begin{cases}
+1, & z \leq z_\mathrm{end}, \\
+\left(\dfrac{z_\mathrm{early} - z}{z_\mathrm{early} - z_\mathrm{end}}\right)^{\alpha},
+& z_\mathrm{end} < z < z_\mathrm{early}, \\
+0, & z \geq z_\mathrm{early},
+\end{cases}
+$$
+where $z_\mathrm{end}$ is the redshift below which hydrogen and singly ionized helium are
+fully ionized, $z_\mathrm{early}$ is the redshift at which reionization starts, and $\alpha$
+is the exponent. The free-electron fraction is
+$$
+X_\e = X_{\e,\mathrm{rec}} + (1 + X_\He - X_{\e,\mathrm{rec}})\,p_\mathrm{r}(z)
++ \frac{X_\He}{1 + e^{2 u_\He}},
+$$
+with the same helium step $u_\He$ as in the hyperbolic tangent history. The start of
+reionization is $z_\mathrm{init} = z_\mathrm{early}$, where $X_\e$ is continuous with the
+recombination fraction.
+
+| symbol | in the model | default | bounds |
+|---|---|---|---|
+| $z_\mathrm{end}$ | parameter `z_end` | 6 | $[0, 50]$ |
+| $\alpha$ | parameter `alpha` | 6 | $[2, 50]$ |
+| $z_\mathrm{early}$ | parameter `z_early` | 20 | $[0, 50]$ |
+| $z_\He$ | parameter `z_He_re` | 3.5 | $[0, 10]$ |
+| $\delta_\He$ | property `HeIII-reion-delta` | 0.5 | |
+
+The four parameters are fixed by default. The reference fixes $z_\mathrm{early} = 20$ and
+varies $z_\mathrm{end}$ and $\alpha$. The width of the helium step is
+[[numcosmo|NcHIReionPowerLaw:HeIII-reion-delta]], and the step is omitted when
+[[numcosmo|NcHIReionPowerLaw:HeII-reionized]] is false.
+
+The model requires $z_\mathrm{end} < z_\mathrm{early}$. The function
+[[numcosmo-math|ncm_model_params_valid]] returns false for a parameter point that violates it.
+
+The first derivative of $X_\e$ is discontinuous at $z_\mathrm{end}$ for every $\alpha$. At
+$z_\mathrm{early}$ the second derivative of $X_\e$ is bounded only for $\alpha \geq 2$,
+which is the lower bound of the parameter. The reason for the bound is the representation
+of $X_\e$ in CLASS, described in the last section. @fig-histories shows two histories of
+each kind.
+
+```{python}
+#| code-fold: true
+import numpy as np
+import matplotlib.pyplot as plt
+from numcosmo_py import Nc, Ncm
+
+Ncm.cfg_init()
+
+
+def new_cosmo(reion):
+    """Flat LCDM with h = 0.6736, omega_b = 0.02237, omega_c = 0.1200 and the given history."""
+    cosmo = Nc.HICosmoDEXcdm(reion=reion, prim=Nc.HIPrimPowerLaw())
+    cosmo.omega_x2omega_k()
+    h = 0.6736
+    cosmo["H0"] = 100.0 * h
+    cosmo["Omegab"] = 0.02237 / h**2
+    cosmo["Omegac"] = 0.1200 / h**2
+    cosmo["Omegak"] = 0.0
+    return cosmo
+
+
+def camb(z_re=7.67, delta=0.5):
+    """Hyperbolic tangent history and its cosmology."""
+    reion = Nc.HIReionCamb()
+    reion.set_property("HII-HeII-reion-delta", delta)
+    cosmo = new_cosmo(reion)
+    reion["z_re"] = z_re
+    return reion, cosmo
+
+
+def power_law(z_end=6.0, alpha=6.0):
+    """Power-law history and its cosmology."""
+    reion = Nc.HIReionPowerLaw()
+    cosmo = new_cosmo(reion)
+    reion["z_end"] = z_end
+    reion["alpha"] = alpha
+    return reion, cosmo
+
+
+z = np.linspace(0.0, 25.0, 1001)
+lam = -np.log1p(z)
+```
+
+```{python}
+#| label: fig-histories
+#| fig-cap: "Free-electron fraction computed by NcRecombSeager for four histories in a flat model with $h = 0.6736$, $\\omega_b = 0.02237$ and $\\omega_c = 0.1200$. The hyperbolic tangent histories have $z_\\mathrm{re} = 7.67$ and $\\tau_\\mathrm{reion} = 0.0543$ for both widths. The power-law histories have $z_\\mathrm{end} = 6$, $z_\\mathrm{early} = 20$ and $\\tau_\\mathrm{reion} = 0.0584$ for $\\alpha = 6$ and $0.0888$ for $\\alpha = 2$."
+#| code-fold: true
+fig, ax = plt.subplots(figsize=(8, 4.5))
+for label, (reion, cosmo) in {
+    r"tanh, $\delta = 0.5$": camb(),
+    r"tanh, $\delta = 1.5$": camb(delta=1.5),
+    r"power law, $\alpha = 6$": power_law(),
+    r"power law, $\alpha = 2$": power_law(alpha=2.0),
+}.items():
+    rec = Nc.RecombSeager.new()
+    rec.prepare(cosmo)
+    tau = reion.get_tau(cosmo)
+    ax.plot(z, [rec.Xe(cosmo, l) for l in lam], label=rf"{label}, $\tau = {tau:.4f}$")
+ax.set_yscale("log")
+ax.set_xlabel("$z$")
+ax.set_ylabel(r"$X_\mathrm{e}$")
+ax.legend()
+plt.tight_layout()
+```
+
+## Reionization in CLASS
+
+The class [[numcosmo|NcCBE]] passes the reionization submodel of the cosmology to CLASS in
+one of three ways.
+
+A cosmology without a reionization submodel selects no reionization in CLASS.
+
+A [[numcosmo|NcHIReionCamb]] selects the hyperbolic tangent scheme of CLASS with the values
+of the model: $z_\mathrm{re}$, $p$, $\delta$, $z_\He$ and $\delta_\He$. CLASS has no switch
+for the helium step, so a model without it sets the center of the step at
+$-100\,\delta_\He$, where the step is zero for $z \geq 0$. This scheme differs from the
+expression above in one respect: CLASS applies the steps only below
+$z_\mathrm{re} + 8\,\delta$, the factor being
+[[numcosmo|NcCBEPrecision:reionization-start-factor]], and uses the constant recombination
+fraction of that redshift in the second term.
+
+Every other [[numcosmo|NcHIReion]] reaches CLASS through a callback. Below $z_\mathrm{init}$
+CLASS calls $X_\e(\lambda, X_{\e,\mathrm{rec}})$ of the model with the recombination
+fraction of its own recombination code at the same redshift, the evaluation that
+[[numcosmo|NcRecombSeager]] performs with its own solution. CLASS stops with an error when
+$z_\mathrm{init}$ exceeds [[numcosmo|NcCBEPrecision:reionization-z-start-max]], 50 by
+default. The property [[numcosmo|NcCBE:use-reion-callback]] sends
+[[numcosmo|NcHIReionCamb]] through the callback as well; the function
+[[numcosmo|nc_cbe_set_reion_callback]] sets it.
+
+CLASS stores $X_\e$ on a table in redshift, with steps set by
+[[numcosmo|NcCBEPrecision:reionization-sampling]], and interpolates the table with cubic
+splines. @fig-class-xe compares the table with [[numcosmo|NcRecombSeager]].
+
+```{python}
+#| label: fig-class-xe
+#| fig-cap: "Relative difference between the free-electron fraction of CLASS, read through NcRecombCBE, and that of NcRecombSeager, at the default CLASS precision. Hyperbolic tangent history with the CLASS scheme: at most $1.0\\times 10^{-2}$, at $z = 10.1$, where $X_\\mathrm{e}$ is $2\\times 10^{-4}$. The same history through the callback: at most $3.0\\times 10^{-4}$. Power-law history through the callback: at most $2.6\\times 10^{-3}$, at $z_\\mathrm{end}$. Below $z = 5$ the three differences are at most $1.1\\times 10^{-6}$, and above $z = 22$ they are $5.5\\times 10^{-6}$, the difference between the two recombination codes."
+#| code-fold: true
+fig, ax = plt.subplots(figsize=(8, 4.5))
+for label, (reion, cosmo), use_callback in (
+    ("tanh, CLASS scheme", camb(), False),
+    ("tanh, callback", camb(), True),
+    ("power law, callback", power_law(), False),
+):
+    seager = Nc.RecombSeager.new()
+    seager.prepare(cosmo)
+    cbe = Nc.CBE.new()
+    cbe.set_reion_callback(use_callback)
+    rec_cbe = Nc.RecombCBE.full_new(cbe)
+    rec_cbe.prepare(cosmo)
+    diff = np.abs([rec_cbe.Xe(cosmo, l) / seager.Xe(cosmo, l) - 1.0 for l in lam])
+    ax.plot(z, diff, label=label)
+ax.set_yscale("log")
+ax.set_xlabel("$z$")
+ax.set_ylabel(r"$|X_\mathrm{e}^\mathrm{CLASS} / X_\mathrm{e}^\mathrm{Seager} - 1|$")
+ax.legend()
+plt.tight_layout()
+```
+
+The spline table is the reason for the lower bound of $\alpha$. For $\alpha < 2$ the
+second derivative of $X_\e$ is unbounded at $z_\mathrm{early}$, where $X_\e$ is of order
+$10^{-4}$, and the splines do not represent the model there: depending on $\alpha$, CLASS
+stops with an error in its perturbation module or returns spectra that change with the
+table step. The derivative discontinuity at $z_\mathrm{end}$, where $X_\e$ is of order
+one, gives the local difference of @fig-class-xe.
+
+The two ways of passing [[numcosmo|NcHIReionCamb]] give the same angular power spectra only
+when the perturbation module of CLASS samples its sources finely. CLASS derives the time
+steps of the sources from derivatives of the thermodynamics table, so the steps depend on
+the redshift grid of the table, which differs between the two schemes. @fig-class-cls shows
+the difference at the default [[numcosmo|NcCBEPrecision:perturb-sampling-stepsize]] and at
+one tenth of it. The same dependence on the table grid is present within one scheme when
+[[numcosmo|NcCBEPrecision:reionization-sampling]] changes.
+
+```{python}
+#| label: fig-class-cls
+#| fig-cap: "Relative difference of $C_\\ell^{EE}$ between the callback and the CLASS scheme for the hyperbolic tangent history with $z_\\mathrm{re} = 7.67$. With perturb-sampling-stepsize 0.1, the default, the difference is at most $4.5\\times 10^{-4}$ in $EE$ and $8.4\\times 10^{-5}$ in $TT$ for $2 \\leq \\ell \\leq 32$. With 0.01 it is at most $1.6\\times 10^{-5}$ in $EE$ and $8.7\\times 10^{-7}$ in $TT$."
+#| code-fold: true
+lmax = 32
+ell = np.arange(2, lmax + 1)
+reion, cosmo = camb()
+fig, ax = plt.subplots(figsize=(8, 4.5))
+for step in (0.1, 0.01):
+    EE = {}
+    for use_callback in (False, True):
+        cbe = Nc.CBE.new()
+        cbe.set_reion_callback(use_callback)
+        cbe.peek_precision().set_property("perturb-sampling-stepsize", step)
+        cbe.set_target_Cls(Nc.DataCMBDataType.TT | Nc.DataCMBDataType.EE | Nc.DataCMBDataType.TE)
+        cbe.set_scalar_lmax(lmax)
+        cbe.prepare(cosmo)
+        v = {k: Ncm.Vector.new(lmax + 1) for k in ("PP", "TT", "EE", "BB", "TE")}
+        cbe.get_all_Cls(v["PP"], v["TT"], v["EE"], v["BB"], v["TE"])
+        EE[use_callback] = np.array(v["EE"].dup_array())[2:]
+    diff = np.abs(EE[True] / EE[False] - 1.0)
+    ax.plot(ell, diff, "o-", ms=3, label=f"perturb-sampling-stepsize {step}")
+ax.set_yscale("log")
+ax.set_xlabel(r"$\ell$")
+ax.set_ylabel(r"$|C_\ell^{EE,\mathrm{callback}} / C_\ell^{EE,\mathrm{CLASS}} - 1|$")
+ax.legend()
+plt.tight_layout()
+```

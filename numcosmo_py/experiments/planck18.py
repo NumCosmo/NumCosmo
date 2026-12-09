@@ -37,7 +37,12 @@ from typing import Any, cast
 import numpy as np
 
 from numcosmo_py import Nc, Ncm
-from numcosmo_py.cosmology import HIPrimModel, ParameterDesc, create_cosmo
+from numcosmo_py.cosmology import (
+    HIPrimModel,
+    HIReionModel,
+    ParameterDesc,
+    create_cosmo,
+)
 
 
 class Planck18Types(StrEnum):
@@ -68,6 +73,7 @@ def mset_set_parameters(
     exp_type: Planck18Types,
     prim_model: HIPrimModel,
     highl: bool = True,
+    reion_model: HIReionModel = HIReionModel.CAMB,
 ) -> None:
     """Apply the Planck 2018 presets of `exp_type` to `mset`.
 
@@ -75,9 +81,11 @@ def mset_set_parameters(
     combination. The presets set the best fits, the marginalized standard deviations as
     scales and the fit flags (see Ncm.MSetPreset). The two-fluids primordial model has
     no n_SA: the cosmology preset is applied without it, and lnk0 and lnw take the
-    values of TWO_FLUIDS_PARAMETERS. Without the high-l block (`highl` false) every
-    nuisance parameter except A_planck is fixed again after the preset. A failed preset
-    raises GLib.Error.
+    values of TWO_FLUIDS_PARAMETERS. The preset sets z_re of Nc.HIReionCamb: with another
+    `reion_model` it is applied without z_re and the reionization parameters keep the
+    values of create_cosmo(). Without the high-l block (`highl` false) every nuisance
+    parameter except A_planck is fixed again after the preset. A failed preset raises
+    GLib.Error.
     """
     name = PRESET_NAMES[exp_type]
     cosmo_preset = Ncm.MSetPreset.new_from_name(name)
@@ -86,6 +94,8 @@ def mset_set_parameters(
 
     if prim_model == HIPrimModel.TWO_FLUIDS:
         assert cosmo_preset.remove("NcHIPrim:n_SA")
+    if reion_model != HIReionModel.CAMB:
+        assert cosmo_preset.remove("NcHIReion:z_re")
 
     cosmo_preset.apply(mset)
     nuisance_preset.apply(mset)
@@ -183,13 +193,14 @@ def generate_planck18_tt(
     lowe: bool = True,
     highl: bool = True,
     n_run_length: int = 0,
+    reion_model: HIReionModel = HIReionModel.CAMB,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
     """Generate Planck 2018 TT baseline experiment dictionary.
 
     `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l TT blocks;
     planck18_nuisance() gives the nuisance model and its priors for the selection. A
-    selection with no block raises ValueError. `n_run_length` is passed to
-    create_cosmo().
+    selection with no block raises ValueError. `n_run_length` and `reion_model` are
+    passed to create_cosmo().
     """
     check_planck18_blocks(lowl, lowe, highl, use_lensing_likelihood)
     # Likelihood
@@ -235,6 +246,7 @@ def generate_planck18_tt(
         fit_nu_mass=fit_nu_mass,
         prim_model=prim_model,
         n_run_length=n_run_length,
+        reion_model=reion_model,
     )
     planck_model = planck18_nuisance(likelihood, Planck18Types.TT, highl)
 
@@ -282,13 +294,14 @@ def generate_planck18_ttteee(
     lowe: bool = True,
     highl: bool = True,
     n_run_length: int = 0,
+    reion_model: HIReionModel = HIReionModel.CAMB,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
     """Generate Planck 2018 TT,TE,EE baseline experiment dictionary.
 
     `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l TT,TE,EE
     blocks; planck18_nuisance() gives the nuisance model and its priors for the
-    selection. A selection with no block raises ValueError. `n_run_length` is passed to
-    create_cosmo().
+    selection. A selection with no block raises ValueError. `n_run_length` and
+    `reion_model` are passed to create_cosmo().
     """
     check_planck18_blocks(lowl, lowe, highl, use_lensing_likelihood)
     # Likelihood
@@ -334,6 +347,7 @@ def generate_planck18_ttteee(
         fit_nu_mass=fit_nu_mass,
         prim_model=prim_model,
         n_run_length=n_run_length,
+        reion_model=reion_model,
     )
     planck_model = planck18_nuisance(likelihood, Planck18Types.TTTEEE, highl)
 
@@ -383,6 +397,7 @@ def generate_planck18_native(
     lowe: bool = True,
     highl: bool = True,
     n_run_length: int = 0,
+    reion_model: HIReionModel = HIReionModel.CAMB,
 ) -> tuple[Ncm.ObjDictStr, Ncm.ObjArray]:
     """Generate a Planck 2018 experiment from the native (clik-free) likelihoods.
 
@@ -399,8 +414,8 @@ def generate_planck18_native(
 
     `lowl`, `lowe` and `highl` select the low-l TT, low-l EE and high-l blocks;
     planck18_nuisance() gives the nuisance model and its priors for the selection. A
-    selection with no block raises ValueError. `n_run_length` is passed to
-    create_cosmo().
+    selection with no block raises ValueError. `n_run_length` and `reion_model` are
+    passed to create_cosmo().
 
     See ``numcosmo_py/experiments/planck_native_provenance.md`` for the data
     provenance and the required Planck Collaboration citations.
@@ -484,6 +499,7 @@ def generate_planck18_native(
         fit_nu_mass=fit_nu_mass,
         prim_model=prim_model,
         n_run_length=n_run_length,
+        reion_model=reion_model,
     )
     planck_model = planck18_nuisance(likelihood, data_type, highl)
 

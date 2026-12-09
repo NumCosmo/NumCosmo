@@ -79,6 +79,7 @@ enum
   PROP_MATTER_PK_MAXZ,
   PROP_MATTER_PK_MAXK,
   PROP_USE_PPF,
+  PROP_USE_REION_CALLBACK,
   PROP_VERBOSE
 };
 
@@ -195,6 +196,10 @@ nc_cbe_init (NcCBE *cbe)
   cbe->priv->pth.reio_inter_num = 0;
   cbe->priv->pth.reio_inter_z   = NULL;
   cbe->priv->pth.reio_inter_xe  = NULL;
+
+  cbe->priv->pth.reio_callback_xe      = NULL;
+  cbe->priv->pth.reio_callback_data    = NULL;
+  cbe->priv->pth.reio_callback_z_start = 0.0;
 
   cbe->priv->pth.annihilation           = 0.0;
   cbe->priv->pth.decay                  = 0.0;
@@ -467,6 +472,9 @@ _nc_cbe_set_property (GObject *object, guint prop_id, const GValue *value, GPara
     case PROP_USE_PPF:
       nc_cbe_use_ppf (cbe, g_value_get_boolean (value));
       break;
+    case PROP_USE_REION_CALLBACK:
+      nc_cbe_set_reion_callback (cbe, g_value_get_boolean (value));
+      break;
     case PROP_VERBOSE:
     {
       const guint verbosity = g_value_get_uint (value);
@@ -531,6 +539,9 @@ _nc_cbe_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec 
       break;
     case PROP_USE_PPF:
       g_value_set_boolean (value, cbe->priv->pba.use_ppf);
+      break;
+    case PROP_USE_REION_CALLBACK:
+      g_value_set_boolean (value, nc_cbe_reion_callback (cbe));
       break;
     case PROP_VERBOSE:
       g_value_set_uint (value, cbe->bg_verbose);
@@ -671,6 +682,13 @@ nc_cbe_class_init (NcCBEClass *klass)
                                    g_param_spec_boolean ("use-ppf",
                                                          NULL,
                                                          "Whether to use PPF",
+                                                         FALSE,
+                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+  g_object_class_install_property (object_class,
+                                   PROP_USE_REION_CALLBACK,
+                                   g_param_spec_boolean ("use-reion-callback",
+                                                         NULL,
+                                                         "Whether CLASS evaluates every reionization model through the callback",
                                                          FALSE,
                                                          G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
   g_object_class_install_property (object_class,
@@ -856,6 +874,24 @@ void
 nc_cbe_set_thermodyn (NcCBE *cbe, gboolean use_thermodyn)
 {
   cbe->use_thermodyn = use_thermodyn;
+  ncm_model_ctrl_force_update (cbe->ctrl_cosmo);
+}
+
+/**
+ * nc_cbe_set_reion_callback:
+ * @cbe: a #NcCBE
+ * @use_reion_callback: a boolean
+ *
+ * Sets whether CLASS evaluates every reionization model through the callback to
+ * nc_hireion_get_Xe(). When %FALSE, the default, #NcHIReionCamb uses the CLASS
+ * reio_camb scheme and every other #NcHIReion uses the callback, see
+ * <a href="../../theory/nc/reion/reionization.html#reionization-in-class">Cosmic Reionization</a>.
+ *
+ */
+void
+nc_cbe_set_reion_callback (NcCBE *cbe, gboolean use_reion_callback)
+{
+  cbe->use_reion_callback = use_reion_callback;
   ncm_model_ctrl_force_update (cbe->ctrl_cosmo);
 }
 
@@ -1049,6 +1085,21 @@ gboolean
 nc_cbe_tensor (NcCBE *cbe)
 {
   return cbe->use_tensor;
+}
+
+/**
+ * nc_cbe_reion_callback:
+ * @cbe: a #NcCBE
+ *
+ * Gets whether CLASS evaluates every reionization model through the callback, see
+ * nc_cbe_set_reion_callback().
+ *
+ * Returns: a boolean.
+ */
+gboolean
+nc_cbe_reion_callback (NcCBE *cbe)
+{
+  return cbe->use_reion_callback;
 }
 
 /**
@@ -1322,6 +1373,8 @@ _nc_cbe_set_bg (NcCBE *cbe, NcHICosmo *cosmo)
   cbe->priv->pba.background_verbose = cbe->bg_verbose;
 }
 
+static gdouble _nc_cbe_reion_Xe (const gdouble z, const gdouble Xe_recomb, gpointer data);
+
 static void
 _nc_cbe_set_thermo (NcCBE *cbe, NcHICosmo *cosmo)
 {
@@ -1334,11 +1387,14 @@ _nc_cbe_set_thermo (NcCBE *cbe, NcHICosmo *cosmo)
   cbe->priv->pth.reio_z_or_tau = reio_z;
   cbe->priv->pth.tau_reio      = 0.0;
 
+  cbe->priv->pth.reio_callback_xe   = NULL;
+  cbe->priv->pth.reio_callback_data = NULL;
+
   if (reion == NULL)
   {
     cbe->priv->pth.reio_parametrization = reio_none;
   }
-  else if (NC_IS_HIREION_CAMB (reion))
+  else if (NC_IS_HIREION_CAMB (reion) && !cbe->use_reion_callback)
   {
     gdouble HII_HeII_reion_delta, HII_HeII_reion_expo, HeIII_reion_delta;
     gboolean HeII_reionized;
@@ -1369,7 +1425,14 @@ _nc_cbe_set_thermo (NcCBE *cbe, NcHICosmo *cosmo)
   }
   else
   {
-    g_error ("_nc_cbe_set_thermo: CLASS is not compatible with the reionization model `%s'.", G_OBJECT_TYPE_NAME (reion));
+    /*
+     * Any other reionization model, or every model when use-reion-callback is TRUE:
+     * below z_start CLASS evaluates X_e through _nc_cbe_reion_Xe.
+     */
+    cbe->priv->pth.reio_parametrization  = reio_callback;
+    cbe->priv->pth.reio_callback_xe      = &_nc_cbe_reion_Xe;
+    cbe->priv->pth.reio_callback_data    = cosmo;
+    cbe->priv->pth.reio_callback_z_start = nc_hireion_get_init_x (reion, cosmo) - 1.0;
   }
 
   cbe->priv->pth.binned_reio_num            = 0;
@@ -1395,6 +1458,15 @@ _nc_cbe_set_thermo (NcCBE *cbe, NcHICosmo *cosmo)
   if ((ppr->tight_coupling_approximation == (gint) first_order_CLASS) ||
       (ppr->tight_coupling_approximation == (gint) second_order_CLASS))
     cbe->priv->pth.compute_cb2_derivatives = _TRUE_;
+}
+
+static gdouble
+_nc_cbe_reion_Xe (const gdouble z, const gdouble Xe_recomb, gpointer data)
+{
+  NcHICosmo *cosmo = NC_HICOSMO (data);
+  NcHIReion *reion = nc_hicosmo_peek_reion (cosmo);
+
+  return nc_hireion_get_Xe (reion, cosmo, -log1p (z), Xe_recomb);
 }
 
 static void

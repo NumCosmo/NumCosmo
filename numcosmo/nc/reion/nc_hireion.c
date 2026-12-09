@@ -39,7 +39,9 @@
  *  \newcommand{\e}{{\text{e}^-}}
  * $
  *
- * See [NcRecomb][NcRecomb.description] for symbol definitions.
+ * See [NcRecomb][NcRecomb.description] for symbol definitions and
+ * <a href="../../theory/nc/reion/reionization.html">Cosmic Reionization</a> for the
+ * functions of a reionization model and the optical depth.
  *
  */
 

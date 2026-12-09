@@ -166,6 +166,24 @@ def test_generate_planck_running(tmp_path: Path):
     assert "n_run_1" not in names
 
 
+def test_generate_planck_power_law_reion(tmp_path: Path):
+    """--reion-model power-law frees z_end and alpha in place of z_re."""
+    tmp_file = tmp_path / "planck_power_law_reion.yaml"
+
+    result = runner.invoke(
+        app,
+        ["generate", "planck18", tmp_file.as_posix(), "--reion-model", "power-law"],
+    )
+    if result.exit_code != 0:
+        raise result.exception
+
+    mset = _load_experiment(tmp_file).peek("model-set")
+    names = [mset.fparam_name(i) for i in range(mset.fparams_len())]
+    assert "z_end" in names
+    assert "alpha" in names
+    assert "z_re" not in names
+
+
 def test_generate_planck_running_other_model(tmp_path: Path):
     """--n-run-length with a primordial model other than the power law is an error."""
     tmp_file = tmp_path / "planck_running_2f.yaml"

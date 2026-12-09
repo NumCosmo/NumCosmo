@@ -27,7 +27,8 @@ enum reionization_parametrization {
   reio_bins_tanh,  /**< binned reionization history with tanh inteprolation between bins */
   reio_half_tanh,  /**< half a tanh, instead of the full tanh */
   reio_many_tanh,  /**< similar to reio_camb but with more than one tanh */
-  reio_inter       /**< linear interpolation between specified points */
+  reio_inter,      /**< linear interpolation between specified points */
+  reio_callback    /**< \f$ X_e(z) \f$ given by a callback function */
 };
 
 /**
@@ -116,6 +117,14 @@ struct thermo
   double * reio_inter_z; /**< discrete z values */
 
   double * reio_inter_xe; /**< discrete \f$ X_e(z)\f$ values */
+
+    /** parameters for reio_callback */
+
+  double (*reio_callback_xe) (const double z, const double xe_recomb, void *data); /**< \f$ X_e(z) \f$ including reionization, given the recombination value xe_recomb at the same z */
+
+  void * reio_callback_data; /**< data passed to reio_callback_xe */
+
+  double reio_callback_z_start; /**< redshift at which reionization starts */
 
   /** parameters for energy injection */
 
@@ -516,6 +525,15 @@ extern "C" {
 					   struct reionization * preio,
 					   double * xe
 					   );
+
+  int thermodynamics_reionization_callback(
+                                           struct precision * ppr,
+                                           struct thermo * pth,
+                                           struct recombination * preco,
+                                           struct reionization * preio,
+                                           double z,
+                                           double * xe
+                                           );
 
   int thermodynamics_reionization(
 				  struct precision * ppr,

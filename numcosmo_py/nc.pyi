@@ -314,6 +314,11 @@ HIREION_CAMB_DEFAULT_HII_HEII_REION_DELTA: float = 0.5
 HIREION_CAMB_DEFAULT_HII_HEII_REION_EXPO: float = 1.5
 HIREION_CAMB_DEFAULT_HII_HEII_Z: float = 13.0
 HIREION_DEFAULT_PARAMS_ABSTOL: float = 0.0
+HIREION_POWER_LAW_DEFAULT_ALPHA: float = 6.0
+HIREION_POWER_LAW_DEFAULT_HEIII_REION_DELTA: float = 0.5
+HIREION_POWER_LAW_DEFAULT_HEIII_Z: float = 3.5
+HIREION_POWER_LAW_DEFAULT_Z_EARLY: float = 20.0
+HIREION_POWER_LAW_DEFAULT_Z_END: float = 6.0
 MULTIPLICITY_FUNC_DELTA_C0: float = 1.68647
 OBSERVER_VELOCITY_DEFAULT_PARAMS_ABSTOL: float = 0.0
 OBSERVER_VELOCITY_DEFAULT_V: float = 0.0
@@ -841,6 +846,8 @@ class CBE(GObject.Object):
         Maximum mode k for matter Pk
       use-ppf -> gboolean: use-ppf
         Whether to use PPF
+      use-reion-callback -> gboolean: use-reion-callback
+        Whether CLASS evaluates every reionization model through the callback
       verbosity -> guint: verbosity
         Verbosity
 
@@ -858,6 +865,7 @@ class CBE(GObject.Object):
         tensor_lmax: int
         use_lensed_Cls: bool
         use_ppf: bool
+        use_reion_callback: bool
         use_tensor: bool
         use_thermodyn: bool
         vector_lmax: int
@@ -881,6 +889,7 @@ class CBE(GObject.Object):
     use_lensed_Cls: bool = ...
     use_tensor: bool = ...
     use_thermodyn: bool = ...
+    use_reion_callback: bool = ...
     scalar_lmax: int = ...
     vector_lmax: int = ...
     tensor_lmax: int = ...
@@ -901,6 +910,7 @@ class CBE(GObject.Object):
         tensor_lmax: int = ...,
         use_lensed_Cls: bool = ...,
         use_ppf: bool = ...,
+        use_reion_callback: bool = ...,
         use_tensor: bool = ...,
         use_thermodyn: bool = ...,
         vector_lmax: int = ...,
@@ -936,11 +946,13 @@ class CBE(GObject.Object):
     def prepare(self, cosmo: HICosmo) -> None: ...
     def prepare_if_needed(self, cosmo: HICosmo) -> None: ...
     def ref(self) -> CBE: ...
+    def reion_callback(self) -> bool: ...
     def set_calc_transfer(self, calc_transfer: bool) -> None: ...
     def set_lensed_Cls(self, use_lensed_Cls: bool) -> None: ...
     def set_max_matter_pk_k(self, kmax: float) -> None: ...
     def set_max_matter_pk_z(self, zmax: float) -> None: ...
     def set_precision(self, cbe_prec: CBEPrecision) -> None: ...
+    def set_reion_callback(self, use_reion_callback: bool) -> None: ...
     def set_scalar_lmax(self, scalar_lmax: int) -> None: ...
     def set_target_Cls(self, target_Cls: DataCMBDataType) -> None: ...
     def set_tensor(self, use_tensor: bool) -> None: ...
@@ -18499,6 +18511,121 @@ class HIReionClass(GObject.GPointer):
     get_Xe: typing.Callable[[HIReion, HICosmo, float, float], float] = ...
     get_tau: typing.Callable[[HIReion, HICosmo], float] = ...
 
+class HIReionPowerLaw(HIReion):
+    r"""
+    :Constructors:
+
+    ::
+
+        HIReionPowerLaw(**properties)
+        new() -> NumCosmo.HIReionPowerLaw
+
+    Object NcHIReionPowerLaw
+
+    Properties from NcHIReionPowerLaw:
+      HeIII-reion-delta -> gdouble: HeIII-reion-delta
+        Width in redshift of the second helium reionization
+      HeII-reionized -> gboolean: HeII-reionized
+        Whether the second helium reionization is included
+      z-end -> gdouble: z-end
+        z_\mathrm{end}
+      alpha -> gdouble: alpha
+        \alpha
+      z-early -> gdouble: z-early
+        z_\mathrm{early}
+      z-He-re -> gdouble: z-He-re
+        z^\mathrm{He}_\mathrm{re}
+      z-end-fit -> gboolean: z-end-fit
+        z_\mathrm{end}:fit
+      alpha-fit -> gboolean: alpha-fit
+        \alpha:fit
+      z-early-fit -> gboolean: z-early-fit
+        z_\mathrm{early}:fit
+      z-He-re-fit -> gboolean: z-He-re-fit
+        z^\mathrm{He}_\mathrm{re}:fit
+
+    Properties from NcHIReion:
+      prec -> gdouble: prec
+        Precision for reionization calculations
+
+    Properties from NcmModel:
+      name -> gchararray: name
+        Model's name
+      nick -> gchararray: nick
+        Model's nick
+      scalar-params-len -> guint: scalar-params-len
+        Number of scalar parameters
+      vector-params-len -> guint: vector-params-len
+        Number of vector parameters
+      implementation -> guint64: implementation
+        Bitwise specification of functions implementation
+      sparam-array -> NcmObjDictInt: sparam-array
+        NcmModel array of NcmSParam
+      params-types -> GArray: params-types
+        Parameters' types
+      reparam -> NcmReparam: reparam
+        Model reparametrization
+      submodel-array -> NcmObjArray: submodel-array
+        NcmModel array of submodels
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        HeII_reionized: bool
+        HeIII_reion_delta: float
+        alpha: float
+        alpha_fit: bool
+        z_He_re: float
+        z_He_re_fit: bool
+        z_early: float
+        z_early_fit: bool
+        z_end: float
+        z_end_fit: bool
+        prec: float
+        implementation: int
+        name: str
+        nick: str
+        params_types: list[None]
+        reparam: typing.Optional[NumCosmoMath.Reparam]
+        scalar_params_len: int
+        sparam_array: NumCosmoMath.ObjDictInt
+        submodel_array: NumCosmoMath.ObjArray
+        vector_params_len: int
+
+    props: Props = ...
+    def __init__(
+        self,
+        HeII_reionized: bool = ...,
+        HeIII_reion_delta: float = ...,
+        alpha: float = ...,
+        alpha_fit: bool = ...,
+        z_He_re: float = ...,
+        z_He_re_fit: bool = ...,
+        z_early: float = ...,
+        z_early_fit: bool = ...,
+        z_end: float = ...,
+        z_end_fit: bool = ...,
+        prec: float = ...,
+        reparam: typing.Optional[NumCosmoMath.Reparam] = ...,
+        sparam_array: NumCosmoMath.ObjDictInt = ...,
+        submodel_array: NumCosmoMath.ObjArray = ...,
+    ) -> None: ...
+    @classmethod
+    def new(cls) -> HIReionPowerLaw: ...
+
+class HIReionPowerLawClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        HIReionPowerLawClass()
+    """
+
+    parent_class: HIReionClass = ...
+
 class HaloBias(GObject.Object):
     r"""
     :Constructors:
@@ -30257,6 +30384,23 @@ class HIReionCambError(GObject.GEnum):
 class HIReionCambSParams(GObject.GEnum):
     HEIII_Z: HIReionCambSParams = ...
     HII_HEII_Z: HIReionCambSParams = ...
+    _generate_next_value_: function = ...
+    _hashable_values_: list = ...
+    _member_map_: dict = ...
+    _member_names_: list = ...
+    _member_type_: type = ...
+    _new_member_: builtin_function_or_method = ...
+    _unhashable_values_: list = ...
+    _unhashable_values_map_: dict = ...
+    _use_args_: bool = ...
+    _value2member_map_: dict = ...
+    _value_repr_: wrapper_descriptor = ...
+
+class HIReionPowerLawSParams(GObject.GEnum):
+    ALPHA: HIReionPowerLawSParams = ...
+    HEIII_Z: HIReionPowerLawSParams = ...
+    Z_EARLY: HIReionPowerLawSParams = ...
+    Z_END: HIReionPowerLawSParams = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...
     _member_map_: dict = ...

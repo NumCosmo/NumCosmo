@@ -42,7 +42,7 @@ from python.fixtures_planck import (
     make_smica_cldf,
 )
 from numcosmo_py import Ncm, Nc
-from numcosmo_py.cosmology import HIPrimModel
+from numcosmo_py.cosmology import HIPrimModel, HIReionModel
 import numcosmo_py.experiments.planck_native_release as pnr
 from numcosmo_py.experiments.planck18 import (
     Planck18Types,
@@ -275,6 +275,35 @@ def test_generate_native_two_fluids_raises_precision(monkeypatch, synthetic_bloc
     assert isinstance(mset, Ncm.MSet)
     cosmo = mset.peek_by_name("NcHICosmo")
     assert isinstance(cosmo.peek_prim(), Nc.HIPrimTwoFluids)
+
+
+def test_generate_native_power_law_reion(monkeypatch, synthetic_blocks):
+    """The power-law reionization history replaces z_re by z_end and alpha."""
+    monkeypatch.setattr(pnr, "load_planck_release", synthetic_blocks)
+
+    experiment, _ = generate_planck18_native(
+        data_type=Planck18Types.TT,
+        reion_model=HIReionModel.POWER_LAW,
+        from_release=True,
+    )
+
+    mset = experiment.peek("model-set")
+    assert isinstance(mset, Ncm.MSet)
+    cosmo = mset.peek_by_name("NcHICosmo")
+    assert isinstance(cosmo.peek_reion(), Nc.HIReionPowerLaw)
+
+    # The Planck preset is applied without z_re, which this history does not have.
+    mset_set_parameters(
+        mset,
+        Planck18Types.TT,
+        HIPrimModel.POWER_LAW,
+        reion_model=HIReionModel.POWER_LAW,
+    )
+    mset.prepare_fparam_map()
+    names = [mset.fparam_name(i) for i in range(mset.fparams_len())]
+    assert "z_end" in names
+    assert "alpha" in names
+    assert "z_re" not in names
 
 
 def test_generate_native_invalid_data_type(monkeypatch, synthetic_blocks):
