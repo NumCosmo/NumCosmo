@@ -262,6 +262,254 @@ _ncm_bspline_eval (const gsize k, const gsize ncontrol, const gdouble *t, const 
 }
 
 /*
+ * The pp-form of a B-spline: the polynomial of every span, for reads that do not run de
+ * Boor's recursion. Span l, in [k - 1, ncontrol - 1], has the k coefficients
+ * pp[(l - (k - 1)) k + m] = p^(m) (t[l]) / m!, its Taylor expansion about its left knot, so
+ * that p (x) is the sum over m of pp[...] (x - t[l])^m. No span may be empty: the knots of an
+ * interpolating B-spline are strictly increasing between the end knots.
+ */
+static inline void
+_ncm_bspline_pp_coeffs (const gsize k, const gsize ncontrol, const gdouble *t, const gdouble *c, gdouble *pp)
+{
+  gsize l;
+
+  for (l = k - 1; l < ncontrol; l++)
+  {
+    gdouble *a = pp + (l - (k - 1)) * k;
+    gdouble B[NCM_SPLINE_BSPLINE_MAX_ORDER][NCM_SPLINE_BSPLINE_MAX_ORDER];
+    gdouble deltal[NCM_SPLINE_BSPLINE_MAX_ORDER];
+    gdouble deltar[NCM_SPLINE_BSPLINE_MAX_ORDER];
+    gdouble d[NCM_SPLINE_BSPLINE_MAX_ORDER];
+    gdouble fact = 1.0;
+    gsize j, i, m;
+
+    /*
+     * De Boor's recursion of _ncm_bspline_basis() at the left knot, keeping every order:
+     * B[q - 1][i], i < q, is the B-spline of order q of the control point l - (q - 1) + i.
+     */
+    B[0][0] = 1.0;
+
+    for (j = 0; j + 1 < k; j++)
+    {
+      gdouble saved = 0.0;
+
+      deltar[j] = t[l + j + 1] - t[l];
+      deltal[j] = t[l] - t[l - j];
+
+      for (i = 0; i <= j; i++)
+      {
+        const gdouble term = B[j][i] / (deltar[i] + deltal[j - i]);
+
+        B[j + 1][i] = saved + deltar[i] * term;
+        saved       = deltal[j - i] * term;
+      }
+
+      B[j + 1][j + 1] = saved;
+    }
+
+    /*
+     * d holds the k - m control points of the m-th derivative on this span, a B-spline of
+     * order k - m: d[i] is the one of index l - (k - 1) + m + i. Each step divides the
+     * differences of the previous ones by the knot spans of the lower order. The derivative
+     * at the left knot is the sum of d[i] times the B-splines of order k - m.
+     */
+    for (i = 0; i < k; i++)
+      d[i] = c[l - (k - 1) + i];
+
+    for (m = 0; m < k; m++)
+    {
+      const gsize order = k - m;
+      gdouble sum       = 0.0;
+
+      if (m > 0)
+      {
+        fact *= m;
+
+        for (i = 0; i < order; i++)
+        {
+          const gsize ci = l - (k - 1) + m + i;
+
+          d[i] = order * (d[i + 1] - d[i]) / (t[ci + order] - t[ci]);
+        }
+      }
+
+      for (i = 0; i < order; i++)
+        sum += B[order - 1][i] * d[i];
+
+      a[m] = sum / fact;
+    }
+  }
+}
+
+/*
+ * The lookup table of the spans: nb cells of equal width over [t[k - 1], t[ncontrol]], with
+ * bucket[b] the span that holds the left end of cell b for b in [0, nb) and bucket[nb] the
+ * last span. The span of a point of cell b is then in [bucket[b], bucket[b + 1]].
+ */
+static inline void
+_ncm_bspline_pp_buckets (const gsize k, const gsize ncontrol, const gdouble *t, const gsize nb, guint *bucket)
+{
+  const gdouble width = (t[ncontrol] - t[k - 1]) / nb;
+  gsize l             = k - 1;
+  gsize b;
+
+  for (b = 0; b < nb; b++)
+  {
+    const gdouble xb = t[k - 1] + b * width;
+
+    while ((l + 1 < ncontrol) && (t[l + 1] <= xb))
+      l++;
+
+    bucket[b] = l;
+  }
+
+  bucket[nb] = ncontrol - 1;
+}
+
+/*
+ * The span of x in [t[k - 1], t[ncontrol]], the one _ncm_bspline_find_span() returns: the
+ * cell of x, inv_width being nb / (t[ncontrol] - t[k - 1]), bounds the span by two entries
+ * of bucket, a bisection between them finds it, and the two loops correct a cell index that
+ * rounding moved by one. A NaN is sent to the last cell.
+ */
+static inline gsize
+_ncm_bspline_pp_find_span (const gsize k, const gsize ncontrol, const gdouble *t, const gsize nb, const guint *bucket, const gdouble inv_width, const gdouble x)
+{
+  const gdouble xb = (x - t[k - 1]) * inv_width;
+  const gsize b    = (xb < nb) ? (gsize) xb : nb - 1;
+  gsize lo         = bucket[b];
+  gsize hi         = bucket[b + 1] + 1;
+
+  while (hi - lo > 1)
+  {
+    const gsize mid = (lo + hi) / 2;
+
+    if (x < t[mid])
+      hi = mid;
+    else
+      lo = mid;
+  }
+
+  while ((lo > k - 1) && (x < t[lo]))
+    lo--;
+
+  while ((lo + 1 < ncontrol) && (x >= t[lo + 1]))
+    lo++;
+
+  return lo;
+}
+
+/* The polynomial with the k Taylor coefficients a at h by Horner's rule; always inlined */
+static inline __attribute__ ((always_inline)) gdouble
+_ncm_bspline_pp_horner (const gdouble *a, const gsize k, const gdouble h)
+{
+  gdouble res = a[k - 1];
+  gsize m;
+
+  for (m = k - 1; m-- > 0;)
+    res = res * h + a[m];
+
+  return res;
+}
+
+/* _ncm_bspline_pp_horner() with one copy of the recursion per order, the order a constant in each */
+static inline gdouble
+_ncm_bspline_pp_eval_span (const gdouble *a, const gsize k, const gdouble h)
+{
+  switch (k)
+  {
+    case 2:
+
+      return _ncm_bspline_pp_horner (a, 2, h);
+
+    case 3:
+
+      return _ncm_bspline_pp_horner (a, 3, h);
+
+    case 4:
+
+      return _ncm_bspline_pp_horner (a, 4, h);
+
+    case 5:
+
+      return _ncm_bspline_pp_horner (a, 5, h);
+
+    case 6:
+
+      return _ncm_bspline_pp_horner (a, 6, h);
+
+    case 7:
+
+      return _ncm_bspline_pp_horner (a, 7, h);
+
+    case 8:
+
+      return _ncm_bspline_pp_horner (a, 8, h);
+
+    case 9:
+
+      return _ncm_bspline_pp_horner (a, 9, h);
+
+    case 10:
+
+      return _ncm_bspline_pp_horner (a, 10, h);
+
+    default:
+
+      return _ncm_bspline_pp_horner (a, k, h);
+  }
+}
+
+/*
+ * The value of the B-spline at x from its pp-form. Outside [t[k - 1], t[ncontrol]] it is the
+ * Taylor expansion of the edge span about the end knot, as in _ncm_bspline_eval_outside(),
+ * with the constant term replaced by the value the pp-form gives at that knot, so that the
+ * value at the knot is the limit from outside.
+ */
+static inline gdouble
+_ncm_bspline_pp_eval (const gsize k, const gsize ncontrol, const gdouble *t, const gdouble *c, const gdouble *pp, const gsize nb, const guint *bucket, const gdouble inv_width, const gdouble x)
+{
+  if (G_UNLIKELY ((x < t[k - 1]) || (x > t[ncontrol])))
+  {
+    const gboolean left = x < t[k - 1];
+    gdouble a[NCM_SPLINE_BSPLINE_MAX_ORDER];
+    const gdouble te = _ncm_bspline_taylor (k, ncontrol, t, c, left, a);
+
+    a[0] = left ? pp[0] : _ncm_bspline_pp_eval_span (pp + (ncontrol - k) * k, k, te - t[ncontrol - 1]);
+
+    return _ncm_bspline_taylor_eval (k, a, 0, x - te);
+  }
+
+  {
+    const gsize l = _ncm_bspline_pp_find_span (k, ncontrol, t, nb, bucket, inv_width, x);
+
+    return _ncm_bspline_pp_eval_span (pp + (l - (k - 1)) * k, k, x - t[l]);
+  }
+}
+
+/* The derivative of order nderiv of the B-spline at x from its pp-form, as _ncm_bspline_eval_deriv() */
+static inline gdouble
+_ncm_bspline_pp_eval_deriv (const gsize k, const gsize ncontrol, const gdouble *t, const gdouble *c, const gdouble *pp, const gsize nb, const guint *bucket, const gdouble inv_width, const gsize nderiv, const gdouble x)
+{
+  if (nderiv >= k)
+    return 0.0;
+
+  if ((x < t[k - 1]) || (x > t[ncontrol]))
+  {
+    gdouble a[NCM_SPLINE_BSPLINE_MAX_ORDER];
+    const gdouble te = _ncm_bspline_taylor (k, ncontrol, t, c, x < t[k - 1], a);
+
+    return _ncm_bspline_taylor_eval (k, a, nderiv, x - te);
+  }
+
+  {
+    const gsize l = _ncm_bspline_pp_find_span (k, ncontrol, t, nb, bucket, inv_width, x);
+
+    return _ncm_bspline_taylor_eval (k, pp + (l - (k - 1)) * k, nderiv, x - t[l]);
+  }
+}
+
+/*
  * Writes the ncontrol + k knots of the interpolating B-spline of order k >= 2 through the
  * strictly increasing samples x[0], x[xs], ..., x[(ncontrol - 1) xs] into t: x_0 and
  * x_{ncontrol - 1} with multiplicity k, and between them t[i + k] the mean of the k - 1

@@ -12888,6 +12888,8 @@ class SplineBSpline(Spline):
         Requested relative interpolation error, 0 to select the order manually
       abstol -> gdouble: abstol
         Absolute floor for the automatic order selection
+      pp-form -> gboolean: pp-form
+        Whether to build and read the pp-form
 
     Properties from NcmSpline:
       length -> guint: length
@@ -12904,6 +12906,7 @@ class SplineBSpline(Spline):
     class Props:
         abstol: float
         order: int
+        pp_form: bool
         reltol: float
         length: int
         x: Vector
@@ -12914,6 +12917,7 @@ class SplineBSpline(Spline):
         self,
         abstol: float = ...,
         order: int = ...,
+        pp_form: bool = ...,
         reltol: float = ...,
         length: int = ...,
         x: Vector = ...,
@@ -12924,6 +12928,7 @@ class SplineBSpline(Spline):
     def get_breakpoints(self) -> Vector: ...
     def get_cond(self) -> float: ...
     def get_order(self) -> int: ...
+    def get_pp_form(self) -> bool: ...
     def get_rounding_bound(self) -> float: ...
     @classmethod
     def new(cls, order: int) -> SplineBSpline: ...
@@ -12935,6 +12940,7 @@ class SplineBSpline(Spline):
     def new_tol(cls, reltol: float, abstol: float) -> SplineBSpline: ...
     def release_workspace(self) -> None: ...
     def set_order(self, order: int) -> None: ...
+    def set_pp_form(self, pp_form: bool) -> None: ...
 
 class SplineBSplineClass(GObject.GPointer):
     r"""

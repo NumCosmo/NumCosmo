@@ -84,6 +84,17 @@ main (int argc, char *argv[])
               &test_ncm_spline_bspline_threads_eval_derivs,
               &test_ncm_spline_bspline_threads_free);
 
+  /* The same two tests on a spline with pp-form, selected by a non-NULL test data */
+  g_test_add ("/ncm/spline_bspline/threads/pp_form/eval", TestBSplineThreads, GINT_TO_POINTER (1),
+              &test_ncm_spline_bspline_threads_new,
+              &test_ncm_spline_bspline_threads_eval,
+              &test_ncm_spline_bspline_threads_free);
+
+  g_test_add ("/ncm/spline_bspline/threads/pp_form/eval_derivs", TestBSplineThreads, GINT_TO_POINTER (1),
+              &test_ncm_spline_bspline_threads_new,
+              &test_ncm_spline_bspline_threads_eval_derivs,
+              &test_ncm_spline_bspline_threads_free);
+
   g_test_run ();
 
   return 0;
@@ -159,7 +170,9 @@ test_ncm_spline_bspline_threads_new (TestBSplineThreads *test, gconstpointer pda
     ncm_vector_set (yv, i, sin (2.0 * x) * exp (-1.0e-3 * x * x) + 0.3 * cos (5.0 * x));
   }
 
-  test->s = NCM_SPLINE (ncm_spline_bspline_new_full (8, xv, yv, TRUE));
+  test->s = NCM_SPLINE (ncm_spline_bspline_new (8));
+  ncm_spline_bspline_set_pp_form (NCM_SPLINE_BSPLINE (test->s), pdata != NULL);
+  ncm_spline_set (test->s, xv, yv, TRUE);
 
   {
     const gdouble x0    = ncm_vector_get (xv, 0);

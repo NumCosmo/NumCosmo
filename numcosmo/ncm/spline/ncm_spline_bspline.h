@@ -43,6 +43,8 @@ NcmSplineBSpline *ncm_spline_bspline_new_tol (gdouble reltol, gdouble abstol);
 
 void ncm_spline_bspline_set_order (NcmSplineBSpline *sbs, guint order);
 guint ncm_spline_bspline_get_order (NcmSplineBSpline *sbs);
+void ncm_spline_bspline_set_pp_form (NcmSplineBSpline *sbs, gboolean pp_form);
+gboolean ncm_spline_bspline_get_pp_form (NcmSplineBSpline *sbs);
 gdouble ncm_spline_bspline_get_achieved_error (NcmSplineBSpline *sbs);
 gdouble ncm_spline_bspline_get_cond (NcmSplineBSpline *sbs);
 gdouble ncm_spline_bspline_get_rounding_bound (NcmSplineBSpline *sbs);
