@@ -101,6 +101,7 @@ gboolean ncm_integrate_2dim_divonne (NcmIntegrand2dim *integ, gdouble xi, gdoubl
 gboolean ncm_integrate_3dim_divonne (NcmIntegrand3dim *integ, gdouble xi, gdouble yi, gdouble zi, gdouble xf, gdouble yf, gdouble zf, gdouble epsrel, gdouble epsabs, const gint ngiven, const gint ldxgiven, gdouble xgiven[], gdouble *result, gdouble *error);
 
 void ncm_integral_gauss_legendre_rule (const guint n, const gdouble **x, const gdouble **w);
+void ncm_integral_gauss_jacobi_rule (const guint n, const gdouble a, const gdouble b, GArray **x, GArray **w, gdouble *ln_mu0);
 
 NcmIntegralFixed *ncm_integral_fixed_new (gulong n_nodes, gulong rule_n, gdouble xl, gdouble xu);
 void ncm_integral_fixed_free (NcmIntegralFixed *intf);
