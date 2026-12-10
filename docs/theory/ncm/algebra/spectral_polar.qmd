@@ -177,7 +177,15 @@ Clenshaw--Curtis moments of [Spectral Methods](spectral.qmd#spectral-integration
 is $M^r_k$ when $c_a = c_b = 0$. Otherwise $M^r_k$ is computed by a Gauss--Jacobi rule of
 $N_r / 2 + 2$ nodes, which is exact for the degree $N_r$ of $T_k$. The power laws are
 therefore integrated exactly against the interpolant, and the error of a panel is that of
-Eq. (3).
+Eq. (3). The rule is computed by `ncm_integral_gauss_jacobi_rule()`, which returns the
+weights divided by the zeroth moment of the weight function,
+$$
+\mu_0 \equiv M^r_0 = 2^{c_a + c_b + 1} B (c_a + 1, c_b + 1),
+$$
+where $B$ is the Beta function. The moments $M^r_k$ are the sums of the rule multiplied by
+$\mu_0$, so the exponents are limited to those for which $\mu_0$ is a finite double: an
+exponent below about 1034 when the other is zero. Above that limit
+`ncm_spectral_polar_integrate()` aborts with an error.
 
 ## The Estimate of the Integral
 

@@ -100,9 +100,9 @@ static const TestNcmIntegralGaussJacobiPoint test_gj_n6_a2p5_b300[] = {
 /* END make_gauss_jacobi_cases.py tables */
 
 /*
- * Tolerances of the Gauss-Jacobi tests, about 100 times the largest errors over
- * test_gj_exps and test_gj_sizes: moments 8.9e-14, nodes 8.6e-16, weights 2.4e-13
- * relative, sum of the weights 9.5e-16. Printed by
+ * Tolerances of the Gauss-Jacobi tests, 30 to 160 times the largest errors over
+ * test_gj_exps and test_gj_sizes: moments 3.0e-13, nodes 6.9e-16, weights 3.2e-13
+ * relative, sum of the weights 1.1e-15. Printed by
  * tests/tools/make_gauss_jacobi_cases.py measure.
  */
 #define TEST_GJ_MOMENT_RELTOL (1.0e-11)

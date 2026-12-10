@@ -722,7 +722,9 @@ _ncm_integral_gauss_rule_from_recurrence (const guint n, const gdouble *alpha, c
           gdouble f        = s * e[j];
           const gdouble bb = c * e[j];
 
-          r        = hypot (f, g);
+          /* f and g are of the order of the matrix entries, at most 2: their squares
+           * neither overflow nor underflow to a wrong r, so hypot () is not needed. */
+          r        = sqrt (f * f + g * g);
           e[j + 1] = r;
 
           if (r == 0.0)
@@ -755,7 +757,22 @@ _ncm_integral_gauss_rule_from_recurrence (const guint n, const gdouble *alpha, c
     }
   }
 
-  /* Ascending nodes; the QL iteration leaves them nearly ordered. */
+  /* Ascending nodes. The QL iteration leaves them nearly in descending order: reverse
+   * them first, then an insertion sort moves the few that are out of place. */
+  if (x[0] > x[n - 1])
+  {
+    for (i = 0; i < n / 2; i++)
+    {
+      const gdouble x_i = x[i];
+      const gdouble w_i = w[i];
+
+      x[i]         = x[n - 1 - i];
+      w[i]         = w[n - 1 - i];
+      x[n - 1 - i] = x_i;
+      w[n - 1 - i] = w_i;
+    }
+  }
+
   for (i = 1; i < n; i++)
   {
     const gdouble x_i = x[i];

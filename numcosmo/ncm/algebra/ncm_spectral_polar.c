@@ -78,6 +78,7 @@
 #include "build_cfg.h"
 
 #include "ncm/algebra/ncm_spectral_polar.h"
+#include "ncm/integration/ncm_integrate.h"
 #include "ncm/algebra/ncm_spectral_polar_private.h"
 #include "ncm/algebra/ncm_spectral.h"
 #include "ncm/algebra/ncm_spectral_private.h"
@@ -678,7 +679,9 @@ static void _ncm_spectral_polar_series (NcmSpectralPolarWork *work, GArray *seri
  * Computes the integral of $r^a (R - r)^b G (r, \theta)$ over the panels of @r_edges times
  * @theta_edges, as described in #NcmSpectralPolar. @r_edges is ascending in $[0, @R]$,
  * @theta_edges is ascending and spans at most $2\pi$, each with two entries or more, and
- * @a and @b are above $-1$. The power law at $r = 0$ is integrated exactly only on panels
+ * @a and @b are above $-1$ and small enough for $2^{a + b + 1} B (a + 1, b + 1)$ to be a
+ * finite double (an exponent below about 1034 when the other is zero); the call is an error
+ * otherwise. The power law at $r = 0$ is integrated exactly only on panels
  * whose first radial edge is 0, and the one at $r = @R$ only on panels whose last radial edge
  * is @R.
  *
@@ -1488,8 +1491,11 @@ _ncm_spectral_polar_panel_kind (const NcmSpectralPolarCall *call, const NcmSpect
 
 /*
  * The level-l table of mom, computed on first use: 2 / (1 - k^2) for even k when both
- * exponents are 0, otherwise a Gauss-Jacobi rule of 2^(l - 1) + 2 nodes, exact for the
- * degree 2^l of T_k.
+ * exponents are 0, otherwise the Gauss-Jacobi rule of 2^(l - 1) + 2 nodes of
+ * ncm_integral_gauss_jacobi_rule(), exact for the degree 2^l of T_k. The rule has its
+ * weights divided by the zeroth moment mu0 = 2^(ca + cb + 1) B(ca + 1, cb + 1); the moments
+ * are not, so the call aborts when mu0 exceeds the largest double (an exponent near 1034
+ * with the other 0).
  */
 static const gdouble *
 _ncm_spectral_polar_moments (NcmSpectralPolarMom *mom, guint l)
@@ -1511,31 +1517,40 @@ _ncm_spectral_polar_moments (NcmSpectralPolarMom *mom, guint l)
   else
   {
     const guint nq = n / 2 + 2;
-    /* GSL's weight is (b - x)^alpha (x - a)^beta on [a, b] */
-    gsl_integration_fixed_workspace *ws = gsl_integration_fixed_alloc (gsl_integration_fixed_jacobi, nq, -1.0, 1.0, mom->cb, mom->ca);
-    const gdouble *xn                   = gsl_integration_fixed_nodes (ws);
-    const gdouble *wn                   = gsl_integration_fixed_weights (ws);
+    GArray *xn     = NULL;
+    GArray *wn     = NULL;
+    gdouble ln_mu0, mu0;
+
+    /* The weight of the rule is (1 - x)^cb (1 + x)^ca */
+    ncm_integral_gauss_jacobi_rule (nq, mom->cb, mom->ca, &xn, &wn, &ln_mu0);
+    mu0 = exp (ln_mu0);
+
+    if (!gsl_finite (mu0))
+      g_error ("_ncm_spectral_polar_moments: the zeroth moment of the weight with exponents a = %g and b = %g exceeds the largest double.",
+               mom->ca, mom->cb);
 
     for (q = 0; q < nq; q++)
     {
-      const gdouble x = xn[q];
+      const gdouble x = g_array_index (xn, gdouble, q);
+      const gdouble w = mu0 * g_array_index (wn, gdouble, q);
       gdouble t0      = 1.0;
       gdouble t1      = x;
 
-      m[0] += wn[q];
-      m[1] += wn[q] * x;
+      m[0] += w;
+      m[1] += w * x;
 
       for (k = 2; k <= n; k++)
       {
         const gdouble t2 = 2.0 * x * t1 - t0;
 
-        m[k] += wn[q] * t2;
+        m[k] += w * t2;
         t0    = t1;
         t1    = t2;
       }
     }
 
-    gsl_integration_fixed_free (ws);
+    g_array_unref (xn);
+    g_array_unref (wn);
   }
 
   mom->have |= 1u << l;
