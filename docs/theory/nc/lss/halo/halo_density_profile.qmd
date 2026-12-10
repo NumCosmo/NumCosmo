@@ -6,8 +6,8 @@ This page describes the spherical matter density profiles used to model dark
 matter halos, implemented by the abstract base class
 [[numcosmo|NcHaloDensityProfile]] and its concrete subclasses (NFW, Einasto,
 Hernquist). It covers the common parametrization shared by all profiles, the
-projected (two-dimensional) quantities derived from them, and the closed-form
-expressions provided by each family. The projected quantities feed directly into
+projected (two-dimensional) quantities derived from them, the Fourier transform of
+the truncated profile, and the closed-form expressions provided by each family. The projected quantities feed directly into
 the weak-lensing observables of
 [Weak-Lensing Surface Mass Density](../wl/wl_surface_mass_density.qmd).
 
@@ -105,6 +105,75 @@ Distances are in $\mathrm{Mpc}$, masses in $\mathrm{M}_\odot$, densities in
 $\mathrm{M}_\odot\,\mathrm{Mpc}^{-3}$, and surface mass densities in
 $\mathrm{M}_\odot\,\mathrm{Mpc}^{-2}$.
 
+## Fourier Transform
+
+The halo model describes the matter density as a sum of halos [@Cooray2002]. Its
+power spectrum needs the Fourier transform of the density of one halo. The profile
+is truncated at $r_\Delta$, and its transform is normalized by the mass inside that
+radius:
+$$
+u(k) \equiv \frac{4\pi}{M_\Delta}\int_0^{r_\Delta} r^2\,\rho(r)\,j_0(kr)\,\mathrm{d}r
+     = \tilde u(k\,r_s,\,c_\Delta),
+\qquad
+\tilde u(q,\,c) \equiv \frac{1}{I_{x^2\hat\rho}(c)}\int_0^{c} x^2\,\hat\rho(x)\,j_0(qx)\,\mathrm{d}x,
+$$
+where $j_0(t) = \sin t / t$ is the spherical Bessel function of order zero,
+$q = k\,r_s \ge 0$ is the dimensionless wavenumber, and $c > 0$ is the truncation
+radius in units of $r_s$. The wavenumber $k$ is conjugate to the radius $r$ of
+$\rho(r)$; it is a physical wavenumber at redshift $z$, and the comoving wavenumber
+is $k/(1 + z)$.
+
+The truncation gives $\tilde u(0,\,c) = 1$, so each halo carries the mass
+$M_\Delta$ that the halo mass function counts. The NFW mass outside $r_\Delta$
+grows without bound, and the Einasto mass outside $r_\Delta$ is finite but not
+zero; the truncation excludes both. The sharp edge at $r_\Delta$ adds an
+oscillation of order $\sin(cq)/q$ to $\tilde u$ at large $q$.
+
+### Numerical Computation of the Transform
+
+When a subclass does not provide a closed form, the integral defining
+$\tilde u(q,\,c)$ is computed with the Levin method of
+[UltraLevin](../../../ncm/specfunc/sbessel_projection.qmd), for the order zero and
+the kernel $x^2\hat\rho(x)$ on $[0,\,c]$, to the relative tolerance `reltol`. The
+cutoff at $c$ is the upper end of the integration interval, so the method needs no
+smooth extension of the profile beyond $c$.
+[[numcosmo|nc_halo_density_profile_eval_numint_dl_fourier]] implements this
+integral, and [[numcosmo|nc_halo_density_profile_eval_dl_fourier]] uses it when the
+subclass has no closed form.
+
+The panels of that method have fixed edges in $qx$, the first at $qx = 10^{-4}$, so
+for $qc < 10^{-4}$ the interval $[0,\,c]$ is one panel. A density that is not smooth
+at $x = 0$ then needs thousands of Chebyshev coefficients on that panel, and the
+integral loses accuracy: about $10^{-7}$ for the Einasto density with
+$\alpha = 0.18$, $c = 220$, and $qc = 10^{-5}$ (printed by
+`tests/tools/make_halo_profile_fourier_cases.py measure`). A subclass with such a
+density integrates the range
+$qx \le 1$ by the series of $j_0$, as described for the Einasto profile below, and
+uses the Levin method only for $qx > 1$.
+
+The closed forms below use the sine and cosine integrals $\mathrm{Si}$ and
+$\mathrm{Ci}$. For $q \ge 50$ their differences cancel to a fraction $1/q$ (NFW) or
+$1/q^2$ (Hernquist) of their size. There the closed forms are written with the
+auxiliary functions $f$ and $g$ [@DLMF, Eqs. 6.2.19 and 6.2.20],
+$$
+\mathrm{Si}(z) = \frac{\pi}{2} - f(z)\cos z - g(z)\sin z,
+\qquad
+\mathrm{Ci}(z) = f(z)\sin z - g(z)\cos z,
+$$
+through the combinations
+$$
+A(z) \equiv 1 - z\,f(z) = \sum_{n \ge 1} (-1)^{n+1}\frac{(2n)!}{z^{2n}},
+\qquad
+B(z) \equiv 1 - z^2\,g(z) = \sum_{n \ge 1} (-1)^{n+1}\frac{(2n+1)!}{z^{2n}},
+$$
+whose asymptotic series follow from those of $f$ and $g$ [@DLMF, Eqs. 6.12.3 and
+6.12.4]. The smallest term of the series of $A$, near $n = z/2$, is about
+$z^2\sqrt{2\pi z}\,e^{-z}/2$ relative to $A$: $4 \times 10^{-18}$ at $z = 50$. Both
+series are summed until their terms are below double-precision rounding. The tests
+of `tests/c/nc/lss/halo/test_nc_halo_density_profile.c` compare both forms of each
+closed form with 40-digit references, on both sides of $q = 50$, to a relative
+tolerance of $10^{-10}$.
+
 ## Profile Families
 
 ### Navarro--Frenk--White
@@ -123,6 +192,18 @@ $$
 $$
 For $X < 1$ these are rewritten with $\mathrm{arctanh}\sqrt{1 - X^2}$, and near
 $X = 1$ or $X = 0$ a Taylor expansion is used to retain double precision.
+The truncated Fourier transform is
+$$
+I_{x^2\hat\rho}(c)\,\tilde u(q,\,c) = \cos q\left[\mathrm{Ci}(z_1) - \mathrm{Ci}(q)\right] +
+  \sin q\left[\mathrm{Si}(z_1) - \mathrm{Si}(q)\right] - \frac{\sin(cq)}{z_1},
+$$
+where $z_1 \equiv (1 + c)\,q$. For $q \ge 50$ the same quantity is evaluated as
+$$
+I_{x^2\hat\rho}(c)\,\tilde u(q,\,c) = \frac{1 - B(q)}{q^2} - \frac{\sin(cq)\,A(z_1)}{z_1} -
+  \frac{\cos(cq)\left[1 - B(z_1)\right]}{z_1^2},
+$$
+with $A$ and $B$ of [Numerical Computation of the
+Transform](#numerical-computation-of-the-transform).
 Implemented by [[numcosmo|NcHaloDensityProfileNFW]].
 
 ### Einasto
@@ -142,6 +223,35 @@ where $\Gamma(s)$ and $\Gamma(s,\,t)$ are the complete and upper incomplete gamm
 functions. Typical values $\alpha \approx 0.12$--$0.35$ are motivated by $N$-body
 simulations [@Gao2008; @Dutton2014]. The projected quantities are computed
 numerically.
+
+The density is not smooth at $x = 0$: it is an entire function of $x^\alpha$. The
+truncated Fourier transform is therefore split at $x_s \equiv \min(1/q,\,c)$,
+$$
+I_{x^2\hat\rho}(c)\,\tilde u(q,\,c) = \int_0^{x_s} x^2\,\hat\rho(x)\,j_0(qx)\,\mathrm{d}x +
+\int_{x_s}^{c} x^2\,\hat\rho(x)\,j_0(qx)\,\mathrm{d}x.
+$$
+In the first integral $qx \le 1$, and the series
+$j_0(t) = \sum_{n \ge 0} (-1)^n t^{2n}/(2n + 1)!$ reduces it to moments of the density.
+In the variable $x^\alpha$ each moment is a lower incomplete gamma function
+$\gamma(b,\,z)$, which gives
+$$
+\int_0^{x_s} x^2\,\hat\rho(x)\,j_0(qx)\,\mathrm{d}x =
+\frac{x_s^3\,\hat\rho(x_s)}{\alpha}\sum_{n \ge 0} \frac{(-1)^n (q x_s)^{2n}}{(2n + 1)!}\,
+S\!\left(\frac{3 + 2n}{\alpha},\,\frac{2 x_s^\alpha}{\alpha}\right),
+\qquad
+S(b,\,z) \equiv \sum_{k \ge 0} \frac{z^k}{b\,(b + 1) \cdots (b + k)},
+$$
+where $S$ is the power series of $\gamma(b,\,z) = z^b e^{-z} S(b,\,z)$. All terms of
+$S$ are positive. The sum over $n$ is truncated at 10 terms: at $q x_s = 1$ the last
+one is below $1/19! \approx 8 \times 10^{-18}$ of the first. The second integral,
+present when $x_s < c$, is computed by the Levin method of [Numerical Computation of
+the Transform](#numerical-computation-of-the-transform); its panels start at
+$qx = 1$, where the density is smooth. Against 40-digit references, for
+$\alpha = 0.12$, 0.18, and 0.35, $c = 0.5$, 5, 220, and 500, and
+$10^{-5} \le qc \le 10^3$, the absolute error of $\tilde u$ is at most
+$5 \times 10^{-15}$ for $qc \le 1$ and $1.4 \times 10^{-12}$ above, at the default
+`reltol` of $10^{-7}$ (printed by
+`tests/tools/make_halo_profile_fourier_cases.py measure`).
 Implemented by [[numcosmo|NcHaloDensityProfileEinasto]].
 
 ### Hernquist
@@ -159,8 +269,19 @@ $$
 \hat{\overline{M}}(<X) = \frac{X^2}{X^2 - 1}\left[1 - \frac{\arctan\sqrt{X^2 - 1}}{\sqrt{X^2 - 1}}\right],
 $$
 using the same $\mathrm{arctanh}$ rewriting and Taylor expansions near the
-singular points as the NFW case. Implemented by
-[[numcosmo|NcHaloDensityProfileHernquist]].
+singular points as the NFW case. The truncated Fourier transform is
+$$
+I_{x^2\hat\rho}(c)\,\tilde u(q,\,c) = \frac{1}{2} - \frac{\sin(cq)}{2q(1 + c)^2} -
+  \frac{\cos(cq)}{2(1 + c)} -
+  \frac{q}{2}\left\{\cos q\left[\mathrm{Si}(z_1) - \mathrm{Si}(q)\right] -
+  \sin q\left[\mathrm{Ci}(z_1) - \mathrm{Ci}(q)\right]\right\},
+$$
+where $z_1 \equiv (1 + c)\,q$. For $q \ge 50$ the same quantity is evaluated as
+$$
+I_{x^2\hat\rho}(c)\,\tilde u(q,\,c) = \frac{A(q)}{2} - \frac{\cos(cq)\,A(z_1)}{2(1 + c)} -
+  \frac{\sin(cq)\,B(z_1)}{2q(1 + c)^2}.
+$$
+Implemented by [[numcosmo|NcHaloDensityProfileHernquist]].
 
 ## API Reference
 
@@ -172,11 +293,13 @@ subclasses [[numcosmo|NcHaloDensityProfileNFW]],
 - dimensionless quantities: [[numcosmo|nc_halo_density_profile_eval_dl_density]],
   [[numcosmo|nc_halo_density_profile_eval_dl_spher_mass]],
   [[numcosmo|nc_halo_density_profile_eval_dl_2d_density]],
-  [[numcosmo|nc_halo_density_profile_eval_dl_cyl_mass]]
+  [[numcosmo|nc_halo_density_profile_eval_dl_cyl_mass]],
+  [[numcosmo|nc_halo_density_profile_eval_dl_fourier]]
 - physical quantities: [[numcosmo|nc_halo_density_profile_eval_density]],
   [[numcosmo|nc_halo_density_profile_eval_spher_mass]],
   [[numcosmo|nc_halo_density_profile_eval_2d_density]],
-  [[numcosmo|nc_halo_density_profile_eval_cyl_mass]]
+  [[numcosmo|nc_halo_density_profile_eval_cyl_mass]],
+  [[numcosmo|nc_halo_density_profile_eval_fourier]]
 - scale parameters: [[numcosmo|nc_halo_density_profile_r_s]],
   [[numcosmo|nc_halo_density_profile_rho_s]],
   [[numcosmo|nc_halo_density_profile_r_s_rho_s]]
