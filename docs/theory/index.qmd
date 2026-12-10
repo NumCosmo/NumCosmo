@@ -20,6 +20,7 @@ classes and methods.
 ## Clusters & Weak Lensing
 
 - [Halo Density Profiles](nc/lss/halo/halo_density_profile.qmd) --- NFW, Einasto, and Hernquist profiles and their projected quantities.
+- [Halo Concentration from the Collapsed Mass History](nc/lss/halo/halo_concentration.qmd) --- the concentration-mass relation computed from the linear power spectrum.
 - [Weak-Lensing Surface Mass Density](nc/lss/wl/wl_surface_mass_density.qmd) --- projected surface density, convergence, and shear.
 - [Castro Halo Mass Function and Bias](nc/lss/halo/castro_hmf.qmd) --- the non-universal $f(\sigma)$ calibrations and the linear bias fitted alongside them.
 - [Super-Sample Covariance](nc/xcor/ssc.qmd) --- the $S_{ij}$ matrix of long-wavelength modes, and its role in the cluster number-count likelihood.
