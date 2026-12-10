@@ -22,6 +22,12 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - nc_halo_density_profile_eval_dl_fourier, nc_halo_density_profile_eval_fourier,
+ *   nc_halo_density_profile_eval_numint_dl_fourier: the truncated Fourier transform.
+ */
 
 /**
  * NcHaloDensityProfile:
@@ -43,6 +49,10 @@
  * $(X_i, X_f)$ (#NcHaloDensityProfile:lnXi, #NcHaloDensityProfile:lnXf) to the
  * relative tolerance #NcHaloDensityProfile:reltol.
  *
+ * The halo model uses the Fourier transform of the profile truncated at $r_\Delta$ and
+ * normalized by $M_\Delta$, nc_halo_density_profile_eval_dl_fourier(). It equals one at
+ * $k = 0$.
+ *
  * Distances are in $\mathrm{Mpc}$, masses in $\mathrm{M}_\odot$, densities in
  * $\mathrm{M}_\odot\,\mathrm{Mpc}^{-3}$, and surface mass densities in
  * $\mathrm{M}_\odot\,\mathrm{Mpc}^{-2}$.
@@ -59,12 +69,14 @@
 
 #include "nc_enum_types.h"
 #include "nc/lss/halo/nc_halo_density_profile.h"
+#include "nc/lss/halo/nc_halo_density_profile_private.h"
 #include "ncm/core/ncm_serialize.h"
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_util.h"
 #include "ncm/integration/ncm_integrate.h"
 #include "ncm/spline/ncm_spline_cubic_notaknot.h"
 #include "ncm/spline/ncm_ode_spline.h"
+#include "ncm/specfunc/ncm_sbessel_integrator_levin.h"
 #include "ncm/core/ncm_memory_pool.h"
 #include "nc/lss/halo/nc_halo_mass_summary.h"
 
@@ -80,6 +92,7 @@ typedef struct _NcHaloDensityProfilePrivate
   NcmSpline *dl_spher_mass_s;
   NcmSpline *dl_2d_density_s;
   NcmSpline *dl_cyl_mass_s;
+  NcmSBesselIntegrator *fourier_sbi;
   gdouble rho_s0;
   gdouble r_s0;
 } NcHaloDensityProfilePrivate;
@@ -117,6 +130,7 @@ nc_halo_density_profile_init (NcHaloDensityProfile *dp)
   self->dl_spher_mass_s     = NULL;
   self->dl_2d_density_s     = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
   self->dl_cyl_mass_s       = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
+  self->fourier_sbi         = NULL;
   self->rho_s0              = 0.0;
   self->r_s0                = 0.0;
 
@@ -181,6 +195,7 @@ _nc_halo_density_profile_dispose (GObject *object)
   self->dl_spher_mass_s = NULL;
   ncm_spline_clear (&self->dl_2d_density_s);
   ncm_spline_clear (&self->dl_cyl_mass_s);
+  ncm_sbessel_integrator_clear (&self->fourier_sbi);
   ncm_model_ctrl_clear (&self->hms_ctrl);
 
   /* Chain up : end */
@@ -280,6 +295,7 @@ nc_halo_density_profile_class_init (NcHaloDensityProfileClass *klass)
   klass->eval_dl_spher_mass = &nc_halo_density_profile_eval_numint_dl_spher_mass;
   klass->eval_dl_2d_density = &nc_halo_density_profile_eval_numint_dl_2d_density;
   klass->eval_dl_cyl_mass   = &nc_halo_density_profile_eval_numint_dl_cyl_mass;
+  klass->eval_dl_fourier    = &nc_halo_density_profile_eval_numint_dl_fourier;
 }
 
 static void
@@ -604,6 +620,10 @@ nc_halo_density_profile_set_reltol (NcHaloDensityProfile *dp, const gdouble relt
   g_assert_cmpfloat (reltol, <, 1.0);
 
   self->reltol = reltol;
+
+  if (self->fourier_sbi != NULL)
+    ncm_sbessel_integrator_levin_set_reltol (NCM_SBESSEL_INTEGRATOR_LEVIN (self->fourier_sbi), reltol);
+
   ncm_model_state_mark_outdated (NCM_MODEL (dp));
 }
 
@@ -798,6 +818,27 @@ nc_halo_density_profile_eval_dl_cyl_mass (NcHaloDensityProfile *dp, const gdoubl
 }
 
 /**
+ * nc_halo_density_profile_eval_dl_fourier: (virtual eval_dl_fourier)
+ * @dp: a #NcHaloDensityProfile
+ * @q: dimensionless wavenumber $q = k r_s \geq 0$
+ * @c: truncation radius in units of $r_s$, $c > 0$
+ *
+ * Computes the Fourier transform of the dimensionless density truncated at $x = c$,
+ * normalized by the mass inside $c$,
+ * $$\tilde u(q, c) = \frac{1}{I_{x^2\hat\rho}(c)}\int_0^c x^2\hat\rho(x)\,j_0(qx)\,\mathrm{d}x,$$
+ * where $j_0$ is the spherical Bessel function of order zero. The value at $q = 0$ is
+ * one. With $c = c_\Delta$ the truncation radius is $r_\Delta$, see
+ * nc_halo_density_profile_eval_fourier().
+ *
+ * Returns: the value of $\tilde u(q, c)$.
+ */
+gdouble
+nc_halo_density_profile_eval_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c)
+{
+  return NC_HALO_DENSITY_PROFILE_GET_CLASS (dp)->eval_dl_fourier (dp, q, c);
+}
+
+/**
  * nc_halo_density_profile_rho_s:
  * @dp: a #NcHaloDensityProfile
  * @cosmo: a #NcHICosmo
@@ -979,6 +1020,31 @@ nc_halo_density_profile_eval_cyl_mass (NcHaloDensityProfile *dp, NcHICosmo *cosm
   sVol = 2.0 * ncm_c_pi () * gsl_pow_3 (r_s) * rho_s;
 
   return sVol * nc_halo_density_profile_eval_dl_cyl_mass (dp, R / r_s);
+}
+
+/**
+ * nc_halo_density_profile_eval_fourier:
+ * @dp: a #NcHaloDensityProfile
+ * @cosmo: a #NcHICosmo
+ * @k: wavenumber $k\;\left[\mathrm{Mpc}^{-1}\right]$
+ * @z: redshift $z$
+ *
+ * Computes the normalized Fourier transform of the density profile truncated at
+ * $r_\Delta$, $u(k) = \tilde u(k r_s, c_\Delta)$, see
+ * nc_halo_density_profile_eval_dl_fourier(). The wavenumber $k$ is conjugate to the
+ * radius $r$ of nc_halo_density_profile_eval_density(), so it is a physical
+ * wavenumber at redshift $z$; a comoving wavenumber is $k / (1 + z)$.
+ *
+ * Returns: the value of $u(k)$.
+ */
+gdouble
+nc_halo_density_profile_eval_fourier (NcHaloDensityProfile *dp, NcHICosmo *cosmo, const gdouble k, const gdouble z)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+  const gdouble c_Delta                    = nc_halo_mass_summary_concentration (self->hms, cosmo, z);
+  const gdouble r_s                        = nc_halo_density_profile_r_s (dp, cosmo, z);
+
+  return nc_halo_density_profile_eval_dl_fourier (dp, k * r_s, c_Delta);
 }
 
 /**
@@ -1168,6 +1234,67 @@ nc_halo_density_profile_eval_numint_dl_cyl_mass (NcHaloDensityProfile *dp, const
   _nc_halo_density_profile_prepare_dl_cyl_mass (dp);
 
   return exp (ncm_spline_eval (self->dl_cyl_mass_s, log (X)));
+}
+
+static gdouble
+_nc_halo_density_profile_fourier_kernel (gpointer user_data, gdouble x, gdouble q)
+{
+  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (user_data);
+
+  /* x^2 rho_hat(x) -> 0 at x = 0 for any rho_hat less singular than 1 / x^2. */
+  if (x == 0.0)
+    return 0.0;
+
+  return x * x * nc_halo_density_profile_eval_dl_density (dp, x);
+}
+
+/**
+ * nc_halo_density_profile_eval_numint_dl_fourier:
+ * @dp: a #NcHaloDensityProfile
+ * @q: dimensionless wavenumber $q = k r_s \geq 0$
+ * @c: truncation radius in units of $r_s$, $c > 0$
+ *
+ * Computes $\tilde u(q, c)$ of nc_halo_density_profile_eval_dl_fourier() by
+ * integrating $x^2\hat\rho(x)\,j_0(qx)$ over $[0, c]$ with a
+ * #NcmSBesselIntegratorLevin at the relative tolerance #NcHaloDensityProfile:reltol.
+ * This is the default implementation, used unless the subclass provides its own. This
+ * interface is present for testing purpose.
+ *
+ * For $q c < 10^{-4}$ the whole interval is one panel of the integrator. A density that
+ * is not smooth at $x = 0$ then needs thousands of Chebyshev coefficients, and the
+ * result loses accuracy: $10^{-7}$ for the Einasto density with $\alpha = 0.18$,
+ * $c = 220$ and $q c = 10^{-5}$. A subclass with such a density integrates the range
+ * $q x \le 1$ itself, as #NcHaloDensityProfileEinasto does.
+ *
+ * Returns: the value of $\tilde u(q, c)$.
+ */
+gdouble
+nc_halo_density_profile_eval_numint_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c)
+{
+  if (q == 0.0)
+    return 1.0;
+
+  return _nc_halo_density_profile_fourier_levin (dp, q, 0.0, c) / nc_halo_density_profile_eval_dl_spher_mass (dp, c);
+}
+
+/*
+ * Private to the NcHaloDensityProfile sources. Returns the integral of
+ * x^2 rho_hat(x) j_0(q x) over [a, b], 0 <= a < b and q > 0, computed by the Levin
+ * integrator at NcHaloDensityProfile:reltol. The result is not normalized by the
+ * spherical mass.
+ */
+gdouble
+_nc_halo_density_profile_fourier_levin (NcHaloDensityProfile *dp, const gdouble q, const gdouble a, const gdouble b)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  if (self->fourier_sbi == NULL)
+  {
+    self->fourier_sbi = NCM_SBESSEL_INTEGRATOR (ncm_sbessel_integrator_levin_new (0, 0));
+    ncm_sbessel_integrator_levin_set_reltol (NCM_SBESSEL_INTEGRATOR_LEVIN (self->fourier_sbi), self->reltol);
+  }
+
+  return ncm_sbessel_integrator_integrate_ell (self->fourier_sbi, &_nc_halo_density_profile_fourier_kernel, a, b, q, 0, dp);
 }
 
 /**

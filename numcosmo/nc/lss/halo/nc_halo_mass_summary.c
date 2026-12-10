@@ -138,9 +138,9 @@ _nc_halo_mass_summary_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_mass_summary_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble z)
+_nc_halo_mass_summary_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
-  g_error ("_nc_halo_mass_summary_concentration: method not implemented.");
+  g_error ("_nc_halo_mass_summary_concentration_at_mass: method not implemented.");
 
   return 0.0;
 }
@@ -199,10 +199,10 @@ nc_halo_mass_summary_class_init (NcHaloMassSummaryClass *klass)
                                                         100.0, 3200.0, 200.0,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
-  klass->mass          = &_nc_halo_mass_summary_mass;
-  klass->concentration = &_nc_halo_mass_summary_concentration;
-  klass->set_Delta     = NULL;
-  klass->set_mdef      = NULL;
+  klass->mass                  = &_nc_halo_mass_summary_mass;
+  klass->concentration_at_mass = &_nc_halo_mass_summary_concentration_at_mass;
+  klass->set_Delta             = NULL;
+  klass->set_mdef              = NULL;
 }
 
 static void
@@ -318,21 +318,40 @@ nc_halo_mass_summary_mass (NcHaloMassSummary *hms)
 }
 
 /**
- * nc_halo_mass_summary_concentration: (virtual concentration)
+ * nc_halo_mass_summary_concentration:
  * @hms: a #NcHaloMassSummary
  * @cosmo: a #NcHICosmo
  * @z: redshift
  *
- * Computes the concentration.
- * The specific implementation is provided by the child classes.
- * Concentration can be a parameter or defined by a mass-concentration relation.
+ * Computes the concentration of the halo of mass nc_halo_mass_summary_mass(), that is,
+ * nc_halo_mass_summary_concentration_at_mass() at that mass.
  *
  * Returns: the concentration.
  */
 gdouble
 nc_halo_mass_summary_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble z)
 {
-  return NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->concentration (hms, cosmo, z);
+  return nc_halo_mass_summary_concentration_at_mass (hms, cosmo, nc_halo_mass_summary_mass (hms), z);
+}
+
+/**
+ * nc_halo_mass_summary_concentration_at_mass: (virtual concentration_at_mass)
+ * @hms: a #NcHaloMassSummary
+ * @cosmo: a #NcHICosmo
+ * @M: halo mass $M_\Delta$ in the mass definition of @hms $\left[M_\odot\right]$
+ * @z: redshift
+ *
+ * Computes the concentration $c_\Delta$ of a halo of mass @M at redshift @z. A
+ * mass-concentration relation evaluates its relation at @M; #NcHaloCMParam returns its
+ * concentration parameter for every @M. The mass of @hms, nc_halo_mass_summary_mass(),
+ * is not used.
+ *
+ * Returns: the concentration $c_\Delta(M, z)$.
+ */
+gdouble
+nc_halo_mass_summary_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
+{
+  return NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->concentration_at_mass (hms, cosmo, M, z);
 }
 
 #define _VIRIAL_DELTA(x) (18.0 * M_PI * M_PI + 82.0 * (x) - 39.0 * (x) * (x))

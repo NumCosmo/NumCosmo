@@ -808,6 +808,10 @@ lss_tests = [
         'sources': ['nc/lss/halo/test_nc_halo_density_profile.c'],
     },
     {
+        'name': 'nc_halo_mass_summary',
+        'sources': ['nc/lss/halo/test_nc_halo_mass_summary.c'],
+    },
+    {
         'name': 'nc_halo_position',
         'sources': ['nc/lss/halo/test_nc_halo_position.c'],
     },

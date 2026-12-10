@@ -51,7 +51,7 @@ typedef struct _NcHaloCMDuffy08Private
   gdouble Delta;
   NcHaloMassSummaryMassDef mdef;
 
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 } NcHaloCMDuffy08Private;
 
 struct _NcHaloCMDuffy08
@@ -95,7 +95,7 @@ _nc_halo_cm_duffy08_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_duffy08_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_duffy08_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+static gdouble _nc_halo_cm_duffy08_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 static void _nc_halo_cm_duffy08_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
 static void _nc_halo_cm_duffy08_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
 
@@ -137,10 +137,10 @@ nc_halo_cm_duffy08_class_init (NcHaloCMDuffy08Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass          = &_nc_halo_cm_duffy08_mass;
-  hms_class->concentration = &_nc_halo_cm_duffy08_concentration;
-  hms_class->set_Delta     = &_nc_halo_cm_duffy08_set_Delta;
-  hms_class->set_mdef      = &_nc_halo_cm_duffy08_set_mdef;
+  hms_class->mass                  = &_nc_halo_cm_duffy08_mass;
+  hms_class->concentration_at_mass = &_nc_halo_cm_duffy08_concentration_at_mass;
+  hms_class->set_Delta             = &_nc_halo_cm_duffy08_set_Delta;
+  hms_class->set_mdef              = &_nc_halo_cm_duffy08_set_mdef;
 }
 
 static gdouble
@@ -152,12 +152,12 @@ _nc_halo_cm_duffy08_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_cm_duffy08_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_duffy08_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMDuffy08 *hcmd               = NC_HALO_CM_DUFFY08 (hms);
   NcHaloCMDuffy08Private * const self = nc_halo_cm_duffy08_get_instance_private (hcmd);
 
-  return self->concentration (hms, cosmo, z);
+  return self->concentration (hms, cosmo, M, z);
 }
 
 static void
@@ -174,30 +174,27 @@ _nc_halo_cm_duffy08_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
 }
 
 static gdouble
-_nc_halo_cm_duffy08_concentration_mean (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_duffy08_concentration_mean (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
-  gdouble mass = _nc_halo_cm_duffy08_mass (hms);
-  gdouble h    = nc_hicosmo_h (cosmo);
+  gdouble h = nc_hicosmo_h (cosmo);
 
-  return 10.14 * pow (mass * h / 2.0e12, -0.081) * pow (1.0 + z, -1.01);
+  return 10.14 * pow (M * h / 2.0e12, -0.081) * pow (1.0 + z, -1.01);
 }
 
 static gdouble
-_nc_halo_cm_duffy08_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_duffy08_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
-  gdouble mass = _nc_halo_cm_duffy08_mass (hms);
-  gdouble h    = nc_hicosmo_h (cosmo);
+  gdouble h = nc_hicosmo_h (cosmo);
 
-  return 5.71 * pow (mass * h / 2.0e12, -0.084) * pow (1.0 + z, -0.47);
+  return 5.71 * pow (M * h / 2.0e12, -0.084) * pow (1.0 + z, -0.47);
 }
 
 static gdouble
-_nc_halo_cm_duffy08_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_duffy08_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
-  gdouble mass = _nc_halo_cm_duffy08_mass (hms);
-  gdouble h    = nc_hicosmo_h (cosmo);
+  gdouble h = nc_hicosmo_h (cosmo);
 
-  return 7.85 * pow (mass * h / 2.0e12, -0.081) * pow (1.0 + z, -0.71);
+  return 7.85 * pow (M * h / 2.0e12, -0.081) * pow (1.0 + z, -0.71);
 }
 
 static void
