@@ -88,6 +88,13 @@ RELATIONS: tuple[tuple[str, Builder, tuple[MassDef, ...]], ...] = (
         lambda mdef, mfp, gf: Nc.HaloCMDiemer15.new(mdef, 200.0, mfp),
         (MassDef.CRITICAL,),
     ),
+    (
+        "LUDLOW16",
+        lambda mdef, mfp, gf: Nc.HaloCMLudlow16(
+            mass_def=mdef, Delta=200.0, mass_function=mfp, growth_function=gf
+        ),
+        (MassDef.CRITICAL,),
+    ),
 )
 
 
