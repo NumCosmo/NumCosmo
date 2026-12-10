@@ -53,6 +53,9 @@ from numcosmo_py.ccl.comparison._halo import (
     compare_mass_function,
     compare_multiplicity_function,
 )
+from numcosmo_py.ccl.comparison._halo_model import (
+    compare_halo_model_power_spectrum,
+)
 from numcosmo_py.ccl.comparison._powspec import (
     compare_power_spectrum_linear,
     compare_power_spectrum_nonlinear,
@@ -101,6 +104,7 @@ __all__ = [
     "compare_growth_rate",
     "compare_halo_bias",
     "compare_halo_bias_sigma",
+    "compare_halo_model_power_spectrum",
     "compare_mass_function",
     "compare_multiplicity_function",
     "compare_power_spectrum_linear",
