@@ -189,6 +189,7 @@ HALO_DENSITY_PROFILE_DK14_DEFAULT_RT: float = 1.0
 HALO_DENSITY_PROFILE_EINASTO_DEFAULT_ALPHA: float = 0.25
 HALO_DENSITY_PROFILE_EINASTO_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_DENSITY_PROFILE_EINASTO_LOCAL_SPARAM_LEN: int = 1
+HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL: float = 0.0
 HALO_POSITION_DEFAULT_DEC: float = 0.0
 HALO_POSITION_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_POSITION_DEFAULT_RA: float = 0.0
@@ -20852,6 +20853,61 @@ class HaloMassSummaryClass(GObject.GPointer):
     set_Delta: typing.Callable[[HaloMassSummary, float], None] = ...
     set_mdef: typing.Callable[[HaloMassSummary, HaloMassSummaryMassDef], None] = ...
     padding: list[None] = ...
+
+class HaloModelIntegrator(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloModelIntegrator(**properties)
+        new(bias:NumCosmo.HaloBias) -> NumCosmo.HaloModelIntegrator
+
+    Object NcHaloModelIntegrator
+
+    Properties from NcHaloModelIntegrator:
+      bias -> NcHaloBias: bias
+        Halo bias
+      reltol -> gdouble: reltol
+        Relative tolerance
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        bias: HaloBias
+        reltol: float
+
+    props: Props = ...
+    def __init__(self, bias: HaloBias = ..., reltol: float = ...) -> None: ...
+    @staticmethod
+    def clear(hmi: HaloModelIntegrator) -> None: ...
+    def eval(
+        self,
+        cosmo: HICosmo,
+        dp: HaloDensityProfile,
+        z: float,
+        k: typing.Sequence[float] | npt.NDArray[np.float64],
+    ) -> typing.Tuple[list[float], list[float], float, float, float]: ...
+    def free(self) -> None: ...
+    def get_reltol(self) -> float: ...
+    @classmethod
+    def new(cls, bias: HaloBias) -> HaloModelIntegrator: ...
+    def peek_bias(self) -> HaloBias: ...
+    def ref(self) -> HaloModelIntegrator: ...
+    def set_reltol(self, reltol: float) -> None: ...
+
+class HaloModelIntegratorClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloModelIntegratorClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
 
 class HaloPosition(NumCosmoMath.Model):
     r"""
