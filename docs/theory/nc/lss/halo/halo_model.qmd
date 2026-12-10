@@ -1,0 +1,227 @@
+---
+title: Halo Model of the Matter Power Spectrum
+---
+
+The halo model describes the matter density field as a sum of halos [@Cooray2002]. The
+nonlinear matter power spectrum is then the sum of two terms: one from pairs of points in
+two different halos and one from pairs of points in the same halo. Both terms are
+integrals over the halo mass function. This page describes those two integrals as
+[[numcosmo|NcHaloModelIntegrator]] computes them: their definition, the treatment of the
+mass that is not in the halos of the integrated range, the choice of the mass limits, and
+the quadrature.
+
+## The Two Integrals
+
+At redshift $z$ and comoving wavenumber $k$ the matter power spectrum of the model is
+$$
+P (k, z) = P_\mathrm{lin} (k, z) \left[I_1^1 (k, z)\right]^2 + I_2^0 (k, z),
+\tag{1}
+$$
+where $P_\mathrm{lin}$ is the linear matter power spectrum. The first term is the two-halo
+term and $I_2^0$ is the one-halo term. The integrals are
+$$
+I_1^1 (k, z) \equiv \int w_b (M, z)\, u (k | M, z)\, \mathrm{d}\ln M, \qquad
+I_2^0 (k, z) \equiv \int w_m (M, z)\, \frac{M}{\rho_m}\, u^2 (k | M, z)\, \mathrm{d}\ln M,
+\tag{2}
+$$
+with the weights
+$$
+w_m (M, z) \equiv \frac{\mathrm{d}n}{\mathrm{d}\ln M}\, \frac{M}{\rho_m}, \qquad
+w_b (M, z) \equiv w_m (M, z)\, b (M, z),
+\tag{3}
+$$
+where $\mathrm{d}n / \mathrm{d}\ln M$ is the comoving number density of halos per
+logarithmic interval of the mass $M$, $b$ is the linear halo bias, $\rho_m$ is the comoving
+mean matter density, and $u (k | M, z)$ is the Fourier transform of the density profile of
+a halo, normalized so that $u \to 1$ as $k \to 0$. The integral $I_1^1$ is dimensionless
+and $I_2^0$ is a volume, in $\mathrm{Mpc}^3$.
+
+The weight $w_m\, \mathrm{d}\ln M$ is the fraction of the mass of the universe in halos of
+that mass interval, and $w_b\, \mathrm{d}\ln M$ is the same fraction weighted by the bias.
+The profile is truncated at the radius $r_\Delta$ of the mass definition, and its
+transform is the function $\tilde u (q, c)$ of
+[Halo Density Profiles](halo_density_profile.qmd#fourier-transform),
+$$
+u (k | M, z) = \tilde u \left(k\, (1 + z)\, \frac{r_\Delta}{c},\, c\right), \qquad
+r_\Delta (M, z) \equiv \left[\frac{3 M}{4\pi\, \Delta\, \rho_\mathrm{bg} (z)}\right]^{1/3},
+\tag{4}
+$$
+where $c (M, z)$ is the concentration, $\Delta\, \rho_\mathrm{bg} (z)$ is the mean density
+that defines the halo mass, and the factor $1 + z$ converts the comoving wavenumber to the
+physical one that multiplies the physical radius $r_\Delta$. The mass function, the bias
+and the concentration use the same mass definition.
+
+## Mass Outside the Integrated Range
+
+The integrals of Eq. (2) are computed between a lower mass limit $M_\mathrm{min}$ and an
+upper one $M_\mathrm{max}$, chosen as described in [Mass Limits](#mass-limits). The halos
+in that range hold the fractions
+$$
+F_m \equiv \int_{M_\mathrm{min}}^{M_\mathrm{max}} w_m\, \mathrm{d}\ln M, \qquad
+F_b \equiv \int_{M_\mathrm{min}}^{M_\mathrm{max}} w_b\, \mathrm{d}\ln M
+\tag{5}
+$$
+of the mass and of the bias-weighted mass. A mass function fitted to simulations does not
+integrate to the whole mass, and for a linear spectrum with a small-scale cut most of the
+mass may be in no halo, so $F_m$ and $F_b$ are below 1. With the weights of Eq. (2) alone
+$I_1^1$ would tend to $F_b$ as $k \to 0$, and the spectrum would not tend to the linear
+one. The missing fractions $1 - F_m$ and $1 - F_b$ are therefore added back, each in two
+parts.
+
+The first part is the tail of the mass function below $M_\mathrm{min}$, the halos that
+exist but are not integrated. It is estimated by continuing the weight as a power law of
+the mass, with the slope it has between $M_\mathrm{min}$ and $M_\mathrm{min}\, e^{\delta}$,
+where $\delta \equiv \ln (10) / 2$ is half a decade,
+$$
+t_m \equiv \min \left[\frac{w_m (M_\mathrm{min})\, \delta}
+{\ln \left[w_m (M_\mathrm{min}\, e^{\delta}) / w_m (M_\mathrm{min})\right]},\, 1 - F_m\right],
+\tag{6}
+$$
+and $t_b$ in the same way from $w_b$ and $F_b$. When the weight does not grow with the mass
+in that interval the tail is the whole missing fraction. The tails are placed in halos of
+mass $M_\mathrm{min}$, as in the construction of @Schmidt2016.
+
+The second part, $1 - F_m - t_m$ and $1 - F_b - t_b$, is the mass in no halo. It follows
+the linear density field: it enters the two-halo integral with $u = 1$, and it does not
+enter the one-halo integral. This is the smooth component of the halo models of warm dark
+matter [@Smith2011; @Schneider2012], whose linear bias follows from the same requirement
+that the bias-weighted mass sums to 1. The integrals with both parts are
+$$
+I_1^1 = \int_{M_\mathrm{min}}^{M_\mathrm{max}} w_b\, u\, \mathrm{d}\ln M
++ t_b\, u (k | M_\mathrm{min}, z) + (1 - F_b - t_b),
+\tag{7}
+$$
+$$
+I_2^0 = \int_{M_\mathrm{min}}^{M_\mathrm{max}} w_m\, \frac{M}{\rho_m}\, u^2\, \mathrm{d}\ln M
++ t_m\, \frac{M_\mathrm{min}}{\rho_m}\, u^2 (k | M_\mathrm{min}, z) .
+\tag{8}
+$$
+Equation (7) gives $I_1^1 \to 1$ as $k \to 0$ for every mass function and bias, so the
+spectrum of Eq. (1) tends to the linear one on large scales. For a cold dark matter
+spectrum the tail is all or a large part of the missing fraction; where it is all of it,
+Eqs. (7) and (8) are the construction of @Schmidt2016. For a spectrum with a cut the tail
+is small and the remainder carries the mass outside halos.
+
+## Mass Limits
+
+The mass limits are computed from the relative tolerance $\epsilon$ of the integrator,
+the property `reltol`, which applies to each integral separately. They lie on the grid of
+masses
+$$
+M_j \equiv 10^{13}\, M_\odot\, e^{j \delta}, \qquad j \in \mathbb{Z},
+$$
+and the mass range grows by one block $[M_j, M_{j + 1}]$ at a time, upward and downward
+from $M_0$. The limits therefore depend on the redshift and, for the lower one, on the
+largest wavenumber $k_\mathrm{max}$ of the call.
+
+The upper limit follows from the weights at $u = 1$, which bound the integrands for every
+$k$: $w_b$ for the two-halo integral and $w_m M / \rho_m$ for the one-halo integral. Blocks
+are added above $M_0$ until the last block holds less than $\epsilon$ times the sum of
+the blocks above $M_0$, for both weights. The mass function falls faster than a power of
+the mass there, so the blocks beyond the last one hold less than it does.
+
+The lower limit follows from the two tails of Eq. (6). Moving a tail from $M_\mathrm{min}$
+to zero mass, where $u = 1$ and the one-halo term vanishes, changes the integrals by at
+most
+$$
+B_1 \equiv \frac{|t_b| \left[1 - u (k_\mathrm{max} | M_\mathrm{min}, z)\right]}
+{\left|I_1^1 (k_\mathrm{max}, z)\right|}, \qquad
+B_2 \equiv \frac{|t_m|\, (M_\mathrm{min} / \rho_m)\, u^2 (k_\mathrm{max} | M_\mathrm{min}, z)}
+{\int_{M_\mathrm{min}}^{M_\mathrm{max}} w_m\, (M / \rho_m)\, u^2\, \mathrm{d}\ln M},
+\tag{9}
+$$
+relative to each integral, with the integral of the denominator of $B_2$ evaluated at
+$k_\mathrm{max}$. Blocks are added below $M_0$ until $B_1 \leq \epsilon$ and
+$B_2 \leq \epsilon$ at the lower edge of the last block, which is $M_\mathrm{min}$. The
+bounds are evaluated at $k_\mathrm{max}$, the wavenumber of the call at which $1 - u$ is
+largest and the two integrals are smallest. A lower limit on this grid is at most half a
+decade below the largest mass that satisfies the two conditions.
+
+For a cold dark matter spectrum the tails are a fraction of order $0.1$ of the mass, and
+$B_1 \leq \epsilon$ needs halos small enough for $1 - u$ to be of order $\epsilon$ at
+$k_\mathrm{max}$. For a spectrum with a cut the tails are small, and the lower limit stays
+near the mass where the mass function falls.
+
+It is an error when a block would pass the largest mass for which the variance of the
+density field is available, and when the lower limit would pass $10^{-12}\, M_\odot$,
+before the conditions are satisfied.
+
+## Quadrature
+
+The integrands of Eq. (2) are products of factors that do not depend on $k$, the weights
+and the concentration, and of the profile transform. The factors are expanded once per
+call, and the products once per wavenumber.
+
+For each block of the mass grid, four functions of $\ln M$ are expanded in Chebyshev
+panels, as described in
+[Spectral Methods](../../../ncm/algebra/spectral.qmd): $w_m$, $w_b$, $\ln c$ and
+$w_m M / \rho_m$. The integrals of the first, second and fourth over the block give its
+contributions to $F_m$, $F_b$ and the upper-limit condition. The two integrands at
+$k_\mathrm{max}$ are expanded on the same block, with the factors read from its panels,
+and their integrals give the denominators of Eq. (9). The concentration is evaluated only
+here, at the nodes of the blocks, which matters when it is itself the root of an equation,
+as in [Halo Concentration from the Collapsed Mass History](halo_concentration.qmd).
+
+When the limits are found, the panels of the blocks are joined into one set that covers
+$[M_\mathrm{min}, M_\mathrm{max}]$. For each wavenumber of the call the two integrands
+$w_b\, u$ and $w_m\, (M / \rho_m)\, u^2$ are expanded in adaptive panels over that range.
+At each node the factors are read from the joined panels and $u$ is evaluated once, for
+both integrands. The integrals are the sums over the panels of the integrals of the
+Chebyshev series, and Eqs. (7) and (8) add the terms of the tails and of the mass in no
+halo.
+
+A panel is accepted when its expansion has converged to the relative tolerance $\epsilon$
+or to the absolute tolerance $10^{-3} \epsilon$. The absolute tolerance has a meaning only
+for functions of order one or less per unit of $\ln M$. The weights $w_m$ and $w_b$ are
+such functions, since they integrate to at most 1. The function $w_m M / \rho_m$ and the
+one-halo integrand are divided by a scale: in a block, the largest $w_m M / \rho_m$ at the
+edges of the blocks built so far, and in the final expansion the one-halo integral at
+$k_\mathrm{max}$. Without the absolute tolerance a panel where the integrand is
+negligible, such as the masses where $\sigma (M)$ is constant because of a cut in the
+spectrum, would have to resolve the relative numerical noise of the mass function there.
+
+The function `nc_halo_model_integrator_eval()` implements the call. The internal
+`_nc_halo_model_integrator_add_block()` builds one block,
+`_nc_halo_model_integrator_factors()` and `_nc_halo_model_integrator_products()` are the
+functions expanded, and `_nc_halo_model_integrator_tail()` implements Eq. (6). A
+tolerance below the numerical accuracy of the variance and of the mass function is an
+error: the expansion of a panel does not converge.
+
+## Errors and Assumptions
+
+A call is an error in the following cases, in addition to those of the mass limits and of
+the tolerance:
+
+- The mass function and the mass summary of the profile use different mass definitions,
+  in kind (mean, critical or virial) or in $\Delta$, or the mass function uses the
+  friends-of-friends definition, which has no radius $r_\Delta$.
+- The weight $w_m$ or the bias $b$ is negative at a node of a block.
+- The fraction $F_m$ or $F_b$ is above 1: the halos above $M_\mathrm{min}$ would hold more
+  than the whole mass, or bias-weighted mass, so the mass function and the bias are not
+  consistent with the mean density.
+- An integral is not finite.
+
+The integrator keeps no result between calls, so a change of the cosmology, of the
+profile or of its mass summary needs no notification. It keeps a workspace, and one call
+runs at a time on one object.
+
+The model rests on these assumptions:
+
+- The mass function, the bias and the concentration are relations calibrated on
+  simulations, evaluated for the linear spectrum in use. For a spectrum outside their
+  calibration that evaluation is an assumption.
+- The mass in no halo follows the linear density field, with the bias that completes the
+  bias-weighted mass to 1, and has no one-halo term. This is the smooth component of
+  @Smith2011; @Schneider2012 leave the verification of its bias for future study.
+- The two-halo term is the linear spectrum times the square of $I_1^1$: the halo bias is
+  linear and halos may overlap. @Schneider2012 quote an error of up to 30% for this
+  approximation at $k$ between $0.1$ and $1\, h\, \mathrm{Mpc}^{-1}$, where the two terms
+  are comparable.
+- The halos below $M_\mathrm{min}$ continue the weights as a power law of the mass,
+  Eq. (6).
+- Every halo has the same profile family, spherical and truncated at $r_\Delta$.
+
+## API Reference
+
+See [[numcosmo|NcHaloModelIntegrator]] for the class reference; the integrals are computed
+by [[numcosmo|nc_halo_model_integrator_eval]].

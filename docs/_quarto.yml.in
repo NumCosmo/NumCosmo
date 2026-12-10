@@ -25,6 +25,7 @@ project:
     - theory/nc/lss/wl/wl_surface_mass_density.qmd
     - theory/nc/lss/halo/halo_density_profile.qmd
     - theory/nc/lss/halo/halo_concentration.qmd
+    - theory/nc/lss/halo/halo_model.qmd
     - theory/ncm/fftlog/fftlog.qmd
     - theory/ncm/algebra/spectral.qmd
     - theory/ncm/algebra/spectral_polar.qmd
@@ -182,6 +183,8 @@ website:
                 text: "Halo Density Profiles"
               - href: theory/nc/lss/halo/halo_concentration.qmd
                 text: "Halo Concentration"
+              - href: theory/nc/lss/halo/halo_model.qmd
+                text: "Halo Model"
               - href: theory/nc/lss/wl/wl_surface_mass_density.qmd
                 text: "Weak-Lensing Surface Mass Density"
               - href: theory/nc/lss/halo/castro_hmf.qmd
