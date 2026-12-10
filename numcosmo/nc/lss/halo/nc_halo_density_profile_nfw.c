@@ -22,6 +22,11 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - _nc_halo_density_profile_nfw_eval_dl_fourier: closed form of the truncated Fourier transform.
+ */
 
 /**
  * NcHaloDensityProfileNFW:
@@ -32,8 +37,8 @@
  * \begin{equation}
  * \hat{\rho}(x) = \frac{1}{x(1 + x)^2},
  * \end{equation}
- * where $x = r/r_s$. The spherical mass, surface density, and cylinder mass all
- * have closed forms.
+ * where $x = r/r_s$. The spherical mass, surface density, cylinder mass, and the
+ * Fourier transform truncated at $r_\Delta$ all have closed forms.
  *
  * For these closed-form expressions and references, see the theoretical
  * background page:
@@ -46,6 +51,7 @@
 #include "build_cfg.h"
 
 #include "nc/lss/halo/nc_halo_density_profile_nfw.h"
+#include "nc/lss/halo/nc_halo_density_profile_private.h"
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_util.h"
 #include "ncm/integration/ncm_integrate.h"
@@ -125,6 +131,7 @@ static gdouble _nc_halo_density_profile_nfw_eval_dl_density (NcHaloDensityProfil
 static gdouble _nc_halo_density_profile_nfw_eval_dl_spher_mass (NcHaloDensityProfile *dp, const gdouble x);
 static gdouble _nc_halo_density_profile_nfw_eval_dl_2d_density (NcHaloDensityProfile *dp, const gdouble X);
 static gdouble _nc_halo_density_profile_nfw_eval_dl_cyl_mass (NcHaloDensityProfile *dp, const gdouble X);
+static gdouble _nc_halo_density_profile_nfw_eval_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c);
 
 static void
 nc_halo_density_profile_nfw_class_init (NcHaloDensityProfileNFWClass *klass)
@@ -149,6 +156,7 @@ nc_halo_density_profile_nfw_class_init (NcHaloDensityProfileNFWClass *klass)
   dp_class->eval_dl_spher_mass = &_nc_halo_density_profile_nfw_eval_dl_spher_mass;
   dp_class->eval_dl_2d_density = &_nc_halo_density_profile_nfw_eval_dl_2d_density;
   dp_class->eval_dl_cyl_mass   = &_nc_halo_density_profile_nfw_eval_dl_cyl_mass;
+  dp_class->eval_dl_fourier    = &_nc_halo_density_profile_nfw_eval_dl_fourier;
 }
 
 static void
@@ -272,6 +280,42 @@ _nc_halo_density_profile_nfw_eval_dl_cyl_mass (NcHaloDensityProfile *dp, const g
   }
 }
 
+static gdouble
+_nc_halo_density_profile_nfw_eval_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c)
+{
+  /*
+   * Returns J(q, c) / I(c), with J = int_0^c x^2 rho_hat j_0(q x) dx. Below
+   * NC_HALO_DENSITY_PROFILE_SICI_AUX_ZMIN, J is the combination of Si and Ci; above it,
+   * that combination loses a factor q of precision, and J is written with the
+   * auxiliary functions A and B of nc_halo_density_profile_private.h.
+   */
+  const gdouble q_cp1 = q * (1.0 + c);
+  gdouble J;
+
+  if (q == 0.0)
+  {
+    return 1.0;
+  }
+  else if (q < NC_HALO_DENSITY_PROFILE_SICI_AUX_ZMIN)
+  {
+    const gdouble d_Si = gsl_sf_Si (q_cp1) - gsl_sf_Si (q);
+    const gdouble d_Ci = gsl_sf_Ci (q_cp1) - gsl_sf_Ci (q);
+
+    J = cos (q) * d_Ci + sin (q) * d_Si - sin (c * q) / q_cp1;
+  }
+  else
+  {
+    gdouble A_q, B_q, A_qcp1, B_qcp1;
+
+    _nc_halo_density_profile_sici_aux_AB (q, &A_q, &B_q);
+    _nc_halo_density_profile_sici_aux_AB (q_cp1, &A_qcp1, &B_qcp1);
+
+    J = (1.0 - B_q) / (q * q) - sin (q * c) * A_qcp1 / q_cp1 - cos (q * c) * (1.0 - B_qcp1) / (q_cp1 * q_cp1);
+  }
+
+  return J / _nc_halo_density_profile_nfw_eval_dl_spher_mass (dp, c);
+}
+
 /**
  * nc_halo_density_profile_nfw_class_set_ni:
  * @num: boolean (true - numeric; false - analytic)
@@ -293,12 +337,14 @@ nc_halo_density_profile_nfw_class_set_ni (gboolean num)
     dp_class->eval_dl_spher_mass = dp_parent_class->eval_dl_spher_mass;
     dp_class->eval_dl_2d_density = dp_parent_class->eval_dl_2d_density;
     dp_class->eval_dl_cyl_mass   = dp_parent_class->eval_dl_cyl_mass;
+    dp_class->eval_dl_fourier    = dp_parent_class->eval_dl_fourier;
   }
   else
   {
     dp_class->eval_dl_spher_mass = &_nc_halo_density_profile_nfw_eval_dl_spher_mass;
     dp_class->eval_dl_2d_density = &_nc_halo_density_profile_nfw_eval_dl_2d_density;
     dp_class->eval_dl_cyl_mass   = &_nc_halo_density_profile_nfw_eval_dl_cyl_mass;
+    dp_class->eval_dl_fourier    = &_nc_halo_density_profile_nfw_eval_dl_fourier;
   }
 
   g_type_class_unref (dp_class);
