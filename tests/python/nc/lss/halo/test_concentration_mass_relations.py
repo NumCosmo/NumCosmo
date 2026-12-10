@@ -547,3 +547,42 @@ def test_compare_cmr(
         nc_cmr = np.array(nc_cmr_list)
 
         assert_allclose(ccl_cmr, nc_cmr, rtol=rtol)
+
+
+# Bound on |c_NumCosmo / c_CCL - 1| for the conversion of an NFW concentration between
+# two density thresholds: the smallest power of ten at least twice the largest
+# difference measured, 6.0e-9. CCL stops its Newton iteration when the relative step is
+# below 1e-4; against the equation solved with mpmath its error is 6.0e-9 and
+# NumCosmo's is 1.4e-13.
+CONVERT_CONCENTRATION_RELTOL = 1.0e-7
+
+
+@pytest.mark.parametrize(
+    "Delta_old, Delta_new",
+    [
+        (200.0, 500.0),
+        (500.0, 200.0),
+        (200.0, 60.0),
+        (60.0, 200.0),
+        (200.0, 2500.0),
+        (100.0, 800.0),
+    ],
+)
+def test_convert_concentration_nfw(
+    cosmologies: tuple[pyccl.Cosmology, ncpy.Cosmology],
+    Delta_old: float,
+    Delta_new: float,
+) -> None:
+    """Compare the conversion of an NFW concentration with CCL's."""
+    cosmo_ccl, _ = cosmologies
+    dp = Nc.HaloDensityProfileNFW.new(
+        Nc.HaloCMParam.new(Nc.HaloMassSummaryMassDef.CRITICAL, 200.0)
+    )
+    c = np.geomspace(1.0, 30.0, 60)
+
+    c_ccl = pyccl.halos.convert_concentration(
+        cosmo_ccl, c_old=c, Delta_old=Delta_old, Delta_new=Delta_new
+    )
+    c_nc = [dp.convert_concentration(c_i, Delta_new / Delta_old) for c_i in c]
+
+    assert_allclose(c_nc, c_ccl, rtol=CONVERT_CONCENTRATION_RELTOL, atol=0.0)
