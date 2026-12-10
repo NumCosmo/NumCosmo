@@ -57,10 +57,6 @@ void test_nc_halo_cm_ludlow16_equations_params (TestNcHaloCMLudlow16 *test, gcon
 void test_nc_halo_cm_ludlow16_fitting_formula (TestNcHaloCMLudlow16 *test, gconstpointer pdata);
 void test_nc_halo_cm_ludlow16_cut_spectrum (TestNcHaloCMLudlow16 *test, gconstpointer pdata);
 void test_nc_halo_cm_ludlow16_serialize (TestNcHaloCMLudlow16 *test, gconstpointer pdata);
-void test_nc_halo_cm_ludlow16_mass_def (TestNcHaloCMLudlow16 *test, gconstpointer pdata);
-void test_nc_halo_cm_ludlow16_mass_def_subprocess (TestNcHaloCMLudlow16 *test, gconstpointer pdata);
-void test_nc_halo_cm_ludlow16_Delta (TestNcHaloCMLudlow16 *test, gconstpointer pdata);
-void test_nc_halo_cm_ludlow16_Delta_subprocess (TestNcHaloCMLudlow16 *test, gconstpointer pdata);
 
 #define TEST_NC_HALO_CM_LUDLOW16_ADD(name, new_func, func)                    \
         g_test_add ("/nc/halo_cm_ludlow16/" name, TestNcHaloCMLudlow16, NULL, \
@@ -78,10 +74,6 @@ main (gint argc, gchar *argv[])
   TEST_NC_HALO_CM_LUDLOW16_ADD ("fitting_formula", test_nc_halo_cm_ludlow16_new, test_nc_halo_cm_ludlow16_fitting_formula);
   TEST_NC_HALO_CM_LUDLOW16_ADD ("cut_spectrum", test_nc_halo_cm_ludlow16_new_cut, test_nc_halo_cm_ludlow16_cut_spectrum);
   TEST_NC_HALO_CM_LUDLOW16_ADD ("serialize", test_nc_halo_cm_ludlow16_new, test_nc_halo_cm_ludlow16_serialize);
-  TEST_NC_HALO_CM_LUDLOW16_ADD ("mass_def", test_nc_halo_cm_ludlow16_new, test_nc_halo_cm_ludlow16_mass_def);
-  TEST_NC_HALO_CM_LUDLOW16_ADD ("mass_def/subprocess", test_nc_halo_cm_ludlow16_new, test_nc_halo_cm_ludlow16_mass_def_subprocess);
-  TEST_NC_HALO_CM_LUDLOW16_ADD ("Delta", test_nc_halo_cm_ludlow16_new, test_nc_halo_cm_ludlow16_Delta);
-  TEST_NC_HALO_CM_LUDLOW16_ADD ("Delta/subprocess", test_nc_halo_cm_ludlow16_new, test_nc_halo_cm_ludlow16_Delta_subprocess);
 
   g_test_run ();
 
@@ -187,7 +179,7 @@ _test_nc_halo_cm_ludlow16_build (TestNcHaloCMLudlow16 *test, NcHIPrim *prim, con
   test->cosmo   = cosmo;
   test->mfp     = nc_halo_mass_function_new (dist, psf, mulf);
   test->gf      = nc_growth_func_new ();
-  test->hcml    = nc_halo_cm_ludlow16_new (test->mfp, test->gf);
+  test->hcml    = nc_halo_cm_ludlow16_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0, test->mfp, test->gf);
   test->einasto = NC_HALO_DENSITY_PROFILE (nc_halo_density_profile_einasto_new (hms_ei));
 
   ncm_model_param_set_by_name (NCM_MODEL (test->einasto), "alpha", 0.18, NULL);
@@ -388,43 +380,5 @@ test_nc_halo_cm_ludlow16_serialize (TestNcHaloCMLudlow16 *test, gconstpointer pd
 
   nc_halo_cm_ludlow16_free (hcml);
   ncm_serialize_free (ser);
-}
-
-void
-test_nc_halo_cm_ludlow16_mass_def (TestNcHaloCMLudlow16 *test, gconstpointer pdata)
-{
-  g_test_trap_subprocess ("/nc/halo_cm_ludlow16/mass_def/subprocess", 0, 0);
-  g_test_trap_assert_failed ();
-  g_test_trap_assert_stderr ("*defined for the critical mass definition*");
-}
-
-void
-test_nc_halo_cm_ludlow16_mass_def_subprocess (TestNcHaloCMLudlow16 *test, gconstpointer pdata)
-{
-  g_object_new (NC_TYPE_HALO_CM_LUDLOW16,
-                "mass-function", test->mfp,
-                "growth-function", test->gf,
-                "mass-def", NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN,
-                "Delta", 200.0,
-                NULL);
-}
-
-void
-test_nc_halo_cm_ludlow16_Delta (TestNcHaloCMLudlow16 *test, gconstpointer pdata)
-{
-  g_test_trap_subprocess ("/nc/halo_cm_ludlow16/Delta/subprocess", 0, 0);
-  g_test_trap_assert_failed ();
-  g_test_trap_assert_stderr ("*defined for Delta = 200*");
-}
-
-void
-test_nc_halo_cm_ludlow16_Delta_subprocess (TestNcHaloCMLudlow16 *test, gconstpointer pdata)
-{
-  g_object_new (NC_TYPE_HALO_CM_LUDLOW16,
-                "mass-function", test->mfp,
-                "growth-function", test->gf,
-                "mass-def", NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL,
-                "Delta", 500.0,
-                NULL);
 }
 

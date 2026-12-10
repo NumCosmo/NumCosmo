@@ -71,6 +71,7 @@ enum
 
 void test_nc_halo_model_integrator_new (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_new_cut (TestNcHaloModelIntegrator *test, gconstpointer pdata);
+void test_nc_halo_model_integrator_new_converted (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_new_mean_critical (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_new_Delta (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_new_fof (TestNcHaloModelIntegrator *test, gconstpointer pdata);
@@ -97,6 +98,7 @@ main (gint argc, gchar *argv[])
 
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("reference", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_reference, NULL);
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("reference/cut", test_nc_halo_model_integrator_new_cut, test_nc_halo_model_integrator_reference, NULL);
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("reference/converted", test_nc_halo_model_integrator_new_converted, test_nc_halo_model_integrator_reference, NULL);
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("sum_rule", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_sum_rule, NULL);
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("sum_rule/cut", test_nc_halo_model_integrator_new_cut, test_nc_halo_model_integrator_sum_rule, NULL);
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("stopping_rule", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_stopping_rule, NULL);
@@ -229,7 +231,7 @@ _test_nc_halo_model_integrator_build (TestNcHaloModelIntegrator *test, NcHIPrim 
   {
     NcGrowthFunc *gf = nc_growth_func_new ();
 
-    test->hms = NC_HALO_MASS_SUMMARY (nc_halo_cm_ludlow16_new (test->mfp, gf));
+    test->hms = NC_HALO_MASS_SUMMARY (nc_halo_cm_ludlow16_new (mdef, Delta, test->mfp, gf));
     nc_growth_func_free (gf);
   }
 
@@ -277,6 +279,22 @@ test_nc_halo_model_integrator_new_cut (TestNcHaloModelIntegrator *test, gconstpo
   nc_hiprim_get_lnk_range (prim, &lnk_min, &lnk_max);
 
   _test_nc_halo_model_integrator_build (test, prim, 1.01 * exp (lnk_min), mulf, 1, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0);
+
+  ncm_model_free (NCM_MODEL (prim));
+  nc_multiplicity_func_free (mulf);
+}
+
+/*
+ * A power-law spectrum, Tinker08 and NcHaloCMLudlow16 with 200 times the mean density: the
+ * relation is converted from its native definition, 200 times the critical density.
+ */
+void
+test_nc_halo_model_integrator_new_converted (TestNcHaloModelIntegrator *test, gconstpointer pdata)
+{
+  NcHIPrim *prim           = NC_HIPRIM (nc_hiprim_power_law_new ());
+  NcMultiplicityFunc *mulf = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_MEAN, 200.0));
+
+  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, mulf, 1, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
 
   ncm_model_free (NCM_MODEL (prim));
   nc_multiplicity_func_free (mulf);

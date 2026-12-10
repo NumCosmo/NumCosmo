@@ -60,7 +60,7 @@ typedef enum /*< enum,underscore_name=NC_HALO_CM_LUDLOW16_SPARAMS,prefix=NC_HALO
 
 #define NC_HALO_CM_LUDLOW16_LOCAL_SPARAM_LEN (NC_HALO_CM_LUDLOW16_SPARAM_LEN - 0)
 
-NcHaloCMLudlow16 *nc_halo_cm_ludlow16_new (NcHaloMassFunction *mfp, NcGrowthFunc *gf);
+NcHaloCMLudlow16 *nc_halo_cm_ludlow16_new (const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassFunction *mfp, NcGrowthFunc *gf);
 NcHaloCMLudlow16 *nc_halo_cm_ludlow16_ref (NcHaloCMLudlow16 *hcml);
 
 void nc_halo_cm_ludlow16_free (NcHaloCMLudlow16 *hcml);

@@ -31,8 +31,10 @@
  * The concentration $c_{200c} (M, z)$ of a halo is computed from the linear matter
  * power spectrum, through the redshift at which the mass inside the scale radius was
  * first contained in progenitors more massive than a fraction $f$ of the halo mass. The
- * relation applies to spectra with and without a small-scale cut. The mass definition is
- * $200$ times the critical density; any other is an error. See
+ * relation applies to spectra with and without a small-scale cut. Its native mass
+ * definition is $200$ times the critical density; other definitions are converted from
+ * it, see nc_halo_mass_summary_concentration_at_mass(). The object keeps the two root
+ * solvers of the relation: calls on the same object must not run concurrently. See
  * <a href="../../theory/nc/lss/halo/halo_concentration.html">Halo Concentration from
  * the Collapsed Mass History</a>.
  */
@@ -53,10 +55,10 @@
 
 typedef struct _NcHaloCMLudlow16Private
 {
-  gdouble Delta;
-  NcHaloMassSummaryMassDef mdef;
   NcHaloMassFunction *mfp;
   NcGrowthFunc *gf;
+  gsl_root_fsolver *c_solver;
+  gsl_root_fsolver *z_solver;
 } NcHaloCMLudlow16Private;
 
 struct _NcHaloCMLudlow16
@@ -111,10 +113,10 @@ nc_halo_cm_ludlow16_init (NcHaloCMLudlow16 *hcml)
 {
   NcHaloCMLudlow16Private * const self = nc_halo_cm_ludlow16_get_instance_private (hcml);
 
-  self->Delta = 0.0;
-  self->mdef  = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
-  self->mfp   = NULL;
-  self->gf    = NULL;
+  self->mfp      = NULL;
+  self->gf       = NULL;
+  self->c_solver = gsl_root_fsolver_alloc (gsl_root_fsolver_brent);
+  self->z_solver = gsl_root_fsolver_alloc (gsl_root_fsolver_brent);
 }
 
 static void
@@ -179,14 +181,19 @@ _nc_halo_cm_ludlow16_dispose (GObject *object)
 static void
 _nc_halo_cm_ludlow16_finalize (GObject *object)
 {
+  NcHaloCMLudlow16 *hcml               = NC_HALO_CM_LUDLOW16 (object);
+  NcHaloCMLudlow16Private * const self = nc_halo_cm_ludlow16_get_instance_private (hcml);
+
+  gsl_root_fsolver_free (self->c_solver);
+  gsl_root_fsolver_free (self->z_solver);
+
   /* Chain up : end */
   G_OBJECT_CLASS (nc_halo_cm_ludlow16_parent_class)->finalize (object);
 }
 
 static gdouble _nc_halo_cm_ludlow16_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_ludlow16_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-static void _nc_halo_cm_ludlow16_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
-static void _nc_halo_cm_ludlow16_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
+static void _nc_halo_cm_ludlow16_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+static gdouble _nc_halo_cm_ludlow16_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_ludlow16_class_init (NcHaloCMLudlow16Class *klass)
@@ -268,10 +275,9 @@ nc_halo_cm_ludlow16_class_init (NcHaloCMLudlow16Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_ludlow16_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_ludlow16_concentration_at_mass;
-  hms_class->set_Delta             = &_nc_halo_cm_ludlow16_set_Delta;
-  hms_class->set_mdef              = &_nc_halo_cm_ludlow16_set_mdef;
+  hms_class->mass                 = &_nc_halo_cm_ludlow16_mass;
+  hms_class->native_def           = &_nc_halo_cm_ludlow16_native_def;
+  hms_class->concentration_native = &_nc_halo_cm_ludlow16_concentration_native;
 }
 
 static gdouble
@@ -287,6 +293,14 @@ static gdouble _nc_halo_cm_ludlow16_residual (gdouble lnc, gpointer params);
 static gdouble _nc_halo_cm_ludlow16_collapse_redshift (NcHaloCMLudlow16Eval *ev, const gdouble E2_target);
 static gdouble _nc_halo_cm_ludlow16_E2_residual (gdouble lnx, gpointer params);
 
+/* Native definition: 200 times the critical density */
+static void
+_nc_halo_cm_ludlow16_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
+{
+  *mdef_native  = NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL;
+  *Delta_native = 200.0;
+}
+
 /*
  * The concentration c of a halo of mass M = M_200c at redshift z: the root in ln c of
  * _nc_halo_cm_ludlow16_residual(). The bracket starts at (C / 200)^(1/3), where the
@@ -297,22 +311,22 @@ static gdouble _nc_halo_cm_ludlow16_E2_residual (gdouble lnx, gpointer params);
  * iteration and a non-finite result are errors.
  */
 static gdouble
-_nc_halo_cm_ludlow16_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
+_nc_halo_cm_ludlow16_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
 {
   NcHaloCMLudlow16 *hcml               = NC_HALO_CM_LUDLOW16 (hms);
   NcHaloCMLudlow16Private * const self = nc_halo_cm_ludlow16_get_instance_private (hcml);
   const gdouble lnM                    = log (M);
+  gsl_root_fsolver *c_solver           = self->c_solver;
   NcHaloCMLudlow16Eval ev;
-  gsl_root_fsolver *c_solver;
   gsl_function F;
   gdouble sigma_f, sigma_M, lnc_lo, lnc_hi, lnc;
   gint status, iter = 0;
 
   if (self->mfp == NULL)
-    g_error ("_nc_halo_cm_ludlow16_concentration_at_mass: no mass function is set.");
+    g_error ("_nc_halo_cm_ludlow16_concentration_native: no mass function is set.");
 
   if (self->gf == NULL)
-    g_error ("_nc_halo_cm_ludlow16_concentration_at_mass: no growth function is set.");
+    g_error ("_nc_halo_cm_ludlow16_concentration_native: no growth function is set.");
 
   nc_halo_mass_function_prepare_if_needed (self->mfp, cosmo);
   nc_growth_func_prepare_if_needed (self->gf, cosmo);
@@ -329,8 +343,7 @@ _nc_halo_cm_ludlow16_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *c
   ev.dsigma2     = sigma_f * sigma_f - sigma_M * sigma_M;
   ev.C           = C_RHO;
   ev.E2_target   = 0.0;
-  ev.z_solver    = gsl_root_fsolver_alloc (gsl_root_fsolver_brent);
-  c_solver       = gsl_root_fsolver_alloc (gsl_root_fsolver_brent);
+  ev.z_solver    = self->z_solver;
 
   F.function = &_nc_halo_cm_ludlow16_residual;
   F.params   = &ev;
@@ -344,7 +357,7 @@ _nc_halo_cm_ludlow16_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *c
     lnc_hi += M_LN2;
 
     if (lnc_hi > log (NC_HALO_CM_LUDLOW16_C_MAX))
-      g_error ("_nc_halo_cm_ludlow16_concentration_at_mass: no concentration below %g for M = %g and z = %g.",
+      g_error ("_nc_halo_cm_ludlow16_concentration_native: no concentration below %g for M = %g and z = %g.",
                NC_HALO_CM_LUDLOW16_C_MAX, M, z);
   }
 
@@ -354,7 +367,7 @@ _nc_halo_cm_ludlow16_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *c
     status = gsl_root_fsolver_iterate (c_solver);
 
     if (status != GSL_SUCCESS)
-      g_error ("_nc_halo_cm_ludlow16_concentration_at_mass: root search failed for M = %g and z = %g: %s.",
+      g_error ("_nc_halo_cm_ludlow16_concentration_native: root search failed for M = %g and z = %g: %s.",
                M, z, gsl_strerror (status));
 
     lnc_lo = gsl_root_fsolver_x_lower (c_solver);
@@ -363,15 +376,12 @@ _nc_halo_cm_ludlow16_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *c
   } while ((status == GSL_CONTINUE) && (++iter < NC_HALO_CM_LUDLOW16_MAX_ITER));
 
   if (status != GSL_SUCCESS)
-    g_error ("_nc_halo_cm_ludlow16_concentration_at_mass: root search did not converge for M = %g and z = %g.", M, z);
+    g_error ("_nc_halo_cm_ludlow16_concentration_native: root search did not converge for M = %g and z = %g.", M, z);
 
   lnc = gsl_root_fsolver_root (c_solver);
 
-  gsl_root_fsolver_free (c_solver);
-  gsl_root_fsolver_free (ev.z_solver);
-
   if (!gsl_finite (lnc))
-    g_error ("_nc_halo_cm_ludlow16_concentration_at_mass: non-finite concentration for M = %g and z = %g.", M, z);
+    g_error ("_nc_halo_cm_ludlow16_concentration_native: non-finite concentration for M = %g and z = %g.", M, z);
 
   return exp (lnc);
 }
@@ -473,48 +483,25 @@ _nc_halo_cm_ludlow16_E2_residual (gdouble lnx, gpointer params)
   return nc_hicosmo_E2 (ev->cosmo, expm1 (lnx)) - ev->E2_target;
 }
 
-static void
-_nc_halo_cm_ludlow16_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
-{
-  NcHaloCMLudlow16 *hcml               = NC_HALO_CM_LUDLOW16 (hms);
-  NcHaloCMLudlow16Private * const self = nc_halo_cm_ludlow16_get_instance_private (hcml);
-
-  if (Delta != 200.0)
-    g_error ("NcHaloCMLudlow16: the relation is defined for Delta = 200 times the critical density, got Delta = %g.", Delta);
-
-  self->Delta = Delta;
-}
-
-static void
-_nc_halo_cm_ludlow16_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef)
-{
-  NcHaloCMLudlow16 *hcml               = NC_HALO_CM_LUDLOW16 (hms);
-  NcHaloCMLudlow16Private * const self = nc_halo_cm_ludlow16_get_instance_private (hcml);
-
-  if (mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL)
-    g_error ("NcHaloCMLudlow16: the relation is defined for the critical mass definition (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL) with Delta = 200.");
-
-  self->mdef = mdef;
-}
-
 /**
  * nc_halo_cm_ludlow16_new:
+ * @mdef: a #NcHaloMassSummaryMassDef
+ * @Delta: overdensity $\Delta$ of the mass definition
  * @mfp: a #NcHaloMassFunction
  * @gf: a #NcGrowthFunc
  *
- * Creates a new #NcHaloCMLudlow16 with the mass definition $200$ times the critical
- * density.
+ * Creates a new #NcHaloCMLudlow16 with the mass definition @mdef and @Delta.
  *
  * Returns: (transfer full): a new #NcHaloCMLudlow16.
  */
 NcHaloCMLudlow16 *
-nc_halo_cm_ludlow16_new (NcHaloMassFunction *mfp, NcGrowthFunc *gf)
+nc_halo_cm_ludlow16_new (const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassFunction *mfp, NcGrowthFunc *gf)
 {
   NcHaloCMLudlow16 *hcml = g_object_new (NC_TYPE_HALO_CM_LUDLOW16,
                                          "mass-function", mfp,
                                          "growth-function", gf,
-                                         "mass-def", NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL,
-                                         "Delta", 200.0,
+                                         "mass-def", mdef,
+                                         "Delta", Delta,
                                          NULL);
 
   return hcml;

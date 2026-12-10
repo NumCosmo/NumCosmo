@@ -31,6 +31,11 @@
  * = 2 \times 10^{12} h^{-1} M_\odot$ and the parameters $(A, B, C)$ depend on the mass
  * definition (mean, critical, or virial).
  *
+ * The native mass definitions are $\Delta = 200$ times the mean density, $\Delta = 200$
+ * times the critical density, and the virial definition. At another $\Delta$ the
+ * concentration is converted from $\Delta = 200$ of the same density, see
+ * nc_halo_mass_summary_concentration_at_mass().
+ *
  * Reference: [Duffy et al. (2008)](https://arxiv.org/abs/0804.2486)
  *
  */
@@ -48,10 +53,6 @@
 typedef struct _NcHaloCMDuffy08Private
 {
   gint placeholder;
-  gdouble Delta;
-  NcHaloMassSummaryMassDef mdef;
-
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 } NcHaloCMDuffy08Private;
 
 struct _NcHaloCMDuffy08
@@ -73,12 +74,6 @@ G_DEFINE_TYPE_WITH_PRIVATE (NcHaloCMDuffy08, nc_halo_cm_duffy08, NC_TYPE_HALO_MA
 static void
 nc_halo_cm_duffy08_init (NcHaloCMDuffy08 *hcmd)
 {
-  NcHaloCMDuffy08Private * const self = nc_halo_cm_duffy08_get_instance_private (hcmd);
-
-  self->Delta = 0.0;
-  self->mdef  = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
-
-  self->concentration = NULL;
 }
 
 static void
@@ -95,9 +90,8 @@ _nc_halo_cm_duffy08_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_duffy08_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_duffy08_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-static void _nc_halo_cm_duffy08_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
-static void _nc_halo_cm_duffy08_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
+static void _nc_halo_cm_duffy08_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+static gdouble _nc_halo_cm_duffy08_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_duffy08_class_init (NcHaloCMDuffy08Class *klass)
@@ -137,10 +131,9 @@ nc_halo_cm_duffy08_class_init (NcHaloCMDuffy08Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_duffy08_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_duffy08_concentration_at_mass;
-  hms_class->set_Delta             = &_nc_halo_cm_duffy08_set_Delta;
-  hms_class->set_mdef              = &_nc_halo_cm_duffy08_set_mdef;
+  hms_class->mass                 = &_nc_halo_cm_duffy08_mass;
+  hms_class->native_def           = &_nc_halo_cm_duffy08_native_def;
+  hms_class->concentration_native = &_nc_halo_cm_duffy08_concentration_native;
 }
 
 static gdouble
@@ -149,28 +142,6 @@ _nc_halo_cm_duffy08_mass (NcHaloMassSummary *hms)
   NcHaloCMDuffy08 *hcmd = NC_HALO_CM_DUFFY08 (hms);
 
   return exp10 (LOG10M_DELTA);
-}
-
-static gdouble
-_nc_halo_cm_duffy08_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
-{
-  NcHaloCMDuffy08 *hcmd               = NC_HALO_CM_DUFFY08 (hms);
-  NcHaloCMDuffy08Private * const self = nc_halo_cm_duffy08_get_instance_private (hcmd);
-
-  return self->concentration (hms, cosmo, M, z);
-}
-
-static void
-_nc_halo_cm_duffy08_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
-{
-  NcHaloCMDuffy08 *hcmd               = NC_HALO_CM_DUFFY08 (hms);
-  NcHaloCMDuffy08Private * const self = nc_halo_cm_duffy08_get_instance_private (hcmd);
-
-  if (self->mdef < NC_HALO_MASS_SUMMARY_MASS_DEF_LEN)
-    if ((self->mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) && (Delta != 200.0))
-      g_error ("Duffy08 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL or Delta must be 200.0 (mean and critical)");
-
-  self->Delta = Delta;
 }
 
 static gdouble
@@ -197,34 +168,35 @@ _nc_halo_cm_duffy08_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *cos
   return 7.85 * pow (M * h / 2.0e12, -0.081) * pow (1.0 + z, -0.71);
 }
 
+/* Native definitions: 200 times the mean or the critical density, and virial */
 static void
-_nc_halo_cm_duffy08_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef)
+_nc_halo_cm_duffy08_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
 {
-  NcHaloCMDuffy08 *hcmd               = NC_HALO_CM_DUFFY08 (hms);
-  NcHaloCMDuffy08Private * const self = nc_halo_cm_duffy08_get_instance_private (hcmd);
+  *mdef_native  = mdef;
+  *Delta_native = (mdef == NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) ? Delta : 200.0;
+}
 
-  if (self->Delta != 0.0)
-    if ((mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) && (self->Delta != 200.0))
-      g_error ("Duffy08 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL or Delta must be 200.0 (mean and critical)");
-
-  self->mdef = mdef;
-
+static gdouble
+_nc_halo_cm_duffy08_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
+{
   switch (mdef)
   {
     case NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN:
-      self->concentration = _nc_halo_cm_duffy08_concentration_mean;
-      break;
+
+      return _nc_halo_cm_duffy08_concentration_mean (hms, cosmo, M, z);
 
     case NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL:
-      self->concentration = _nc_halo_cm_duffy08_concentration_critical;
-      break;
+
+      return _nc_halo_cm_duffy08_concentration_critical (hms, cosmo, M, z);
 
     case NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL:
-      self->concentration = _nc_halo_cm_duffy08_concentration_virial;
-      break;
+
+      return _nc_halo_cm_duffy08_concentration_virial (hms, cosmo, M, z);
 
     default:                   /* LCOV_EXCL_LINE */
       g_assert_not_reached (); /* LCOV_EXCL_LINE */
+
+      return 0.0; /* LCOV_EXCL_LINE */
   }
 }
 

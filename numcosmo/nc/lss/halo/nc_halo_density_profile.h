@@ -70,6 +70,7 @@ NcHaloMassSummary *nc_halo_density_profile_peek_mass_summary (NcHaloDensityProfi
 
 gdouble nc_halo_density_profile_eval_dl_density (NcHaloDensityProfile *dp, const gdouble x);
 gdouble nc_halo_density_profile_eval_dl_spher_mass (NcHaloDensityProfile *dp, const gdouble x);
+gdouble nc_halo_density_profile_convert_concentration (NcHaloDensityProfile *dp, const gdouble c, const gdouble ratio);
 gdouble nc_halo_density_profile_eval_dl_2d_density (NcHaloDensityProfile *dp, const gdouble X);
 gdouble nc_halo_density_profile_eval_dl_cyl_mass (NcHaloDensityProfile *dp, const gdouble X);
 gdouble nc_halo_density_profile_eval_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c);

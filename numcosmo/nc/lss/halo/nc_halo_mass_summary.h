@@ -67,12 +67,11 @@ struct _NcHaloMassSummaryClass
   NcmModelClass parent_class;
 
   gdouble (*mass) (NcHaloMassSummary *hms);
-  gdouble (*concentration_at_mass) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-  void (*set_Delta) (NcHaloMassSummary *hms, const gdouble Delta);
-  void (*set_mdef) (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef);
+  void (*native_def) (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+  gdouble (*concentration_native) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[14];
+  gpointer padding[15];
 };
 
 NCM_MSET_MODEL_DECLARE_ID (nc_halo_mass_summary);

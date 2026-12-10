@@ -1551,7 +1551,7 @@ test_nc_halo_cm_ludlow16_basic (void)
   NcMultiplicityFunc *mf  = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_CRITICAL, 200.0));
   NcHaloMassFunction *hmf = nc_halo_mass_function_new (dist, psf, mf);
   NcGrowthFunc *gf        = nc_growth_func_new ();
-  NcHaloCMLudlow16 *hcml  = nc_halo_cm_ludlow16_new (hmf, gf);
+  NcHaloCMLudlow16 *hcml  = nc_halo_cm_ludlow16_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0, hmf, gf);
   NcHaloCMLudlow16 *hcml2;
 
   g_assert_true (hcml != NULL);
