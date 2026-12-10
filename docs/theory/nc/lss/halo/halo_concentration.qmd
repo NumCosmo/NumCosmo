@@ -97,20 +97,23 @@ mass, the variance difference in Eq. (5) tends to zero, and the concentration te
 $c_\mathrm{min}$. At high mass the concentration decreases with mass as for cold dark
 matter, so the relation has a maximum at a mass set by the scale of the cut.
 
-The internal `_nc_halo_cm_ludlow16_concentration_at_mass()` implements the search in
+The internal `_nc_halo_cm_ludlow16_concentration_native()` implements the search in
 $\ln c$, `_nc_halo_cm_ludlow16_residual()` implements $R$, and
 `_nc_halo_cm_ludlow16_collapse_redshift()` inverts $E^2$. The variance comes from the
 [[numcosmo|NcHaloMassFunction]] and the growth function from the
-[[numcosmo|NcGrowthFunc]] the object is built with. A mass definition other than $200$
-times critical, a bracket that reaches $c = 10^4$ or $1 + z_{-2} = 10^6$, and a search that
-does not converge are errors.
+[[numcosmo|NcGrowthFunc]] the object is built with. A bracket that reaches
+$c = 10^4$ or $1 + z_{-2} = 10^6$ and a search that does not converge are errors. At a mass
+definition other than $200$ times critical the concentration is converted from this one,
+with the mass function of the density profile the object is attached to, as described in
+[Halo Density Profiles](halo_density_profile.qmd#conversion-between-mass-definitions).
 
 ## Parameters and Assumptions
 
 The parameters $f$ and $C$ are model parameters of [[numcosmo|NcHaloCMLudlow16]], with
-$C > 200$ so that $c_\mathrm{min} > 1$. Three choices of @Ludlow2016 are fixed: the
-collapse threshold $1.686$, the top-hat filter, and the Einasto profile with
-$\alpha = 0.18$ in Eq. (2). The concentration is then used with any profile; they find
+$C > 200$ so that $c_\mathrm{min} > 1$. Two choices of @Ludlow2016 are fixed: the
+collapse threshold $1.686$ and the Einasto profile with $\alpha = 0.18$ in Eq. (2). The
+variance is that of the filter of the [[numcosmo|NcHaloMassFunction]]: @Ludlow2016 use the
+top-hat filter, and the class does not check the filter. The concentration is then used with any profile; they find
 that the predicted concentrations depend weakly on the profile assumed in Eq. (2).
 
 The relation assumes that the extended Press--Schechter collapsed mass history holds for

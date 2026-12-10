@@ -158,8 +158,8 @@ panels, as described in
 $w_m M / \rho_m$. The integrals of the first, second and fourth over the block give its
 contributions to $F_m$, $F_b$ and the upper-limit condition. The two integrands at
 $k_\mathrm{max}$ are expanded on the same block, with the factors read from its panels,
-and their integrals give the denominators of Eq. (9). The concentration is evaluated only
-here, at the nodes of the blocks, which matters when it is itself the root of an equation,
+and their integrals give the denominators of Eq. (9). The concentration is evaluated here, at
+the nodes of the blocks, and at the lower edge of each block added below the starting mass, which matters when it is itself the root of an equation,
 as in [Halo Concentration from the Collapsed Mass History](halo_concentration.qmd).
 
 When the limits are found, the panels of the blocks are joined into one set that covers
@@ -184,8 +184,9 @@ The function `nc_halo_model_integrator_eval()` implements the call. The internal
 `_nc_halo_model_integrator_add_block()` builds one block,
 `_nc_halo_model_integrator_factors()` and `_nc_halo_model_integrator_products()` are the
 functions expanded, and `_nc_halo_model_integrator_tail()` implements Eq. (6). A
-tolerance below the numerical accuracy of the variance and of the mass function is an
-error: the expansion of a panel does not converge.
+tolerance below the numerical accuracy of the variance, of the mass function or of the
+concentration relation makes the panels split down to their smallest width. The call then
+takes much longer, and it is an error when a panel of that width does not converge.
 
 ## Errors and Assumptions
 
