@@ -28,6 +28,7 @@ pytest.importorskip("getdist")
 pytest.importorskip("astropy")
 # flake8: noqa: E402
 
+from astropy.io import fits
 from astropy.table import Table
 from typer.testing import CliRunner
 
@@ -485,6 +486,98 @@ class TestMockStudy:
         assert result.exit_code == 0, f"Command failed: {result.output}"
         assert "PHASE 2: Mock Study" in plain_output(result.output)
         assert "PHASE 3: Goodness-of-Fit Analysis" in plain_output(result.output)
+
+    def test_mock_study_save_bestfits(
+        self, mock_cluster_data: Tuple[Path, dict], tmp_path: Path
+    ) -> None:
+        """Test saving the mock best-fits of each cut to a FITS file."""
+        fits_file, _ = mock_cluster_data
+        result = runner.invoke(
+            app,
+            [
+                "analysis",
+                "cluster-richness",
+                fits_file.as_posix(),
+                "--run-mocks",
+                "--n-mocks",
+                "3",
+                "--n-bootstrap",
+                "0",
+                "--cuts",
+                "5,10",
+                "--save-mock-bestfits",
+                "--output-dir",
+                tmp_path.as_posix(),
+            ],
+        )
+
+        assert result.exit_code == 0, f"Command failed: {result.output}"
+        out = tmp_path / "cluster_richness_mock_bestfits.fits"
+        assert out.exists()
+        with fits.open(out) as hdul:
+            names = [hdu.name for hdu in hdul]
+            assert names == ["PRIMARY", "CUT_5", "CUT_10", "TRUTH"]
+            assert hdul["PRIMARY"].header["NMOCKS"] == 3
+            assert hdul["PRIMARY"].header["LIKTRUNC"]
+            truth_cols = hdul["TRUTH"].columns.names
+            assert len(hdul["TRUTH"].data) == 1
+            for ext in ("CUT_5", "CUT_10"):
+                hdu = hdul[ext]
+                assert len(hdu.data) == 3
+                assert {
+                    "mock_seed",
+                    "richness_cut",
+                    "lnR_cut",
+                    "n_clusters",
+                    "m2lnL",
+                } <= set(hdu.columns.names)
+                assert set(truth_cols) <= set(hdu.columns.names)
+                assert np.all(np.isfinite(hdu.data["m2lnL"]))
+            assert hdul["CUT_10"].header["RICHCUT"] == pytest.approx(10.0)
+            assert np.allclose(hdul["CUT_10"].data["richness_cut"], 10.0)
+            assert np.allclose(hdul["CUT_5"].data["lnR_cut"], np.log(5.0))
+
+    def test_mock_study_ignore_truncation(
+        self, mock_cluster_data: Tuple[Path, dict], tmp_path: Path
+    ) -> None:
+        """Test fitting the mocks with a likelihood that ignores the truncation."""
+        fits_file, _ = mock_cluster_data
+        result = runner.invoke(
+            app,
+            [
+                "analysis",
+                "cluster-richness",
+                fits_file.as_posix(),
+                "--run-mocks",
+                "--n-mocks",
+                "3",
+                "--n-bootstrap",
+                "0",
+                "--cuts",
+                "5,10",
+                "--mock-ignore-truncation",
+                "--save-mock-bestfits",
+                "--output-dir",
+                tmp_path.as_posix(),
+            ],
+        )
+
+        assert result.exit_code == 0, f"Command failed: {result.output}"
+        assert (tmp_path / "bestfits_notrunc.db").exists()
+        assert not (tmp_path / "bestfits.db").exists()
+        out = tmp_path / "cluster_richness_mock_notrunc_bestfits.fits"
+        assert out.exists()
+        with fits.open(out) as hdul:
+            assert not hdul["PRIMARY"].header["LIKTRUNC"]
+            assert [hdu.name for hdu in hdul] == [
+                "PRIMARY",
+                "CUT_5",
+                "CUT_10",
+                "TRUTH",
+            ]
+            for ext in ("CUT_5", "CUT_10"):
+                assert len(hdul[ext].data) == 3
+                assert np.all(np.isfinite(hdul[ext].data["m2lnL"]))
 
     def test_mock_study_zero_mocks(
         self, mock_cluster_data: Tuple[Path, dict], tmp_path: Path
