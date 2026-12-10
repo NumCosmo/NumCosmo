@@ -78,11 +78,14 @@ typedef struct _TestNcHIPrim
 
 static void test_nc_hiprim_new (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_new_running (TestNcHIPrim *test, gconstpointer pdata);
+static void test_nc_hiprim_new_bpl (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_free (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_spectra (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_amplitudes (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_impl (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_lnk_range (TestNcHIPrim *test, gconstpointer pdata);
+static void test_nc_hiprim_lnk_breaks_none (TestNcHIPrim *test, gconstpointer pdata);
+static void test_nc_hiprim_lnk_breaks_bpl (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_serialize (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_no_running (TestNcHIPrim *test, gconstpointer pdata);
 static void test_nc_hiprim_running_spectra (TestNcHIPrim *test, gconstpointer pdata);
@@ -107,6 +110,12 @@ main (gint argc, gchar *argv[])
               &test_nc_hiprim_new, &test_nc_hiprim_impl, &test_nc_hiprim_free);
   g_test_add ("/nc/hiprim/power_law/lnk_range", TestNcHIPrim, NULL,
               &test_nc_hiprim_new, &test_nc_hiprim_lnk_range, &test_nc_hiprim_free);
+  g_test_add ("/nc/hiprim/power_law/lnk_breaks", TestNcHIPrim, NULL,
+              &test_nc_hiprim_new, &test_nc_hiprim_lnk_breaks_none, &test_nc_hiprim_free);
+  g_test_add ("/nc/hiprim/power_law/running/lnk_breaks", TestNcHIPrim, NULL,
+              &test_nc_hiprim_new_running, &test_nc_hiprim_lnk_breaks_none, &test_nc_hiprim_free);
+  g_test_add ("/nc/hiprim/bpl/lnk_breaks", TestNcHIPrim, NULL,
+              &test_nc_hiprim_new_bpl, &test_nc_hiprim_lnk_breaks_bpl, &test_nc_hiprim_free);
   g_test_add ("/nc/hiprim/power_law/serialize", TestNcHIPrim, NULL,
               &test_nc_hiprim_new, &test_nc_hiprim_serialize, &test_nc_hiprim_free);
   g_test_add ("/nc/hiprim/power_law/running/none", TestNcHIPrim, NULL,
@@ -156,6 +165,14 @@ test_nc_hiprim_new_running (TestNcHIPrim *test, gconstpointer pdata)
   test->prim = prim;
 
   g_assert_true (NC_IS_HIPRIM_POWER_LAW (prim));
+}
+
+static void
+test_nc_hiprim_new_bpl (TestNcHIPrim *test, gconstpointer pdata)
+{
+  test->prim = NC_HIPRIM (nc_hiprim_bpl_new ());
+
+  g_assert_true (NC_IS_HIPRIM_BPL (test->prim));
 }
 
 static void
@@ -224,6 +241,77 @@ test_nc_hiprim_lnk_range (TestNcHIPrim *test, gconstpointer pdata)
 
   g_assert_cmpfloat (lnk_min, ==, -G_MAXDOUBLE);
   g_assert_cmpfloat (lnk_max, ==, G_MAXDOUBLE);
+}
+
+/* A power law, with or without running, is smooth: the default, no break point. The array is
+ * created when the pointer is NULL and resized when it is not. */
+static void
+test_nc_hiprim_lnk_breaks_none (TestNcHIPrim *test, gconstpointer pdata)
+{
+  GArray *lnk_breaks = NULL;
+  const gdouble x    = 1.0;
+
+  nc_hiprim_get_lnk_breaks (test->prim, &lnk_breaks);
+
+  g_assert_nonnull (lnk_breaks);
+  g_assert_cmpuint (lnk_breaks->len, ==, 0);
+
+  g_array_append_val (lnk_breaks, x);
+
+  {
+    GArray *same = lnk_breaks;
+
+    nc_hiprim_get_lnk_breaks (test->prim, &lnk_breaks);
+
+    g_assert_true (lnk_breaks == same);
+    g_assert_cmpuint (lnk_breaks->len, ==, 0);
+  }
+
+  g_array_unref (lnk_breaks);
+}
+
+/* The broken power law has one break point, ln k_b: the scalar ln spectrum is continuous
+ * there and its slope in ln k is larger by delta below it. Both slopes are exact differences
+ * of a function linear on each side. */
+static void
+test_nc_hiprim_lnk_breaks_bpl (TestNcHIPrim *test, gconstpointer pdata)
+{
+  NcmModel *model     = NCM_MODEL (test->prim);
+  const gdouble lnk_b = -6.5;
+  const gdouble delta = 0.75;
+  GArray *lnk_breaks  = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  const gdouble x[3]  = {1.0, 2.0, 3.0};
+
+  ncm_model_orig_param_set (model, NC_HIPRIM_BPL_LNKB, lnk_b);
+  ncm_model_orig_param_set (model, NC_HIPRIM_BPL_DELTA, delta);
+
+  g_array_append_vals (lnk_breaks, x, 3);
+  nc_hiprim_get_lnk_breaks (test->prim, &lnk_breaks);
+
+  g_assert_cmpuint (lnk_breaks->len, ==, 1);
+  g_assert_cmpfloat (g_array_index (lnk_breaks, gdouble, 0), ==, lnk_b);
+
+  {
+    const gdouble f_b     = nc_hiprim_lnSA_powspec_lnk (test->prim, lnk_b);
+    const gdouble slope_l = f_b - nc_hiprim_lnSA_powspec_lnk (test->prim, lnk_b - 1.0);
+    const gdouble slope_r = nc_hiprim_lnSA_powspec_lnk (test->prim, lnk_b + 1.0) - f_b;
+
+    ncm_assert_cmpdouble_e (nc_hiprim_lnSA_powspec_lnk (test->prim, lnk_b - 1.0e-13), ==, f_b, 1.0e-13, 0.0);
+    ncm_assert_cmpdouble_e (slope_l - slope_r, ==, delta, 1.0e-13, 0.0);
+  }
+
+  g_array_unref (lnk_breaks);
+
+  {
+    GArray *created = NULL;
+
+    nc_hiprim_get_lnk_breaks (test->prim, &created);
+
+    g_assert_cmpuint (created->len, ==, 1);
+    g_assert_cmpfloat (g_array_index (created, gdouble, 0), ==, lnk_b);
+
+    g_array_unref (created);
+  }
 }
 
 static void

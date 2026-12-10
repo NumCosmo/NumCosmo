@@ -113,6 +113,16 @@ _nc_hiprim_lnk_range (NcHIPrim *prim, gdouble *lnk_min, gdouble *lnk_max)
   *lnk_max = +G_MAXDOUBLE;
 }
 
+/* The default break points, none, for a model whose ln spectra are smooth */
+static void
+_nc_hiprim_lnk_breaks (NcHIPrim *prim, GArray **lnk_breaks)
+{
+  if (*lnk_breaks == NULL)
+    *lnk_breaks = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  g_array_set_size (*lnk_breaks, 0);
+}
+
 static void
 nc_hiprim_class_init (NcHIPrimClass *klass)
 {
@@ -136,7 +146,8 @@ nc_hiprim_class_init (NcHIPrimClass *klass)
 
   ncm_model_class_check_params_info (model_class);
 
-  klass->lnk_range = &_nc_hiprim_lnk_range;
+  klass->lnk_range  = &_nc_hiprim_lnk_range;
+  klass->lnk_breaks = &_nc_hiprim_lnk_breaks;
 
 
   g_object_class_install_property (object_class,
@@ -288,6 +299,23 @@ void
 nc_hiprim_get_lnk_range (NcHIPrim *prim, gdouble *lnk_min, gdouble *lnk_max)
 {
   NC_HIPRIM_GET_CLASS (prim)->lnk_range (prim, lnk_min, lnk_max);
+}
+
+/**
+ * nc_hiprim_get_lnk_breaks: (virtual lnk_breaks)
+ * @prim: a #NcHIPrim
+ * @lnk_breaks: (out callee-allocates) (transfer full) (element-type gdouble): the break points in $\ln(k\mathrm{Mpc})$, in increasing order
+ *
+ * Gets the break points of the model: the values of $\ln(k\mathrm{Mpc})$ where the
+ * logarithm of one of its spectra is continuous and one of its derivatives is not, such as
+ * the break of a broken power law. A model whose spectra are smooth has none, which is the
+ * default. Callers that interpolate a spectrum should place an interpolation boundary at
+ * each break point. The array is created when *@lnk_breaks is %NULL and resized otherwise.
+ */
+void
+nc_hiprim_get_lnk_breaks (NcHIPrim *prim, GArray **lnk_breaks)
+{
+  NC_HIPRIM_GET_CLASS (prim)->lnk_breaks (prim, lnk_breaks);
 }
 
 /**

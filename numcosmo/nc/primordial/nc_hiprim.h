@@ -63,6 +63,7 @@ typedef enum /*< flags,underscore_name=NC_HIPRIM_IMPL,prefix=NC_HIPRIM_IMPL >*/
 
 typedef gdouble (*NcHIPrimFunc1) (NcHIPrim *prim, gdouble lnk);
 typedef void (*NcHIPrimLnkRange) (NcHIPrim *prim, gdouble *lnk_min, gdouble *lnk_max);
+typedef void (*NcHIPrimLnkBreaks) (NcHIPrim *prim, GArray **lnk_breaks);
 
 struct _NcHIPrimClass
 {
@@ -72,6 +73,7 @@ struct _NcHIPrimClass
   NcHIPrimFunc1 lnT_powspec_lnk;
   gdouble (*testee) (NcHIPrim *prim, gdouble x);
   NcHIPrimLnkRange lnk_range;
+  NcHIPrimLnkBreaks lnk_breaks;
 };
 
 struct _NcHIPrim
@@ -97,6 +99,7 @@ gdouble nc_hiprim_get_k_pivot (NcHIPrim *prim);
 gdouble nc_hiprim_get_lnk_pivot (NcHIPrim *prim);
 
 void nc_hiprim_get_lnk_range (NcHIPrim *prim, gdouble *lnk_min, gdouble *lnk_max);
+void nc_hiprim_get_lnk_breaks (NcHIPrim *prim, GArray **lnk_breaks);
 
 NCM_INLINE gdouble nc_hiprim_lnSA_powspec_lnk (NcHIPrim *prim, const gdouble lnk);
 NCM_INLINE gdouble nc_hiprim_lnT_powspec_lnk (NcHIPrim *prim, const gdouble lnk);

@@ -29,7 +29,9 @@
  * Broken power law modification of the power law primordial spectrum.
  *
  * This object is a subclass of #NcHIPrim, implementing a broken power law
- * modification of the power law primordial spectrum.
+ * modification of the power law primordial spectrum. The slope of the scalar spectrum
+ * changes at $\ln k_b$, which nc_hiprim_get_lnk_breaks() returns as the break point of
+ * the model.
  *
  */
 
@@ -62,6 +64,7 @@ nc_hiprim_bpl_finalize (GObject *object)
 
 static gdouble _nc_hiprim_bpl_lnSA_powespec_lnk (NcHIPrim *prim, const gdouble lnk);
 static gdouble _nc_hiprim_bpl_lnT_powespec_lnk (NcHIPrim *prim, const gdouble lnk);
+static void _nc_hiprim_bpl_lnk_breaks (NcHIPrim *prim, GArray **lnk_breaks);
 
 static void
 nc_hiprim_bpl_class_init (NcHIPrimBPLClass *klass)
@@ -116,6 +119,8 @@ nc_hiprim_bpl_class_init (NcHIPrimBPLClass *klass)
 
   nc_hiprim_set_lnSA_powspec_lnk_impl (prim_class, &_nc_hiprim_bpl_lnSA_powespec_lnk);
   nc_hiprim_set_lnT_powspec_lnk_impl  (prim_class, &_nc_hiprim_bpl_lnT_powespec_lnk);
+
+  prim_class->lnk_breaks = &_nc_hiprim_bpl_lnk_breaks;
 }
 
 /**
@@ -170,5 +175,18 @@ _nc_hiprim_bpl_lnT_powespec_lnk (NcHIPrim *prim, const gdouble lnk)
   const gdouble ln_ka = lnk - prim->lnk_pivot;
 
   return N_T * ln_ka + LN10E10ASA - 10.0 * M_LN10 + log (T_SA_RATIO);
+}
+
+/* The scalar spectrum is continuous at ln k_b, where its slope in ln k changes by delta */
+static void
+_nc_hiprim_bpl_lnk_breaks (NcHIPrim *prim, GArray **lnk_breaks)
+{
+  const gdouble lnk_b = LNKB;
+
+  if (*lnk_breaks == NULL)
+    *lnk_breaks = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  g_array_set_size (*lnk_breaks, 0);
+  g_array_append_val (*lnk_breaks, lnk_b);
 }
 
