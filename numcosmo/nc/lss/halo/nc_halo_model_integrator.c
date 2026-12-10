@@ -54,7 +54,9 @@ typedef struct _NcHaloModelIntegratorPrivate
 {
   NcHaloBias *bias;
   gdouble reltol;
-  NcmSpectralPanelsBuilder *builder;
+  /* One builder per number of rows: a builder reallocates its work space when that number changes */
+  NcmSpectralPanelsBuilder *factors_builder;
+  NcmSpectralPanelsBuilder *products_builder;
   GPtrArray *blocks;
   GArray *scales;
   GArray *coeffs;
@@ -134,16 +136,17 @@ nc_halo_model_integrator_init (NcHaloModelIntegrator *hmi)
 {
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
 
-  self->bias     = NULL;
-  self->reltol   = 0.0;
-  self->builder  = NULL;
-  self->blocks   = NULL;
-  self->scales   = NULL;
-  self->coeffs   = NULL;
-  self->factors  = NULL;
-  self->products = NULL;
-  self->cheb     = NULL;
-  self->fvec     = NULL;
+  self->bias             = NULL;
+  self->reltol           = 0.0;
+  self->factors_builder  = NULL;
+  self->products_builder = NULL;
+  self->blocks           = NULL;
+  self->scales           = NULL;
+  self->coeffs           = NULL;
+  self->factors          = NULL;
+  self->products         = NULL;
+  self->cheb             = NULL;
+  self->fvec             = NULL;
 }
 
 static void
@@ -199,17 +202,19 @@ _nc_halo_model_integrator_constructed (GObject *object)
     NcHaloModelIntegrator *hmi                = NC_HALO_MODEL_INTEGRATOR (object);
     NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
 
-    self->builder  = ncm_spectral_panels_builder_new ();
-    self->blocks   = g_ptr_array_new_with_free_func ((GDestroyNotify) ncm_spectral_panels_free);
-    self->factors  = ncm_spectral_panels_new (NC_HALO_MODEL_INTEGRATOR_ROW_LEN);
-    self->products = ncm_spectral_panels_new (2);
-    self->scales   = g_array_new (FALSE, FALSE, sizeof (gdouble));
-    self->coeffs   = g_array_new (FALSE, FALSE, sizeof (gdouble));
-    self->cheb     = g_array_new (FALSE, FALSE, sizeof (gdouble));
-    self->fvec     = ncm_vector_new (NC_HALO_MODEL_INTEGRATOR_ROW_LEN);
+    self->factors_builder  = ncm_spectral_panels_builder_new ();
+    self->products_builder = ncm_spectral_panels_builder_new ();
+    self->blocks           = g_ptr_array_new_with_free_func ((GDestroyNotify) ncm_spectral_panels_free);
+    self->factors          = ncm_spectral_panels_new (NC_HALO_MODEL_INTEGRATOR_ROW_LEN);
+    self->products         = ncm_spectral_panels_new (2);
+    self->scales           = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->coeffs           = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->cheb             = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->fvec             = ncm_vector_new (NC_HALO_MODEL_INTEGRATOR_ROW_LEN);
 
     /* ln M is negative below one solar mass */
-    ncm_spectral_panels_builder_set_min_panels_per_efold (self->builder, 0.0);
+    ncm_spectral_panels_builder_set_min_panels_per_efold (self->factors_builder, 0.0);
+    ncm_spectral_panels_builder_set_min_panels_per_efold (self->products_builder, 0.0);
   }
 }
 
@@ -220,7 +225,8 @@ _nc_halo_model_integrator_dispose (GObject *object)
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
 
   nc_halo_bias_clear (&self->bias);
-  ncm_spectral_panels_builder_clear (&self->builder);
+  ncm_spectral_panels_builder_clear (&self->factors_builder);
+  ncm_spectral_panels_builder_clear (&self->products_builder);
   g_clear_pointer (&self->blocks, g_ptr_array_unref);
   ncm_spectral_panels_clear (&self->factors);
   ncm_spectral_panels_clear (&self->products);
@@ -584,7 +590,7 @@ nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcH
 
     ev.k = g_array_index (k, gdouble, i);
 
-    ncm_spectral_panels_builder_build (self->builder, &_nc_halo_model_integrator_products, &ev, lnM_min, lnM_max, NULL, NULL, NULL, self->reltol, ev.abstol, self->products);
+    ncm_spectral_panels_builder_build (self->products_builder, &_nc_halo_model_integrator_products, &ev, lnM_min, lnM_max, NULL, NULL, NULL, self->reltol, ev.abstol, self->products);
 
     two_halo = _nc_halo_model_integrator_integrate_row (self, self->products, 0);
     one_halo = _nc_halo_model_integrator_integrate_row (self, self->products, 1) * ev.out_scale;
@@ -681,10 +687,10 @@ _nc_halo_model_integrator_add_block (NcHaloModelIntegratorEval *ev, const guint 
   ev->out_scale = ev->scale_max;
   g_array_append_val (self->scales, ev->scale_max);
 
-  ncm_spectral_panels_builder_build (self->builder, &_nc_halo_model_integrator_factors, ev, lnMa, lnMb, NULL, NULL, NULL, self->reltol, ev->abstol, bsp);
+  ncm_spectral_panels_builder_build (self->factors_builder, &_nc_halo_model_integrator_factors, ev, lnMa, lnMb, NULL, NULL, NULL, self->reltol, ev->abstol, bsp);
 
   ev->factors = bsp;
-  ncm_spectral_panels_builder_build (self->builder, &_nc_halo_model_integrator_products, ev, lnMa, lnMb, NULL, NULL, NULL, self->reltol, ev->abstol, self->products);
+  ncm_spectral_panels_builder_build (self->products_builder, &_nc_halo_model_integrator_products, ev, lnMa, lnMb, NULL, NULL, NULL, self->reltol, ev->abstol, self->products);
 
   block_sums->w_m      = _nc_halo_model_integrator_integrate_row (self, bsp, NC_HALO_MODEL_INTEGRATOR_ROW_W_M);
   block_sums->w_b      = _nc_halo_model_integrator_integrate_row (self, bsp, NC_HALO_MODEL_INTEGRATOR_ROW_W_B);
