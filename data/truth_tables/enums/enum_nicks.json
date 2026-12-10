@@ -1907,6 +1907,18 @@
     "nick": "delta",
     "type": "Nc.HaloCMKlypin11SParams"
   },
+  "NC_HALO_CM_LUDLOW16_C": {
+    "nick": "c",
+    "type": "Nc.HaloCMLudlow16SParams"
+  },
+  "NC_HALO_CM_LUDLOW16_F": {
+    "nick": "f",
+    "type": "Nc.HaloCMLudlow16SParams"
+  },
+  "NC_HALO_CM_LUDLOW16_LOG10M_DELTA": {
+    "nick": "log10m-delta",
+    "type": "Nc.HaloCMLudlow16SParams"
+  },
   "NC_HALO_CM_PARAM_C_DELTA": {
     "nick": "c-delta",
     "type": "Nc.HaloCMParamSParams"
