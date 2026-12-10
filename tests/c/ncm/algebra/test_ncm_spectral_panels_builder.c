@@ -52,6 +52,9 @@ typedef struct _ThreadBuild
 
 static void test_ncm_spectral_panels_builder_defaults (void);
 static void test_ncm_spectral_panels_builder_smooth (void);
+static void test_ncm_spectral_panels_builder_trim (void);
+static void test_ncm_spectral_panels_builder_trim_invalid (void);
+static void test_ncm_spectral_panels_builder_trim_invalid_subprocess (void);
 static void test_ncm_spectral_panels_builder_bisect (void);
 static void test_ncm_spectral_panels_builder_breakpoints (void);
 static void test_ncm_spectral_panels_builder_known_values (void);
@@ -87,6 +90,9 @@ main (gint argc, gchar *argv[])
 
   g_test_add_func ("/ncm/spectral_panels_builder/defaults", &test_ncm_spectral_panels_builder_defaults);
   g_test_add_func ("/ncm/spectral_panels_builder/smooth", &test_ncm_spectral_panels_builder_smooth);
+  g_test_add_func ("/ncm/spectral_panels_builder/trim", &test_ncm_spectral_panels_builder_trim);
+  g_test_add_func ("/ncm/spectral_panels_builder/trim/invalid", &test_ncm_spectral_panels_builder_trim_invalid);
+  g_test_add_func ("/ncm/spectral_panels_builder/trim/invalid/subprocess", &test_ncm_spectral_panels_builder_trim_invalid_subprocess);
   g_test_add_func ("/ncm/spectral_panels_builder/bisect", &test_ncm_spectral_panels_builder_bisect);
   g_test_add_func ("/ncm/spectral_panels_builder/breakpoints", &test_ncm_spectral_panels_builder_breakpoints);
   g_test_add_func ("/ncm/spectral_panels_builder/known_values", &test_ncm_spectral_panels_builder_known_values);
@@ -362,6 +368,7 @@ test_ncm_spectral_panels_builder_defaults (void)
   g_assert_cmpuint (ncm_spectral_panels_builder_get_level_cap (builder), ==, 5);
   g_assert_cmpfloat (ncm_spectral_panels_builder_get_min_panels_per_efold (builder), ==, 1.0);
   g_assert_cmpfloat (ncm_spectral_panels_builder_get_min_panel_fraction (builder), ==, 1.0e-6);
+  g_assert_cmpfloat (ncm_spectral_panels_builder_get_trim_frac (builder), ==, 0.0);
 
   ncm_spectral_panels_builder_set_level_min (builder, 2);
   ncm_spectral_panels_builder_set_level_cap (builder, 7);
@@ -369,6 +376,9 @@ test_ncm_spectral_panels_builder_defaults (void)
   g_assert_cmpuint (ncm_spectral_panels_builder_get_level_min (builder), ==, 2);
   g_assert_cmpuint (ncm_spectral_panels_builder_get_level_cap (builder), ==, 7);
   g_assert_cmpfloat (ncm_spectral_panels_builder_get_min_panel_fraction (builder), ==, 1.0e-8);
+
+  ncm_spectral_panels_builder_set_trim_frac (builder, 0.5);
+  g_assert_cmpfloat (ncm_spectral_panels_builder_get_trim_frac (builder), ==, 0.5);
 
   ncm_spectral_panels_builder_free (builder);
 }
@@ -389,6 +399,86 @@ test_ncm_spectral_panels_builder_smooth (void)
 
   ncm_spectral_panels_free (sp);
   ncm_spectral_panels_builder_free (builder);
+}
+
+/*
+ * With trim-frac f the panels have the edges of the untrimmed build and fewer coefficients,
+ * differ from the untrimmed panels by at most f times the tolerance of each row, and are
+ * within (1 + f) times that tolerance of F. The rows are exp(x), at most e^4 on the range,
+ * and sin(5x), at most 1.
+ */
+static void
+test_ncm_spectral_panels_builder_trim (void)
+{
+  NcmSpectralPanelsBuilder *builder = _builder_new (0.0);
+  NcmSpectralPanels *sp_full        = ncm_spectral_panels_new (2);
+  NcmSpectralPanels *sp_trim        = ncm_spectral_panels_new (2);
+  const gdouble reltol              = 1.0e-6;
+  const gdouble trim_frac           = 0.5;
+  const gdouble sup[2]              = {exp (4.0), 1.0};
+  guint n_full = 0, n_trim = 0;
+  guint i, j, r;
+
+  ncm_spectral_panels_builder_build (builder, _smooth, NULL, 0.5, 4.0, NULL, NULL, NULL, reltol, 0.0, sp_full);
+  ncm_spectral_panels_builder_set_trim_frac (builder, trim_frac);
+  ncm_spectral_panels_builder_build (builder, _smooth, NULL, 0.5, 4.0, NULL, NULL, NULL, reltol, 0.0, sp_trim);
+
+  _assert_contiguous (sp_trim, 0.5, 4.0);
+  g_assert_cmpuint (ncm_spectral_panels_get_n_panels (sp_trim), ==, ncm_spectral_panels_get_n_panels (sp_full));
+
+  for (i = 0; i < ncm_spectral_panels_get_n_panels (sp_full); i++)
+  {
+    gdouble a_f, b_f, a_t, b_t;
+    guint N_f, N_t;
+
+    ncm_spectral_panels_peek_panel (sp_full, i, &a_f, &b_f, &N_f);
+    ncm_spectral_panels_peek_panel (sp_trim, i, &a_t, &b_t, &N_t);
+
+    g_assert_cmpfloat (a_t, ==, a_f);
+    g_assert_cmpfloat (b_t, ==, b_f);
+    g_assert_cmpuint (N_t, <=, N_f);
+
+    n_full += N_f;
+    n_trim += N_t;
+  }
+
+  g_assert_cmpuint (n_trim, <, n_full);
+
+  for (r = 0; r < 2; r++)
+  {
+    gdouble diff = 0.0;
+
+    for (j = 0; j <= 2000; j++)
+    {
+      const gdouble x = 0.5 + 3.5 * j / 2000.0;
+
+      diff = MAX (diff, fabs (ncm_spectral_panels_eval_row (sp_trim, r, x) - ncm_spectral_panels_eval_row (sp_full, r, x)));
+    }
+
+    g_assert_cmpfloat (diff, >, 0.0);
+    g_assert_cmpfloat (diff, <=, trim_frac * reltol * sup[r]);
+    g_assert_cmpfloat (_sup_rel_error (sp_trim, _smooth, r, 0.5, 4.0, 2000), <=, (1.0 + trim_frac) * reltol);
+  }
+
+  ncm_spectral_panels_free (sp_full);
+  ncm_spectral_panels_free (sp_trim);
+  ncm_spectral_panels_builder_free (builder);
+}
+
+static void
+test_ncm_spectral_panels_builder_trim_invalid (void)
+{
+  g_test_trap_subprocess ("/ncm/spectral_panels_builder/trim/invalid/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*is outside [0, 1)*");
+}
+
+static void
+test_ncm_spectral_panels_builder_trim_invalid_subprocess (void)
+{
+  NcmSpectralPanelsBuilder *builder = ncm_spectral_panels_builder_new ();
+
+  ncm_spectral_panels_builder_set_trim_frac (builder, 1.0);
 }
 
 /* A panel that does not converge up to level-cap is bisected, and the halves reuse the
