@@ -131,6 +131,7 @@
 #include <numcosmo/nc/lss/halo/nc_halo_cm_klypin11.h>
 #include <numcosmo/nc/lss/halo/nc_halo_cm_prada12.h>
 #include <numcosmo/nc/lss/halo/nc_halo_cm_bhattacharya13.h>
+#include <numcosmo/nc/lss/halo/nc_halo_cm_ludlow16.h>
 #include <numcosmo/nc/lss/halo/nc_halo_cm_dutton14.h>
 #include <numcosmo/nc/lss/halo/nc_halo_cm_diemer15.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_acf.h>

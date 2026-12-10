@@ -812,6 +812,10 @@ lss_tests = [
         'sources': ['nc/lss/halo/test_nc_halo_mass_summary.c'],
     },
     {
+        'name': 'nc_halo_cm_ludlow16',
+        'sources': ['nc/lss/halo/test_nc_halo_cm_ludlow16.c'],
+    },
+    {
         'name': 'nc_halo_position',
         'sources': ['nc/lss/halo/test_nc_halo_position.c'],
     },
