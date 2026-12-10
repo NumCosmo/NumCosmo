@@ -50,7 +50,7 @@ typedef struct _NcHaloCMBhattacharya13Private
   NcHaloMassFunction *mfp;
   NcGrowthFunc *gf;
 
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 } NcHaloCMBhattacharya13Private;
 
 struct _NcHaloCMBhattacharya13
@@ -149,7 +149,7 @@ _nc_halo_cm_bhattacharya13_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_bhattacharya13_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_bhattacharya13_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+static gdouble _nc_halo_cm_bhattacharya13_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 static void _nc_halo_cm_bhattacharya13_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
 static void _nc_halo_cm_bhattacharya13_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
 
@@ -223,10 +223,10 @@ nc_halo_cm_bhattacharya13_class_init (NcHaloCMBhattacharya13Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass          = &_nc_halo_cm_bhattacharya13_mass;
-  hms_class->concentration = &_nc_halo_cm_bhattacharya13_concentration;
-  hms_class->set_Delta     = &_nc_halo_cm_bhattacharya13_set_Delta;
-  hms_class->set_mdef      = &_nc_halo_cm_bhattacharya13_set_mdef;
+  hms_class->mass                  = &_nc_halo_cm_bhattacharya13_mass;
+  hms_class->concentration_at_mass = &_nc_halo_cm_bhattacharya13_concentration_at_mass;
+  hms_class->set_Delta             = &_nc_halo_cm_bhattacharya13_set_Delta;
+  hms_class->set_mdef              = &_nc_halo_cm_bhattacharya13_set_mdef;
 }
 
 static gdouble
@@ -238,12 +238,12 @@ _nc_halo_cm_bhattacharya13_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_cm_bhattacharya13_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_bhattacharya13_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMBhattacharya13 *hcmb               = NC_HALO_CM_BHATTACHARYA13 (hms);
   NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmb);
 
-  return self->concentration (hms, cosmo, z);
+  return self->concentration (hms, cosmo, M, z);
 }
 
 static void
@@ -260,7 +260,7 @@ _nc_halo_cm_bhattacharya13_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
 }
 
 static gdouble
-_nc_halo_cm_bhattacharya13_concentration_mean (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_bhattacharya13_concentration_mean (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMBhattacharya13 *hcmb               = NC_HALO_CM_BHATTACHARYA13 (hms);
   NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmb);
@@ -268,8 +268,7 @@ _nc_halo_cm_bhattacharya13_concentration_mean (NcHaloMassSummary *hms, NcHICosmo
   nc_halo_mass_function_prepare_if_needed (self->mfp, cosmo);
   nc_growth_func_prepare_if_needed (self->gf, cosmo);
 
-  gdouble mass  = _nc_halo_cm_bhattacharya13_mass (hms);
-  gdouble lnM   = log (mass);
+  gdouble lnM   = log (M);
   gdouble sigma = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
   gdouble nu    = 1.686 / sigma;
   gdouble D     = nc_growth_func_eval (self->gf, cosmo, z);
@@ -278,7 +277,7 @@ _nc_halo_cm_bhattacharya13_concentration_mean (NcHaloMassSummary *hms, NcHICosmo
 }
 
 static gdouble
-_nc_halo_cm_bhattacharya13_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_bhattacharya13_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMBhattacharya13 *hcmb               = NC_HALO_CM_BHATTACHARYA13 (hms);
   NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmb);
@@ -286,8 +285,7 @@ _nc_halo_cm_bhattacharya13_concentration_critical (NcHaloMassSummary *hms, NcHIC
   nc_halo_mass_function_prepare_if_needed (self->mfp, cosmo);
   nc_growth_func_prepare_if_needed (self->gf, cosmo);
 
-  gdouble mass  = _nc_halo_cm_bhattacharya13_mass (hms);
-  gdouble lnM   = log (mass);
+  gdouble lnM   = log (M);
   gdouble sigma = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
   gdouble nu    = 1.686 / sigma;
   gdouble D     = nc_growth_func_eval (self->gf, cosmo, z);
@@ -296,7 +294,7 @@ _nc_halo_cm_bhattacharya13_concentration_critical (NcHaloMassSummary *hms, NcHIC
 }
 
 static gdouble
-_nc_halo_cm_bhattacharya13_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_bhattacharya13_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMBhattacharya13 *hcmb               = NC_HALO_CM_BHATTACHARYA13 (hms);
   NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmb);
@@ -304,8 +302,7 @@ _nc_halo_cm_bhattacharya13_concentration_virial (NcHaloMassSummary *hms, NcHICos
   nc_halo_mass_function_prepare_if_needed (self->mfp, cosmo);
   nc_growth_func_prepare_if_needed (self->gf, cosmo);
 
-  gdouble mass  = _nc_halo_cm_bhattacharya13_mass (hms);
-  gdouble lnM   = log (mass);
+  gdouble lnM   = log (M);
   gdouble sigma = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
   gdouble nu    = 1.686 / sigma;
   gdouble D     = nc_growth_func_eval (self->gf, cosmo, z);

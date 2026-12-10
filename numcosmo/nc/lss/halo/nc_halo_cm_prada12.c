@@ -47,7 +47,7 @@ typedef struct _NcHaloCMPrada12Private
   gdouble Delta;
   NcHaloMassSummaryMassDef mdef;
 
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 
   NcHaloMassFunction *mfp;
 } NcHaloCMPrada12Private;
@@ -137,7 +137,7 @@ _nc_halo_cm_prada12_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_prada12_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_prada12_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+static gdouble _nc_halo_cm_prada12_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 static void _nc_halo_cm_prada12_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
 static void _nc_halo_cm_prada12_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
 
@@ -194,10 +194,10 @@ nc_halo_cm_prada12_class_init (NcHaloCMPrada12Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass          = &_nc_halo_cm_prada12_mass;
-  hms_class->concentration = &_nc_halo_cm_prada12_concentration;
-  hms_class->set_Delta     = &_nc_halo_cm_prada12_set_Delta;
-  hms_class->set_mdef      = &_nc_halo_cm_prada12_set_mdef;
+  hms_class->mass                  = &_nc_halo_cm_prada12_mass;
+  hms_class->concentration_at_mass = &_nc_halo_cm_prada12_concentration_at_mass;
+  hms_class->set_Delta             = &_nc_halo_cm_prada12_set_Delta;
+  hms_class->set_mdef              = &_nc_halo_cm_prada12_set_mdef;
 }
 
 static gdouble
@@ -209,12 +209,12 @@ _nc_halo_cm_prada12_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_cm_prada12_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_prada12_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMPrada12 *hcmp               = NC_HALO_CM_PRADA12 (hms);
   NcHaloCMPrada12Private * const self = nc_halo_cm_prada12_get_instance_private (hcmp);
 
-  return self->concentration (hms, cosmo, z);
+  return self->concentration (hms, cosmo, M, z);
 }
 
 static void
@@ -243,7 +243,7 @@ _sigmin (const gdouble x)
 }
 
 static gdouble
-_nc_halo_cm_prada12_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_prada12_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMPrada12 *hcmp               = NC_HALO_CM_PRADA12 (hms);
   NcHaloCMPrada12Private * const self =  nc_halo_cm_prada12_get_instance_private (hcmp);
@@ -254,8 +254,7 @@ _nc_halo_cm_prada12_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *c
   nc_halo_mass_function_prepare_if_needed (self->mfp, cosmo);
 
   {
-    gdouble mass  = _nc_halo_cm_prada12_mass (hms);
-    gdouble lnM   = log (mass);
+    gdouble lnM   = log (M);
     gdouble sigma = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
     gdouble a     = 1.0 / (1.0 + z);
     gdouble Ode0  = nc_hicosmo_de_E2Omega_de (cosmo_de, 0.0);

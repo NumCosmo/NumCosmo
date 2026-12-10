@@ -47,7 +47,7 @@ typedef struct _NcHaloCMDutton14Private
   gdouble Delta;
   NcHaloMassSummaryMassDef mdef;
 
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 } NcHaloCMDutton14Private;
 
 struct _NcHaloCMDutton14
@@ -91,7 +91,7 @@ _nc_halo_cm_dutton14_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_dutton14_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_dutton14_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z);
+static gdouble _nc_halo_cm_dutton14_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 static void _nc_halo_cm_dutton14_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
 static void _nc_halo_cm_dutton14_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
 
@@ -133,10 +133,10 @@ nc_halo_cm_dutton14_class_init (NcHaloCMDutton14Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass          = &_nc_halo_cm_dutton14_mass;
-  hms_class->concentration = &_nc_halo_cm_dutton14_concentration;
-  hms_class->set_Delta     = &_nc_halo_cm_dutton14_set_Delta;
-  hms_class->set_mdef      = &_nc_halo_cm_dutton14_set_mdef;
+  hms_class->mass                  = &_nc_halo_cm_dutton14_mass;
+  hms_class->concentration_at_mass = &_nc_halo_cm_dutton14_concentration_at_mass;
+  hms_class->set_Delta             = &_nc_halo_cm_dutton14_set_Delta;
+  hms_class->set_mdef              = &_nc_halo_cm_dutton14_set_mdef;
 }
 
 static gdouble
@@ -148,12 +148,12 @@ _nc_halo_cm_dutton14_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_cm_dutton14_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_dutton14_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
   NcHaloCMDutton14 *hcmdm              = NC_HALO_CM_DUTTON14 (hms);
   NcHaloCMDutton14Private * const self = nc_halo_cm_dutton14_get_instance_private (hcmdm);
 
-  return self->concentration (hms, cosmo, z);
+  return self->concentration (hms, cosmo, M, z);
 }
 
 static void
@@ -170,29 +170,27 @@ _nc_halo_cm_dutton14_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
 }
 
 static gdouble
-_nc_halo_cm_dutton14_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_dutton14_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
-  gdouble mass = _nc_halo_cm_dutton14_mass (hms);
-  gdouble h    = nc_hicosmo_h (cosmo);
+  gdouble h = nc_hicosmo_h (cosmo);
   gdouble a, b, logc;
 
   a    = 0.520 + (0.905 - 0.520) * exp (-0.617 * pow (z, 1.21));
   b    = -0.101 + 0.026 * z;
-  logc = a + b * log10 (mass * h / 1.0e12);
+  logc = a + b * log10 (M * h / 1.0e12);
 
   return pow (10, logc);
 }
 
 static gdouble
-_nc_halo_cm_dutton14_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *cosmo, gdouble z)
+_nc_halo_cm_dutton14_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
-  gdouble mass = _nc_halo_cm_dutton14_mass (hms);
-  gdouble h    = nc_hicosmo_h (cosmo);
+  gdouble h = nc_hicosmo_h (cosmo);
   gdouble a, b, logc;
 
   a    = 0.537 + (1.025 - 0.537) * exp (-0.718 * pow (z, 1.08));
   b    = -0.097 + 0.024 * z;
-  logc = a + b * log10 (mass * h / 1.0e12);
+  logc = a + b * log10 (M * h / 1.0e12);
 
   return pow (10, logc);
 }

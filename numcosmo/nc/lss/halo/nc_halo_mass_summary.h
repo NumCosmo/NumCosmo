@@ -67,7 +67,7 @@ struct _NcHaloMassSummaryClass
   NcmModelClass parent_class;
 
   gdouble (*mass) (NcHaloMassSummary *hms);
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble z);
+  gdouble (*concentration_at_mass) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
   void (*set_Delta) (NcHaloMassSummary *hms, const gdouble Delta);
   void (*set_mdef) (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef);
 
@@ -87,6 +87,7 @@ NcHaloMassSummaryMassDef nc_halo_mass_summary_get_mdef (NcHaloMassSummary *hms);
 
 gdouble nc_halo_mass_summary_mass (NcHaloMassSummary *hms);
 gdouble nc_halo_mass_summary_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble z);
+gdouble nc_halo_mass_summary_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 
 gdouble nc_halo_mass_summary_Delta (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble z);
 gdouble nc_halo_mass_summary_rho_bg (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble z);
