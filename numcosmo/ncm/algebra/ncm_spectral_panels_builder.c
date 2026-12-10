@@ -38,6 +38,20 @@
  * ncm_spectral_compute_chebyshev_coeffs_batch_adaptive_cap() does, and bisected when it
  * does not converge; the halves reuse the values of $F$ at their ends.
  *
+ * A panel that passes the test stores all its coefficients by default. The test bounds the
+ * change between the last two grids, that is the error of the coarser one, so the stored
+ * series is usually more accurate than the tolerance. With
+ * #NcmSpectralPanelsBuilder:trim-frac $f > 0$ the coefficients of highest order are removed,
+ * the same number in every row, while in each row $r$ the sum $S_r$ of the absolute values
+ * removed satisfies $S_r \le f \varepsilon_r$, with
+ * $\varepsilon_r = \max (\varepsilon_\mathrm{rel} V_r, \varepsilon_\mathrm{abs})$ and $V_r$
+ * the largest $|F_r|$ at the two ends and at the midpoint of the panel. Since
+ * $|T_k| \le 1$, the stored series differs from the full one by at most $S_r$ at every
+ * point of the panel. $V_r$ is at most the scale of the convergence test, the largest
+ * $|F_r|$ on all the nodes, so the estimated error of the stored series is at most
+ * $(1 + f)$ times the tolerance of that test. ncm_spectral_panels_builder_build_uniform()
+ * does not remove coefficients.
+ *
  * A build takes its scratch space from a pool, so one builder may serve builds in
  * several threads; its properties must not change during a build.
  */
@@ -60,6 +74,7 @@ enum
   PROP_LEVEL_CAP,
   PROP_MIN_PANELS_PER_EFOLD,
   PROP_MIN_PANEL_FRACTION,
+  PROP_TRIM_FRAC,
 };
 
 struct _NcmSpectralPanelsBuilder
@@ -70,6 +85,7 @@ struct _NcmSpectralPanelsBuilder
   guint level_cap;
   gdouble min_panels_per_efold;
   gdouble min_panel_fraction;
+  gdouble trim_frac;
   NcmMemoryPool *work_pool; /* NcmSpectralPanelsBuilderWork, one per concurrent build */
 };
 
@@ -101,6 +117,7 @@ typedef struct _NcmSpectralPanelsBuilderCall
   guint level_min;
   guint level_cap;
   gdouble min_panel_fraction;
+  gdouble trim_frac;
   gdouble reltol;
   gdouble abstol;
   NcmSpectralPanelsBuilderWork *work;
@@ -119,6 +136,7 @@ ncm_spectral_panels_builder_init (NcmSpectralPanelsBuilder *builder)
   builder->level_cap            = 0;
   builder->min_panels_per_efold = 0.0;
   builder->min_panel_fraction   = 0.0;
+  builder->trim_frac            = 0.0;
   builder->work_pool            = ncm_memory_pool_new (_ncm_spectral_panels_builder_work_new, NULL,
                                                        _ncm_spectral_panels_builder_work_free);
 }
@@ -143,6 +161,9 @@ _ncm_spectral_panels_builder_set_property (GObject *object, guint prop_id, const
       break;
     case PROP_MIN_PANEL_FRACTION:
       ncm_spectral_panels_builder_set_min_panel_fraction (builder, g_value_get_double (value));
+      break;
+    case PROP_TRIM_FRAC:
+      ncm_spectral_panels_builder_set_trim_frac (builder, g_value_get_double (value));
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -170,6 +191,9 @@ _ncm_spectral_panels_builder_get_property (GObject *object, guint prop_id, GValu
       break;
     case PROP_MIN_PANEL_FRACTION:
       g_value_set_double (value, builder->min_panel_fraction);
+      break;
+    case PROP_TRIM_FRAC:
+      g_value_set_double (value, builder->trim_frac);
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -252,6 +276,21 @@ ncm_spectral_panels_builder_class_init (NcmSpectralPanelsBuilderClass *klass)
                                                         NULL,
                                                         "Minimum panel width fraction",
                                                         G_MINDOUBLE, 1.0, 1.0e-6,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcmSpectralPanelsBuilder:trim-frac:
+   *
+   * The fraction $f$ of the tolerance of a panel given to the coefficients of highest
+   * order that are removed from it, in $[0, 1)$. With 0 a panel stores all its
+   * coefficients.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_TRIM_FRAC,
+                                   g_param_spec_double ("trim-frac",
+                                                        NULL,
+                                                        "Fraction of the tolerance given to the removed coefficients",
+                                                        0.0, 1.0, 0.0,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 }
 
@@ -426,6 +465,22 @@ ncm_spectral_panels_builder_get_min_panels_per_efold (NcmSpectralPanelsBuilder *
 }
 
 /**
+ * ncm_spectral_panels_builder_set_trim_frac:
+ * @builder: a #NcmSpectralPanelsBuilder
+ * @trim_frac: fraction of the tolerance given to the removed coefficients, in $[0, 1)$
+ *
+ * Sets #NcmSpectralPanelsBuilder:trim-frac. A value outside $[0, 1)$ aborts.
+ */
+void
+ncm_spectral_panels_builder_set_trim_frac (NcmSpectralPanelsBuilder *builder, gdouble trim_frac)
+{
+  if (!((trim_frac >= 0.0) && (trim_frac < 1.0)))
+    g_error ("ncm_spectral_panels_builder_set_trim_frac: %g is outside [0, 1).", trim_frac);
+
+  builder->trim_frac = trim_frac;
+}
+
+/**
  * ncm_spectral_panels_builder_get_min_panel_fraction:
  * @builder: a #NcmSpectralPanelsBuilder
  *
@@ -435,6 +490,18 @@ gdouble
 ncm_spectral_panels_builder_get_min_panel_fraction (NcmSpectralPanelsBuilder *builder)
 {
   return builder->min_panel_fraction;
+}
+
+/**
+ * ncm_spectral_panels_builder_get_trim_frac:
+ * @builder: a #NcmSpectralPanelsBuilder
+ *
+ * Returns: #NcmSpectralPanelsBuilder:trim-frac.
+ */
+gdouble
+ncm_spectral_panels_builder_get_trim_frac (NcmSpectralPanelsBuilder *builder)
+{
+  return builder->trim_frac;
 }
 
 static void _ncm_spectral_panels_builder_check (NcmSpectralPanelsBuilder *builder, guint fdim, gdouble a, gdouble b, NcmVector *breakpoints, NcmMatrix *f_minus, NcmMatrix *f_plus);
@@ -481,6 +548,7 @@ ncm_spectral_panels_builder_build (NcmSpectralPanelsBuilder *builder, NcmSpectra
     .level_min          = builder->level_min,
     .level_cap          = builder->level_cap,
     .min_panel_fraction = builder->min_panel_fraction,
+    .trim_frac          = builder->trim_frac,
     .reltol             = reltol,
     .abstol             = abstol,
     .work               = work,
@@ -794,6 +862,54 @@ _ncm_spectral_panels_builder_copy_row (NcmMatrix *m, guint row, NcmVector *v)
 }
 
 /*
+ * The number of coefficients to store of a panel whose fdim rows of N coefficients start
+ * tda apart in c: N with trim_frac 0, otherwise the smallest count, the same in every
+ * row, such that in each row the sum of the absolute values left out is at most trim_frac
+ * times max (reltol V, abstol). V is the largest |F| at the ends and at the midpoint of
+ * the panel, read from the series: the sums of c_k, of (-1)^k c_k and of (-1)^j c_2j.
+ */
+static guint
+_ncm_spectral_panels_builder_trim (NcmSpectralPanelsBuilderCall *call, const gdouble *c, const guint N, const guint tda)
+{
+  const guint fdim = call->work->fdim;
+  guint N_keep     = 1;
+  guint r;
+
+  if (call->trim_frac == 0.0)
+    return N;
+
+  for (r = 0; r < fdim; r++)
+  {
+    const gdouble *c_r = c + r * tda;
+    gdouble f_b        = 0.0, f_a = 0.0, f_mid = 0.0, budget, removed = 0.0;
+    guint k, n_r;
+
+    for (k = 0; k < N; k++)
+    {
+      f_b += c_r[k];
+      f_a += (k % 2 == 0) ? c_r[k] : -c_r[k];
+
+      if (k % 2 == 0)
+        f_mid += (k % 4 == 0) ? c_r[k] : -c_r[k];
+    }
+
+    budget = call->trim_frac * MAX (call->reltol * MAX (MAX (fabs (f_a), fabs (f_b)), fabs (f_mid)), call->abstol);
+
+    for (n_r = N; n_r > 1; n_r--)
+    {
+      if (!(removed + fabs (c_r[n_r - 1]) <= budget))
+        break;
+
+      removed += fabs (c_r[n_r - 1]);
+    }
+
+    N_keep = MAX (N_keep, n_r);
+  }
+
+  return N_keep;
+}
+
+/*
  * Expands on [a, b] and appends the panel to the panel set, bisecting where the expansion
  * up to level-cap does not converge. A split hands rows 0 and 1 of
  * the ends of its depth to the lower half and rows 1 and 2 to the upper half; the lower
@@ -832,7 +948,7 @@ _ncm_spectral_panels_builder_split (NcmSpectralPanelsBuilderCall *call, gdouble 
 
     c = ncm_spectral_peek_batch_coeffs (work->spectral, &tda);
 
-    ncm_spectral_panels_append_data (call->sp, a, b, c, N, tda);
+    ncm_spectral_panels_append_data (call->sp, a, b, c, _ncm_spectral_panels_builder_trim (call, c, N, tda), tda);
 
     return;
   }
@@ -848,7 +964,7 @@ _ncm_spectral_panels_builder_split (NcmSpectralPanelsBuilderCall *call, gdouble 
                                                                       call->reltol, call->abstol, TRUE, f_a, f_b, NULL,
                                                                       NULL, call);
     c = ncm_spectral_peek_batch_coeffs (work->spectral, &tda);
-    ncm_spectral_panels_append_data (call->sp, a, b, c, (1 << level) + 1, tda);
+    ncm_spectral_panels_append_data (call->sp, a, b, c, _ncm_spectral_panels_builder_trim (call, c, (1 << level) + 1, tda), tda);
 
     return;
   }

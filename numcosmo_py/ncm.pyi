@@ -11752,6 +11752,8 @@ class SpectralPanelsBuilder(GObject.Object):
         Minimum panels per e-fold
       min-panel-fraction -> gdouble: min-panel-fraction
         Minimum panel width fraction
+      trim-frac -> gdouble: trim-frac
+        Fraction of the tolerance given to the removed coefficients
 
     Signals from GObject:
       notify (GParam)
@@ -11762,6 +11764,7 @@ class SpectralPanelsBuilder(GObject.Object):
         level_min: int
         min_panel_fraction: float
         min_panels_per_efold: float
+        trim_frac: float
 
     props: Props = ...
     def __init__(
@@ -11770,6 +11773,7 @@ class SpectralPanelsBuilder(GObject.Object):
         level_min: int = ...,
         min_panel_fraction: float = ...,
         min_panels_per_efold: float = ...,
+        trim_frac: float = ...,
     ) -> None: ...
     def build(
         self,
@@ -11802,6 +11806,7 @@ class SpectralPanelsBuilder(GObject.Object):
     def get_level_min(self) -> int: ...
     def get_min_panel_fraction(self) -> float: ...
     def get_min_panels_per_efold(self) -> float: ...
+    def get_trim_frac(self) -> float: ...
     @classmethod
     def new(cls) -> SpectralPanelsBuilder: ...
     def ref(self) -> SpectralPanelsBuilder: ...
@@ -11809,6 +11814,7 @@ class SpectralPanelsBuilder(GObject.Object):
     def set_level_min(self, level_min: int) -> None: ...
     def set_min_panel_fraction(self, min_panel_fraction: float) -> None: ...
     def set_min_panels_per_efold(self, min_panels_per_efold: float) -> None: ...
+    def set_trim_frac(self, trim_frac: float) -> None: ...
 
 class SpectralPanelsBuilderClass(GObject.GPointer):
     r"""

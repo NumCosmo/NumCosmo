@@ -61,11 +61,13 @@ void ncm_spectral_panels_builder_set_level_min (NcmSpectralPanelsBuilder *builde
 void ncm_spectral_panels_builder_set_level_cap (NcmSpectralPanelsBuilder *builder, guint level_cap);
 void ncm_spectral_panels_builder_set_min_panels_per_efold (NcmSpectralPanelsBuilder *builder, gdouble min_panels_per_efold);
 void ncm_spectral_panels_builder_set_min_panel_fraction (NcmSpectralPanelsBuilder *builder, gdouble min_panel_fraction);
+void ncm_spectral_panels_builder_set_trim_frac (NcmSpectralPanelsBuilder *builder, gdouble trim_frac);
 
 guint ncm_spectral_panels_builder_get_level_min (NcmSpectralPanelsBuilder *builder);
 guint ncm_spectral_panels_builder_get_level_cap (NcmSpectralPanelsBuilder *builder);
 gdouble ncm_spectral_panels_builder_get_min_panels_per_efold (NcmSpectralPanelsBuilder *builder);
 gdouble ncm_spectral_panels_builder_get_min_panel_fraction (NcmSpectralPanelsBuilder *builder);
+gdouble ncm_spectral_panels_builder_get_trim_frac (NcmSpectralPanelsBuilder *builder);
 
 void ncm_spectral_panels_builder_build (NcmSpectralPanelsBuilder *builder, NcmSpectralPanelsF F, gpointer user_data, gdouble a, gdouble b, NcmVector *breakpoints, NcmMatrix *f_minus, NcmMatrix *f_plus, gdouble reltol, gdouble abstol, NcmSpectralPanels *sp);
 void ncm_spectral_panels_builder_build_uniform (NcmSpectralPanelsBuilder *builder, NcmSpectralPanelsF F, gpointer user_data, gdouble a, gdouble b, guint N, gdouble reltol, gdouble abstol, NcmSpectralPanels *sp);
