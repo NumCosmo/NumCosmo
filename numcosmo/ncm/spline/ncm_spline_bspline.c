@@ -62,6 +62,19 @@
  * |    500|  5.2e-10|  6.6e-14|  6.7e-16|  6.7e-16|
  * |   2000|  2.0e-12|  4.4e-16|  4.4e-16|  4.4e-16|
  *
+ * With #NcmSplineBSpline:pp-form, preparation also stores the polynomial of each interval
+ * between B-spline knots, its Taylor coefficients about the left knot, and a lookup table
+ * of the intervals with two cells of equal width per interval. The value and the
+ * derivatives inside the knots are then read from the polynomial of the interval by
+ * Horner's rule, without de Boor's recursion, which has order (order - 1) / 2 divisions, and
+ * the interval is found from the cell of the point. The stored polynomials are those of
+ * the same spline, so the two reads differ by rounding only. The derivative of the highest
+ * order is constant on each interval: the pp-form returns one number there, while the
+ * recursion carries a rounding that depends on the point. The storage grows by order
+ * doubles and two integers per interval, and preparation by one pass of de Boor's recursion
+ * and one table of differences of the control points per interval. The integral and the
+ * reads outside the knots are not changed.
+ *
  * On a prepared spline, the value, the derivatives and the integral may be computed
  * concurrently: they use stack scratch and read only state fixed by preparation. Preparing
  * concurrently with any evaluation is not supported, as for every #NcmSpline.
@@ -91,6 +104,11 @@ struct _NcmSplineBSpline
   GArray *c;           /* alloc_len control points */
   GArray *band;        /* collocation matrix, NULL after ncm_spline_bspline_release_workspace() */
   GArray *work;        /* 2 alloc_len right-hand sides of the stability solves, released with band */
+  GArray *pp;          /* pp-form: order coefficients for each of the alloc_len - order + 1 spans */
+  GArray *buckets;     /* pp-form: guint, the lookup table of the spans, two cells per span plus one */
+  gdouble inv_width;   /* pp-form: number of cells over the width of the range */
+  gboolean pp_form;    /* requested with the property, used by the next prepare */
+  gboolean pp_ready;   /* the pp-form of the present fit is built */
   const gdouble *gl_x; /* Gauss-Legendre rule of (order + 1) / 2 points, set with the order */
   const gdouble *gl_w;
   guint order;
@@ -112,6 +130,7 @@ enum
   PROP_ORDER,
   PROP_RELTOL,
   PROP_ABSTOL,
+  PROP_PP_FORM,
 };
 
 static void
@@ -121,6 +140,11 @@ ncm_spline_bspline_init (NcmSplineBSpline *sbs)
   sbs->c              = NULL;
   sbs->band           = NULL;
   sbs->work           = NULL;
+  sbs->pp             = NULL;
+  sbs->buckets        = NULL;
+  sbs->inv_width      = 0.0;
+  sbs->pp_form        = FALSE;
+  sbs->pp_ready       = FALSE;
   sbs->gl_x           = NULL;
   sbs->gl_w           = NULL;
   sbs->order          = 0;
@@ -142,7 +166,10 @@ _ncm_spline_bspline_free_workspace (NcmSplineBSpline *sbs)
   g_clear_pointer (&sbs->c, g_array_unref);
   g_clear_pointer (&sbs->band, g_array_unref);
   g_clear_pointer (&sbs->work, g_array_unref);
+  g_clear_pointer (&sbs->pp, g_array_unref);
+  g_clear_pointer (&sbs->buckets, g_array_unref);
   sbs->alloc_len = 0;
+  sbs->pp_ready  = FALSE;
 }
 
 static void
@@ -176,6 +203,9 @@ _ncm_spline_bspline_set_property (GObject *object, guint prop_id, const GValue *
     case PROP_ABSTOL:
       sbs->abstol = g_value_get_double (value);
       break;
+    case PROP_PP_FORM:
+      ncm_spline_bspline_set_pp_form (sbs, g_value_get_boolean (value));
+      break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -199,6 +229,9 @@ _ncm_spline_bspline_get_property (GObject *object, guint prop_id, GValue *value,
       break;
     case PROP_ABSTOL:
       g_value_set_double (value, sbs->abstol);
+      break;
+    case PROP_PP_FORM:
+      g_value_set_boolean (value, sbs->pp_form);
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -277,6 +310,21 @@ ncm_spline_bspline_class_init (NcmSplineBSplineClass *klass)
                                                         0.0, G_MAXDOUBLE, 0.0,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
+  /**
+   * NcmSplineBSpline:pp-form:
+   *
+   * Whether preparation also builds the pp-form of the spline, the polynomial of each
+   * interval between B-spline knots, which the value and the derivatives are then read
+   * from. A change takes effect at the next preparation.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_PP_FORM,
+                                   g_param_spec_boolean ("pp-form",
+                                                         NULL,
+                                                         "Whether to build and read the pp-form",
+                                                         FALSE,
+                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
   s_class->name         = &_ncm_spline_bspline_name;
   s_class->reset        = &_ncm_spline_bspline_reset;
   s_class->prepare      = &_ncm_spline_bspline_prepare;
@@ -327,6 +375,7 @@ _ncm_spline_bspline_reset (NcmSpline *s)
   g_array_set_size (sbs->c, s_len);
 
   sbs->alloc_len = s_len;
+  sbs->pp_ready  = FALSE;
 }
 
 /*
@@ -554,6 +603,43 @@ _ncm_spline_bspline_select_order (NcmSpline *s, const gsize n, const gdouble *x,
   }
 }
 
+/*
+ * Builds the pp-form of the fit in the knots and control points when
+ * NcmSplineBSpline:pp-form is set: the coefficients of the spans and the lookup table, two
+ * cells per span. Otherwise marks it as not built, and the reads use de Boor's recursion.
+ */
+static void
+_ncm_spline_bspline_prepare_pp (NcmSplineBSpline *sbs)
+{
+  sbs->pp_ready = FALSE;
+
+  if (!sbs->pp_form)
+    return;
+
+  {
+    const gsize k      = sbs->order;
+    const gsize n      = sbs->alloc_len;
+    const gsize n_span = n - k + 1;
+    const gsize nb     = 2 * n_span;
+    const gdouble *t   = (const gdouble *) sbs->knots->data;
+
+    if (sbs->pp == NULL)
+    {
+      sbs->pp      = g_array_new (FALSE, FALSE, sizeof (gdouble));
+      sbs->buckets = g_array_new (FALSE, FALSE, sizeof (guint));
+    }
+
+    g_array_set_size (sbs->pp, n_span * k);
+    g_array_set_size (sbs->buckets, nb + 1);
+
+    _ncm_bspline_pp_coeffs (k, n, t, (const gdouble *) sbs->c->data, (gdouble *) sbs->pp->data);
+    _ncm_bspline_pp_buckets (k, n, t, nb, (guint *) sbs->buckets->data);
+
+    sbs->inv_width = nb / (t[n] - t[k - 1]);
+    sbs->pp_ready  = TRUE;
+  }
+}
+
 static void
 _ncm_spline_bspline_prepare (NcmSpline *s)
 {
@@ -570,6 +656,7 @@ _ncm_spline_bspline_prepare (NcmSpline *s)
   if (sbs->reltol > 0.0)
   {
     _ncm_spline_bspline_select_order (s, s_len, x, xs, y, ys);
+    _ncm_spline_bspline_prepare_pp (sbs);
 
     return;
   }
@@ -592,6 +679,7 @@ _ncm_spline_bspline_prepare (NcmSpline *s)
                            (gdouble *) sbs->knots->data, (gdouble *) sbs->band->data, (gdouble *) sbs->c->data,
                            (gdouble *) sbs->work->data, &sbs->cond, &sbs->rounding_bound);
   _ncm_spline_bspline_check_rounding_bound (sbs->order, s_len, sbs->cond, sbs->rounding_bound);
+  _ncm_spline_bspline_prepare_pp (sbs);
 }
 
 static gsize
@@ -607,6 +695,10 @@ _ncm_spline_bspline_eval (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
 
+  if (sbs->pp_ready)
+    return _ncm_bspline_pp_eval (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data,
+                                 (const gdouble *) sbs->pp->data, sbs->buckets->len - 1, (const guint *) sbs->buckets->data, sbs->inv_width, x);
+
   return _ncm_bspline_eval (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, x);
 }
 
@@ -614,6 +706,10 @@ static gdouble
 _ncm_spline_bspline_deriv (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
+
+  if (sbs->pp_ready)
+    return _ncm_bspline_pp_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data,
+                                       (const gdouble *) sbs->pp->data, sbs->buckets->len - 1, (const guint *) sbs->buckets->data, sbs->inv_width, 1, x);
 
   return _ncm_bspline_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, 1, x);
 }
@@ -623,6 +719,10 @@ _ncm_spline_bspline_deriv2 (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
 
+  if (sbs->pp_ready)
+    return _ncm_bspline_pp_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data,
+                                       (const gdouble *) sbs->pp->data, sbs->buckets->len - 1, (const guint *) sbs->buckets->data, sbs->inv_width, 2, x);
+
   return _ncm_bspline_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, 2, x);
 }
 
@@ -631,6 +731,10 @@ static gdouble
 _ncm_spline_bspline_deriv_nmax (const NcmSpline *s, const gdouble x)
 {
   NcmSplineBSpline *sbs = NCM_SPLINE_BSPLINE ((NcmSpline *) s);
+
+  if (sbs->pp_ready)
+    return _ncm_bspline_pp_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data,
+                                       (const gdouble *) sbs->pp->data, sbs->buckets->len - 1, (const guint *) sbs->buckets->data, sbs->inv_width, sbs->order - 1, x);
 
   return _ncm_bspline_eval_deriv (sbs->order, sbs->alloc_len, (const gdouble *) sbs->knots->data, (const gdouble *) sbs->c->data, sbs->order - 1, x);
 }
@@ -748,6 +852,7 @@ _ncm_spline_bspline_copy_empty (const NcmSpline *s)
                                    "order", sbs->order,
                                    "reltol", sbs->reltol,
                                    "abstol", sbs->abstol,
+                                   "pp-form", sbs->pp_form,
                                    NULL));
 }
 
@@ -934,6 +1039,32 @@ ncm_spline_bspline_get_breakpoints (NcmSplineBSpline *sbs)
   g_array_unref (brk);
 
   return v;
+}
+
+/**
+ * ncm_spline_bspline_set_pp_form:
+ * @sbs: a #NcmSplineBSpline
+ * @pp_form: whether to build and read the pp-form
+ *
+ * Sets #NcmSplineBSpline:pp-form. The change takes effect at the next preparation: until
+ * then the reads use what the last preparation built.
+ */
+void
+ncm_spline_bspline_set_pp_form (NcmSplineBSpline *sbs, gboolean pp_form)
+{
+  sbs->pp_form = pp_form;
+}
+
+/**
+ * ncm_spline_bspline_get_pp_form:
+ * @sbs: a #NcmSplineBSpline
+ *
+ * Returns: #NcmSplineBSpline:pp-form.
+ */
+gboolean
+ncm_spline_bspline_get_pp_form (NcmSplineBSpline *sbs)
+{
+  return sbs->pp_form;
 }
 
 /**

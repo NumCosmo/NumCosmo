@@ -56,6 +56,8 @@ static void test_ncm_spline_bspline_release_workspace (void);
 static void test_ncm_spline_bspline_reprepare (void);
 static void test_ncm_spline_bspline_serialize (void);
 static void test_ncm_spline_bspline_copy_empty (void);
+static void test_ncm_spline_bspline_pp_form (void);
+static void test_ncm_spline_bspline_pp_form_property (void);
 static void test_ncm_spline_bspline_tol (void);
 static void test_ncm_spline_bspline_tol_unreachable (void);
 static void test_ncm_spline_bspline_tol_unreachable_subprocess (void);
@@ -99,6 +101,8 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/spline_bspline/reprepare", &test_ncm_spline_bspline_reprepare);
   g_test_add_func ("/ncm/spline_bspline/serialize", &test_ncm_spline_bspline_serialize);
   g_test_add_func ("/ncm/spline_bspline/copy_empty", &test_ncm_spline_bspline_copy_empty);
+  g_test_add_func ("/ncm/spline_bspline/pp_form", &test_ncm_spline_bspline_pp_form);
+  g_test_add_func ("/ncm/spline_bspline/pp_form/property", &test_ncm_spline_bspline_pp_form_property);
   g_test_add_func ("/ncm/spline_bspline/tol", &test_ncm_spline_bspline_tol);
   g_test_add_func ("/ncm/spline_bspline/tol_unreachable", &test_ncm_spline_bspline_tol_unreachable);
   g_test_add_func ("/ncm/spline_bspline/tol_unreachable/subprocess", &test_ncm_spline_bspline_tol_unreachable_subprocess);
@@ -599,6 +603,166 @@ test_ncm_spline_bspline_serialize (void)
 
   ncm_spline_free (dup);
   ncm_serialize_free (ser);
+  ncm_spline_free (s);
+}
+
+/*
+ * Largest differences of the pp-form reads from those of de Boor's recursion, over the
+ * largest value of each quantity, printed by the test with TEST_PP_FORM_MEASURE set: 1.0e-15
+ * in the value, 1.4e-15 in the first derivative, 3.1e-14 in the second. The derivative of
+ * the highest order is constant on each interval; the pp-form returns one number there,
+ * while the recursion carries a rounding that depends on the point, and the two differ by up
+ * to 8.2e-4 (orders 8 to 10 on the geometric samples).
+ */
+#define TEST_PP_FORM_RELTOL (1.0e-12)
+#define TEST_PP_FORM_NMAX_RELTOL (1.0e-1)
+
+/* The samples of test_ncm_spline_bspline_pp_form(): x in [0, 4] in three layouts, y = sin (2 x) + 0.3 x */
+static void
+_pp_form_samples (NcmVector *xv, NcmVector *yv, const guint layout)
+{
+  const guint n = ncm_vector_len (xv);
+  guint i;
+
+  for (i = 0; i < n; i++)
+  {
+    const gdouble u = i / (n - 1.0);
+    gdouble x;
+
+    switch (layout)
+    {
+      case 0:
+        x = 4.0 * u;
+        break;
+      case 1:
+        x = 4.0 * (u + 0.8 * sin (2.0 * M_PI * u) / (2.0 * M_PI));
+        break;
+      default:
+        x = 4.0 * expm1 (3.0 * u) / expm1 (3.0);
+        break;
+    }
+
+    ncm_vector_set (xv, i, x);
+    ncm_vector_set (yv, i, sin (2.0 * x) + 0.3 * x);
+  }
+}
+
+/*
+ * With pp-form the value and the first, second and highest derivatives are those of de
+ * Boor's recursion up to rounding, for every order and three layouts of the samples:
+ * uniform, spacing proportional to 1 + 0.8 cos (2 pi u), and geometric with the first
+ * spacing 20 times smaller than the last, which puts several intervals in one cell of the
+ * lookup table. The points cover the range, both sides outside it and every sample.
+ * Outside the range the derivatives come from the same code and are equal. The derivative
+ * of the highest order is compared within TEST_PP_FORM_NMAX_RELTOL.
+ */
+static void
+test_ncm_spline_bspline_pp_form (void)
+{
+  const guint n      = 120;
+  const guint n_eval = 4000;
+  guint layout, order;
+
+  for (layout = 0; layout < 3; layout++)
+  {
+    for (order = 2; order <= NCM_SPLINE_BSPLINE_MAX_ORDER; order++)
+    {
+      NcmVector *xv   = ncm_vector_new (n);
+      NcmVector *yv   = ncm_vector_new (n);
+      NcmSpline *s_db = NCM_SPLINE (ncm_spline_bspline_new (order));
+      NcmSpline *s_pp = NCM_SPLINE (ncm_spline_bspline_new (order));
+      gdouble diff[4] = {0.0, 0.0, 0.0, 0.0};
+      gdouble peak[4] = {0.0, 0.0, 0.0, 0.0};
+      guint j, q;
+
+      _pp_form_samples (xv, yv, layout);
+      ncm_spline_bspline_set_pp_form (NCM_SPLINE_BSPLINE (s_pp), TRUE);
+      ncm_spline_set (s_db, xv, yv, TRUE);
+      ncm_spline_set (s_pp, xv, yv, TRUE);
+
+      for (j = 0; j <= n_eval + n; j++)
+      {
+        const gdouble x   = (j <= n_eval) ? -0.2 + 4.4 * j / n_eval : ncm_vector_get (xv, j - n_eval - 1);
+        const gdouble r[] = {ncm_spline_eval (s_db, x), ncm_spline_eval_deriv (s_db, x), ncm_spline_eval_deriv2 (s_db, x), ncm_spline_eval_deriv_nmax (s_db, x)};
+        const gdouble v[] = {ncm_spline_eval (s_pp, x), ncm_spline_eval_deriv (s_pp, x), ncm_spline_eval_deriv2 (s_pp, x), ncm_spline_eval_deriv_nmax (s_pp, x)};
+
+        for (q = 0; q < 4; q++)
+        {
+          diff[q] = MAX (diff[q], fabs (v[q] - r[q]));
+          peak[q] = MAX (peak[q], fabs (r[q]));
+
+          if ((q > 0) && ((x < 0.0) || (x > 4.0)))
+            g_assert_cmpfloat (v[q], ==, r[q]);
+        }
+      }
+
+      if (g_getenv ("TEST_PP_FORM_MEASURE") != NULL)
+        printf ("# layout %u order %2u: value %.1e, deriv %.1e, deriv2 %.1e, deriv_nmax %.1e\n",
+                layout, order, diff[0] / peak[0], (peak[1] > 0.0) ? diff[1] / peak[1] : 0.0, (peak[2] > 0.0) ? diff[2] / peak[2] : 0.0,
+                (peak[3] > 0.0) ? diff[3] / peak[3] : 0.0);
+
+      for (q = 0; q < 4; q++)
+        g_assert_cmpfloat (diff[q], <=, ((q < 3) ? TEST_PP_FORM_RELTOL : TEST_PP_FORM_NMAX_RELTOL) * peak[q]);
+
+      /* The value at each end knot is the limit from outside */
+      g_assert_cmpfloat (fabs (ncm_spline_eval (s_pp, nextafter (0.0, -1.0)) - ncm_spline_eval (s_pp, 0.0)), <=, TEST_PP_FORM_RELTOL * peak[0]);
+      g_assert_cmpfloat (fabs (ncm_spline_eval (s_pp, nextafter (4.0, 5.0)) - ncm_spline_eval (s_pp, 4.0)), <=, TEST_PP_FORM_RELTOL * peak[0]);
+
+      ncm_spline_free (s_db);
+      ncm_spline_free (s_pp);
+      ncm_vector_free (xv);
+      ncm_vector_free (yv);
+    }
+  }
+}
+
+/*
+ * pp-form is off by default, is kept by a serialized copy and by an empty copy, and takes
+ * effect at a preparation: set on a prepared spline it leaves the reads unchanged until the
+ * next preparation, and set off again it restores them at the following one.
+ */
+static void
+test_ncm_spline_bspline_pp_form_property (void)
+{
+  NcmSpline *s        = _new_gauss (6, 200);
+  NcmSpline *ref      = _new_gauss (6, 200);
+  NcmSplineBSpline *b = NCM_SPLINE_BSPLINE (s);
+  NcmSerialize *ser   = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcmSpline *dup, *empty;
+  gboolean pp_form = TRUE;
+  guint j;
+
+  g_assert_false (ncm_spline_bspline_get_pp_form (b));
+  g_object_get (s, "pp-form", &pp_form, NULL);
+  g_assert_false (pp_form);
+
+  ncm_spline_bspline_set_pp_form (b, TRUE);
+  g_assert_true (ncm_spline_bspline_get_pp_form (b));
+
+  for (j = 0; j <= 500; j++)
+    g_assert_cmpfloat (ncm_spline_eval (s, 2400.0 * j / 500.0), ==, ncm_spline_eval (ref, 2400.0 * j / 500.0));
+
+  ncm_spline_prepare (s);
+
+  for (j = 0; j <= 500; j++)
+    ncm_assert_cmpdouble_e (ncm_spline_eval (s, 2400.0 * j / 500.0), ==, ncm_spline_eval (ref, 2400.0 * j / 500.0), 0.0, TEST_PP_FORM_RELTOL);
+
+  dup   = NCM_SPLINE (ncm_serialize_dup_obj (ser, G_OBJECT (s)));
+  empty = ncm_spline_copy_empty (s);
+
+  g_assert_true (ncm_spline_bspline_get_pp_form (NCM_SPLINE_BSPLINE (dup)));
+  g_assert_true (ncm_spline_bspline_get_pp_form (NCM_SPLINE_BSPLINE (empty)));
+
+  ncm_spline_bspline_set_pp_form (b, FALSE);
+  ncm_spline_prepare (s);
+
+  for (j = 0; j <= 500; j++)
+    g_assert_cmpfloat (ncm_spline_eval (s, 2400.0 * j / 500.0), ==, ncm_spline_eval (ref, 2400.0 * j / 500.0));
+
+  ncm_spline_free (dup);
+  ncm_spline_free (empty);
+  ncm_serialize_free (ser);
+  ncm_spline_free (ref);
   ncm_spline_free (s);
 }
 
