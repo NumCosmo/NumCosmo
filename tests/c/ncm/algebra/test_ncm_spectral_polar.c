@@ -77,6 +77,13 @@ typedef struct _TestRadial
   gdouble b;
 } TestRadial;
 
+/* (r^p + 2 (R - r)^p) (1 + cos (theta))^2, which is not symmetric under r -> R - r */
+typedef struct _TestMonomial
+{
+  gdouble p;
+  gdouble R;
+} TestMonomial;
+
 typedef struct _TestThread
 {
   NcmSpectralPolar *sp;
@@ -99,6 +106,8 @@ void test_ncm_spectral_polar_free (TestNcmSpectralPolar *test, gconstpointer pda
 void test_ncm_spectral_polar_defaults (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_serialize (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_weight (TestNcmSpectralPolar *test, gconstpointer pdata);
+void test_ncm_spectral_polar_weight_monomials (TestNcmSpectralPolar *test, gconstpointer pdata);
+void test_ncm_spectral_polar_weight_large_exponents (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_peak (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_peak_origin (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_peak_wrong_seed (TestNcmSpectralPolar *test, gconstpointer pdata);
@@ -121,6 +130,8 @@ void test_ncm_spectral_polar_levels (TestNcmSpectralPolar *test, gconstpointer p
 void test_ncm_spectral_polar_levels_subprocess (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_exponents (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_exponents_subprocess (TestNcmSpectralPolar *test, gconstpointer pdata);
+void test_ncm_spectral_polar_exponents_overflow (TestNcmSpectralPolar *test, gconstpointer pdata);
+void test_ncm_spectral_polar_exponents_overflow_subprocess (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_edges_order (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_edges_order_subprocess (TestNcmSpectralPolar *test, gconstpointer pdata);
 void test_ncm_spectral_polar_edge_ratio (TestNcmSpectralPolar *test, gconstpointer pdata);
@@ -145,6 +156,8 @@ main (gint argc, gchar *argv[])
   TEST_NCM_SPECTRAL_POLAR_ADD ("defaults", test_ncm_spectral_polar_defaults);
   TEST_NCM_SPECTRAL_POLAR_ADD ("serialize", test_ncm_spectral_polar_serialize);
   TEST_NCM_SPECTRAL_POLAR_ADD ("weight", test_ncm_spectral_polar_weight);
+  TEST_NCM_SPECTRAL_POLAR_ADD ("weight/monomials", test_ncm_spectral_polar_weight_monomials);
+  TEST_NCM_SPECTRAL_POLAR_ADD ("weight/large_exponents", test_ncm_spectral_polar_weight_large_exponents);
   TEST_NCM_SPECTRAL_POLAR_ADD ("peak", test_ncm_spectral_polar_peak);
   TEST_NCM_SPECTRAL_POLAR_ADD ("peak/origin", test_ncm_spectral_polar_peak_origin);
   TEST_NCM_SPECTRAL_POLAR_ADD ("peak/wrong_seed", test_ncm_spectral_polar_peak_wrong_seed);
@@ -168,6 +181,8 @@ main (gint argc, gchar *argv[])
   TEST_NCM_SPECTRAL_POLAR_ADD ("levels/subprocess", test_ncm_spectral_polar_levels_subprocess);
   TEST_NCM_SPECTRAL_POLAR_ADD ("exponents", test_ncm_spectral_polar_exponents);
   TEST_NCM_SPECTRAL_POLAR_ADD ("exponents/subprocess", test_ncm_spectral_polar_exponents_subprocess);
+  TEST_NCM_SPECTRAL_POLAR_ADD ("exponents/overflow", test_ncm_spectral_polar_exponents_overflow);
+  TEST_NCM_SPECTRAL_POLAR_ADD ("exponents/overflow/subprocess", test_ncm_spectral_polar_exponents_overflow_subprocess);
   TEST_NCM_SPECTRAL_POLAR_ADD ("edges_order", test_ncm_spectral_polar_edges_order);
   TEST_NCM_SPECTRAL_POLAR_ADD ("edges_order/subprocess", test_ncm_spectral_polar_edges_order_subprocess);
   TEST_NCM_SPECTRAL_POLAR_ADD ("edge_ratio", test_ncm_spectral_polar_edge_ratio);
@@ -270,6 +285,50 @@ _radial (gpointer user_data, gdouble r, guint n, const gdouble *theta, const gdo
 
   for (j = 0; j < n; j++)
     fval[j] = g * (1.0 + 0.5 * cos_theta[j]);
+}
+
+/* G = (r^p + 2 (R - r)^p) (1 + cos (theta))^2, with p and R in the TestMonomial user_data */
+static void
+_monomial (gpointer user_data, gdouble r, guint n, const gdouble *theta, const gdouble *cos_theta, const gdouble *sin_theta, gdouble *fval)
+{
+  TestMonomial *mn  = user_data;
+  const gdouble g_r = pow (r, mn->p) + 2.0 * pow (mn->R - r, mn->p);
+  guint j;
+
+  for (j = 0; j < n; j++)
+    fval[j] = g_r * (1.0 + cos_theta[j]) * (1.0 + cos_theta[j]);
+}
+
+/*
+ * The relative error of the integral of r^a (R - r)^b G over the disk with G of _monomial,
+ * 3 pi R^(a + b + p + 1) (B (a + p + 1, b + 1) + 2 B (a + 1, b + p + 1)), with one radial panel
+ * or, when split is TRUE, the two radial panels separated at R / 2.
+ */
+static gdouble
+_monomial_error (TestNcmSpectralPolar *test, const gdouble a, const gdouble b, const gdouble p, const gdouble R, const gboolean split, const gdouble reltol)
+{
+  const gdouble r_edges[] = {0.0, 0.5 * R, R};
+  const gdouble r_one[]   = {0.0, R};
+  const gdouble t_edges[] = {0.0, 0.5 * M_PI, M_PI, 1.5 * M_PI, 2.0 * M_PI};
+  const gdouble ln_scale  = log (3.0 * M_PI) + (a + b + p + 1.0) * log (R);
+  const gdouble exact     = exp (ln_scale + gsl_sf_lnbeta (a + p + 1.0, b + 1.0)) + 2.0 * exp (ln_scale + gsl_sf_lnbeta (a + 1.0, b + p + 1.0));
+  TestMonomial mn         = { p, R };
+  GError *error           = NULL;
+  gdouble res;
+
+  if (split)
+    _set_edges (test->r_edges, r_edges, G_N_ELEMENTS (r_edges));
+  else
+    _set_edges (test->r_edges, r_one, G_N_ELEMENTS (r_one));
+
+  _set_edges (test->theta_edges, t_edges, G_N_ELEMENTS (t_edges));
+
+  res = ncm_spectral_polar_integrate (test->sp, &_monomial, &mn, R, a, b, test->r_edges, test->theta_edges,
+                                      reltol, 0.0, NULL, NULL, &error);
+  g_assert_no_error (error);
+  g_assert_true (gsl_finite (res));
+
+  return fabs (res / exact - 1.0);
 }
 
 /* The radial factor of _radial, for the one-dimensional reference */
@@ -447,6 +506,106 @@ test_ncm_spectral_polar_weight (TestNcmSpectralPolar *test, gconstpointer pdata)
       g_assert_no_error (error);
       g_assert_cmpfloat (fabs (res / exact - 1.0), <=, reltol);
     }
+  }
+}
+
+/*
+ * G of _monomial with p = 0, 2, 3, which uses the moments of the Gauss-Jacobi rule up to
+ * degree 3, for the exponents alpha - 1 and beta - 1 of a Beta population with alpha and
+ * beta in [1, 4], R = 1, 2.5, and one radial panel or two. The largest relative error
+ * measured in the 300 values is 3.6e-15.
+ */
+void
+test_ncm_spectral_polar_weight_monomials (TestNcmSpectralPolar *test, gconstpointer pdata)
+{
+  const gdouble exponents[] = {0.0, 0.5, 1.0, 1.7, 3.0};
+  const gdouble powers[]    = {0.0, 2.0, 3.0};
+  const gdouble radii[]     = {1.0, 2.5};
+  const gdouble reltol      = 1.0e-10;
+  gdouble max_err           = 0.0;
+  guint i, j, k, l, m;
+
+  for (i = 0; i < G_N_ELEMENTS (exponents); i++)
+  {
+    for (j = 0; j < G_N_ELEMENTS (exponents); j++)
+    {
+      for (k = 0; k < G_N_ELEMENTS (powers); k++)
+      {
+        for (l = 0; l < G_N_ELEMENTS (radii); l++)
+        {
+          for (m = 0; m < 2; m++)
+          {
+            const gdouble err = _monomial_error (test, exponents[i], exponents[j], powers[k], radii[l], m == 1, reltol);
+
+            max_err = GSL_MAX (max_err, err);
+          }
+        }
+      }
+    }
+  }
+
+  g_test_message ("largest relative error: %.1e", max_err);
+  g_assert_cmpfloat (max_err, <=, 4.0e-13);
+}
+
+/*
+ * The same integrals for exponents from 50 to 1000, which include those where the weights
+ * of gsl_integration_fixed_jacobi are not finite (160 or more), with one radial panel. With
+ * the two radial panels each one evaluates one of the power laws as a factor of the
+ * integrand, a product that loses accuracy when both exponents are large. The largest
+ * relative error measured is 3.1e-13, at a = b = 300.
+ */
+void
+test_ncm_spectral_polar_weight_large_exponents (TestNcmSpectralPolar *test, gconstpointer pdata)
+{
+  const gdouble exponents[][2] = {
+    {
+      50.0, 0.0
+    }, {
+      0.0, 50.0
+    }, {
+      160.0, 0.0
+    }, {
+      0.0, 160.0
+    }, {
+      200.0, 3.0
+    }, {
+      3.0, 200.0
+    }, {
+      100.0, 100.0
+    }, {
+      300.0, 300.0
+    }, {
+      1000.0, 0.0
+    }, {
+      0.0, 1000.0
+    }
+  };
+  const gdouble powers[] = {0.0, 2.0, 3.0};
+  const gdouble radii[]  = {1.0, 2.5};
+  const gdouble reltol   = 1.0e-10;
+  guint i, k, l;
+
+  for (i = 0; i < G_N_ELEMENTS (exponents); i++)
+  {
+    const gdouble a = exponents[i][0];
+    const gdouble b = exponents[i][1];
+    gdouble max_err = 0.0;
+
+    for (k = 0; k < G_N_ELEMENTS (powers); k++)
+    {
+      for (l = 0; l < G_N_ELEMENTS (radii); l++)
+      {
+        /* R^(a + b + p + 1) is above the largest double for R = 2.5 and a + b = 1000 */
+        if ((a + b > 700.0) && (radii[l] > 1.0))
+          continue;
+
+        max_err = GSL_MAX (max_err, _monomial_error (test, a, b, powers[k], radii[l], FALSE, reltol));
+      }
+    }
+
+    g_test_message ("a = %g, b = %g: largest relative error %.1e", a, b, max_err);
+    g_assert_cmpfloat (max_err, <=, 3.0e-11);
   }
 }
 
@@ -1474,6 +1633,27 @@ test_ncm_spectral_polar_exponents_subprocess (TestNcmSpectralPolar *test, gconst
   _set_edges (test->theta_edges, edges, G_N_ELEMENTS (edges));
 
   ncm_spectral_polar_integrate (test->sp, &_one, NULL, 1.0, -1.0, 0.0, test->r_edges, test->theta_edges,
+                                1.0e-8, 0.0, NULL, NULL, NULL);
+}
+
+/* The zeroth moment 2^(a + b + 1) B (a + 1, b + 1) of the weight is above the largest double */
+void
+test_ncm_spectral_polar_exponents_overflow (TestNcmSpectralPolar *test, gconstpointer pdata)
+{
+  g_test_trap_subprocess ("/ncm/spectral_polar/exponents/overflow/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*exceeds the largest double*");
+}
+
+void
+test_ncm_spectral_polar_exponents_overflow_subprocess (TestNcmSpectralPolar *test, gconstpointer pdata)
+{
+  const gdouble edges[] = {0.0, 1.0};
+
+  _set_edges (test->r_edges, edges, G_N_ELEMENTS (edges));
+  _set_edges (test->theta_edges, edges, G_N_ELEMENTS (edges));
+
+  ncm_spectral_polar_integrate (test->sp, &_one, NULL, 1.0, 1040.0, 0.0, test->r_edges, test->theta_edges,
                                 1.0e-8, 0.0, NULL, NULL, NULL);
 }
 
