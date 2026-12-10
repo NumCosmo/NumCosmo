@@ -52,6 +52,7 @@
 
 #ifndef NUMCOSMO_GIR_SCAN
 #include <gsl/gsl_integration.h>
+#include <gsl/gsl_sf_gamma.h>
 #include <cuba.h>
 #endif /* NUMCOSMO_GIR_SCAN */
 
@@ -562,6 +563,247 @@ ncm_integral_gauss_legendre_rule (const guint n, const gdouble **x, const gdoubl
 
   *x = rule;
   *w = rule + n;
+}
+
+static void _ncm_integral_gauss_rule_from_recurrence (const guint n, const gdouble *alpha, const gdouble *beta, gdouble *x, gdouble *w, gdouble *e);
+
+/**
+ * ncm_integral_gauss_jacobi_rule:
+ * @n: the number of points, at least 1
+ * @a: the exponent $a > -1$ of $(1 - s)$
+ * @b: the exponent $b > -1$ of $(1 + s)$
+ * @x: (out callee-allocates) (transfer full) (element-type gdouble): the nodes in $(-1, 1)$, in ascending order
+ * @w: (out callee-allocates) (transfer full) (element-type gdouble): the weights divided by $\mu_0$
+ * @ln_mu0: (out) (optional): the logarithm of the zeroth moment $\mu_0$
+ *
+ * Computes the @n-point Gauss-Jacobi rule, exact for polynomials $f$ of degree $2n - 1$:
+ * $$\int_{-1}^{1} (1 - s)^a (1 + s)^b f(s)\,\mathrm{d}s = \mu_0 \sum_{i} w_i f(x_i), \qquad
+ * \mu_0 = 2^{a + b + 1} B(a + 1, b + 1),$$
+ * where $B$ is the beta function. The weights are divided by $\mu_0$, so they sum to one,
+ * and $\mu_0$ is returned through its logarithm: no exponent overflows. A weight below
+ * $10^{-300}$ is returned as zero. A C caller may pass in @x and @w arrays to reuse, or
+ * pointers to %NULL.
+ *
+ * The nodes are the eigenvalues of the symmetric tridiagonal matrix of the three-term
+ * recurrence of the Jacobi polynomials, computed by an implicit QL iteration that
+ * carries the first components $v_i$ of the eigenvectors. A weight is $v_i^2$ where that
+ * exceeds $10^{-4}$, and the Christoffel sum $1 / \sum_{k < n} \tilde p_k(x_i)^2$ of the
+ * orthonormal polynomials otherwise, which keeps the relative accuracy of the small
+ * weights.
+ *
+ * The call is an error when @n is zero, when @a or @b is not above $-1$, and when the
+ * QL iteration does not converge.
+ */
+void
+ncm_integral_gauss_jacobi_rule (const guint n, const gdouble a, const gdouble b, GArray **x, GArray **w, gdouble *ln_mu0)
+{
+  GArray *work;
+  gdouble *alpha, *beta, *e;
+  guint k;
+
+  if (n == 0)
+    g_error ("ncm_integral_gauss_jacobi_rule: a rule needs at least one point.");
+
+  if (!(a > -1.0) || !(b > -1.0))
+    g_error ("ncm_integral_gauss_jacobi_rule: the exponents must be above -1, got a = %g, b = %g.", a, b);
+
+  if (*x == NULL)
+    *x = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  if (*w == NULL)
+    *w = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+  g_array_set_size (*x, n);
+  g_array_set_size (*w, n);
+
+  work = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), 3 * n);
+  g_array_set_size (work, 3 * n);
+
+  alpha = (gdouble *) work->data;
+  beta  = alpha + n;
+  e     = beta + n;
+
+  /* Monic recurrence p_{k+1} = (s - alpha_k) p_k - beta_k p_{k-1} of the Jacobi polynomials. */
+  alpha[0] = (b - a) / (a + b + 2.0);
+  beta[0]  = 0.0;
+
+  for (k = 1; k < n; k++)
+  {
+    const gdouble t = 2.0 * k + a + b;
+
+    alpha[k] = (b * b - a * a) / (t * (t + 2.0));
+
+    if (k == 1)
+      beta[k] = 4.0 * (1.0 + a) * (1.0 + b) / (gsl_pow_2 (2.0 + a + b) * (3.0 + a + b));
+    else
+      beta[k] = 4.0 * k * (k + a) * (k + b) * (k + a + b) / (t * t * (t + 1.0) * (t - 1.0));
+  }
+
+  _ncm_integral_gauss_rule_from_recurrence (n, alpha, beta, (gdouble *) (*x)->data, (gdouble *) (*w)->data, e);
+
+  if (ln_mu0 != NULL)
+    *ln_mu0 = (a + b + 1.0) * M_LN2 + gsl_sf_lngamma (a + 1.0) + gsl_sf_lngamma (b + 1.0) - gsl_sf_lngamma (a + b + 2.0);
+
+  g_array_unref (work);
+}
+
+/* An eigenvector weight above this value is kept; a smaller weight is the Christoffel sum. */
+#define NCM_INTEGRAL_GAUSS_RULE_EIGVEC_WEIGHT_MIN (1.0e-4)
+/* The inverse of the smallest weight returned as nonzero. */
+#define NCM_INTEGRAL_GAUSS_RULE_CHRISTOFFEL_MAX (1.0e300)
+/* Largest number of QL iterations for one eigenvalue. */
+#define NCM_INTEGRAL_GAUSS_RULE_QL_MAX_ITER (60)
+
+/*
+ * Builds the n-point Gauss rule of the weight whose monic orthogonal polynomials satisfy
+ * p_{k+1}(s) = (s - alpha_k) p_k(s) - beta_k p_{k-1}(s), with beta_k > 0 for 1 <= k < n
+ * (beta_0 is not read). Writes the nodes in ascending order in x and the weights divided
+ * by the zeroth moment in w; e is scratch of n entries. A new family of rules calls this
+ * function with its own coefficients.
+ *
+ * The nodes are the eigenvalues of the symmetric tridiagonal matrix with diagonal alpha_k
+ * and off-diagonal sqrt (beta_k), by the implicit QL iteration with Wilkinson shifts; the
+ * rotations are also applied to the vector of the first components of the eigenvectors,
+ * which starts as the first unit vector (Golub and Welsch). The weight of a node is the
+ * square of its component when above NCM_INTEGRAL_GAUSS_RULE_EIGVEC_WEIGHT_MIN, and
+ * otherwise 1 / sum_{k < n} pt_k(x)^2, with pt_k the orthonormal polynomials evaluated by
+ * the recurrence: every term of the sum is positive, so a small weight keeps its relative
+ * accuracy, which the squared component does not. Aborts when an eigenvalue needs more
+ * than NCM_INTEGRAL_GAUSS_RULE_QL_MAX_ITER iterations.
+ */
+static void
+_ncm_integral_gauss_rule_from_recurrence (const guint n, const gdouble *alpha, const gdouble *beta, gdouble *x, gdouble *w, gdouble *e)
+{
+  guint i, l;
+
+  for (i = 0; i < n; i++)
+  {
+    x[i] = alpha[i];
+    w[i] = 0.0;
+    e[i] = (i + 1 < n) ? sqrt (beta[i + 1]) : 0.0;
+  }
+
+  w[0] = 1.0;
+
+  for (l = 0; l < n; l++)
+  {
+    guint iter = 0;
+
+    while (TRUE)
+    {
+      guint m;
+
+      for (m = l; m + 1 < n; m++)
+      {
+        if (fabs (e[m]) <= GSL_DBL_EPSILON * (fabs (x[m]) + fabs (x[m + 1])))
+          break;
+      }
+
+      if (m == l)
+        break;
+
+      if (++iter > NCM_INTEGRAL_GAUSS_RULE_QL_MAX_ITER)
+        g_error ("_ncm_integral_gauss_rule_from_recurrence: eigenvalue %u of %u did not converge in %d QL iterations.",
+                 l, n, NCM_INTEGRAL_GAUSS_RULE_QL_MAX_ITER);
+
+      {
+        gdouble g         = (x[l + 1] - x[l]) / (2.0 * e[l]);
+        gdouble r         = hypot (g, 1.0);
+        gdouble s         = 1.0;
+        gdouble c         = 1.0;
+        gdouble p         = 0.0;
+        gboolean deflated = FALSE;
+        glong j;
+
+        g = x[m] - x[l] + e[l] / (g + copysign (r, g));
+
+        for (j = (glong) m - 1; j >= (glong) l; j--)
+        {
+          gdouble f        = s * e[j];
+          const gdouble bb = c * e[j];
+
+          r        = hypot (f, g);
+          e[j + 1] = r;
+
+          if (r == 0.0)
+          {
+            x[j + 1] -= p;
+            e[m]      = 0.0;
+            deflated  = TRUE;
+            break;
+          }
+
+          s        = f / r;
+          c        = g / r;
+          g        = x[j + 1] - p;
+          r        = (x[j] - g) * s + 2.0 * c * bb;
+          p        = s * r;
+          x[j + 1] = g + p;
+          g        = c * r - bb;
+          f        = w[j + 1];
+          w[j + 1] = s * w[j] + c * f;
+          w[j]     = c * w[j] - s * f;
+        }
+
+        if (!deflated)
+        {
+          x[l] -= p;
+          e[l]  = g;
+          e[m]  = 0.0;
+        }
+      }
+    }
+  }
+
+  /* Ascending nodes; the QL iteration leaves them nearly ordered. */
+  for (i = 1; i < n; i++)
+  {
+    const gdouble x_i = x[i];
+    const gdouble w_i = w[i];
+    glong j           = (glong) i - 1;
+
+    while ((j >= 0) && (x[j] > x_i))
+    {
+      x[j + 1] = x[j];
+      w[j + 1] = w[j];
+      j--;
+    }
+
+    x[j + 1] = x_i;
+    w[j + 1] = w_i;
+  }
+
+  /* e is free after the iteration: the off-diagonal again, for the orthonormal recurrence. */
+  for (i = 0; i + 1 < n; i++)
+    e[i] = sqrt (beta[i + 1]);
+
+  for (i = 0; i < n; i++)
+  {
+    const gdouble w_eigvec = w[i] * w[i];
+
+    if (w_eigvec > NCM_INTEGRAL_GAUSS_RULE_EIGVEC_WEIGHT_MIN)
+    {
+      w[i] = w_eigvec;
+    }
+    else
+    {
+      gdouble pt_km1 = 0.0;
+      gdouble pt_k   = 1.0;
+      gdouble sum    = 1.0;
+      guint k;
+
+      for (k = 0; (k + 1 < n) && (sum < NCM_INTEGRAL_GAUSS_RULE_CHRISTOFFEL_MAX); k++)
+      {
+        const gdouble pt_kp1 = ((x[i] - alpha[k]) * pt_k - ((k > 0) ? e[k - 1] * pt_km1 : 0.0)) / e[k];
+
+        pt_km1 = pt_k;
+        pt_k   = pt_kp1;
+        sum   += pt_k * pt_k;
+      }
+
+      w[i] = (sum < NCM_INTEGRAL_GAUSS_RULE_CHRISTOFFEL_MAX) ? 1.0 / sum : 0.0;
+    }
+  }
 }
 
 /**

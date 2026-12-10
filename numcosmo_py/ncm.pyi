@@ -237,6 +237,9 @@ def func_eval_threaded_loop_full(
 def func_eval_threaded_loop_nw(
     lfunc: typing.Callable[..., None], i: int, f: int, nworkers: int, *data: typing.Any
 ) -> None: ...
+def integral_gauss_jacobi_rule(
+    n: int, a: float, b: float
+) -> typing.Tuple[list[float], list[float], float]: ...
 def integrate_2dim(
     integ: Integrand2dim,
     xi: float,
