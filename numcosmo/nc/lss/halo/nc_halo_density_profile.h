@@ -23,6 +23,15 @@
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - nc_halo_density_profile_eval_dl_fourier, nc_halo_density_profile_eval_fourier,
+ *   nc_halo_density_profile_eval_numint_dl_fourier: the truncated Fourier transform.
+ * - nc_halo_density_profile_convert_concentration: the conversion of a concentration between
+ *   mass definitions, with its root solver.
+ */
+
 #ifndef _NC_HALO_DENSITY_PROFILE_H_
 #define _NC_HALO_DENSITY_PROFILE_H_
 

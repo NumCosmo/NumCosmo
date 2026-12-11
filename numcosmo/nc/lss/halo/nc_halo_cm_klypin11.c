@@ -23,6 +23,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - native_def and concentration_native: the virial native mass definition of the relation.
+ */
+
 /**
  * NcHaloCMKlypin11:
  *

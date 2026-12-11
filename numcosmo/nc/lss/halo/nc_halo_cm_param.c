@@ -23,6 +23,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - concentration_native: the class method of the concentration.
+ */
+
 /**
  * NcHaloCMParam:
  *

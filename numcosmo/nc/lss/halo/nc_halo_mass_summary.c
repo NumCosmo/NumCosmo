@@ -4,10 +4,13 @@
  *  Thu Oct 10 14:12:27 2024
  *  Copyright  2024  Mariana Penna-Lima
  *  <pennalima@unb.br>
+ *  Copyright  2026  Sandro Dias Pinto Vitenti
+ *  <vitenti@uel.br>
  ****************************************************************************/
 /*
  * nc_halo_mass_summary.c
  * Copyright (C) 2024 Mariana Penna-Lima <pennalima@unb.br>
+ * Copyright (C) 2026 Sandro Dias Pinto Vitenti <vitenti@uel.br>
  *
  * numcosmo is free software: you can redistribute it and/or modify it
  * under the terms of the GNU General Public License as published by the
