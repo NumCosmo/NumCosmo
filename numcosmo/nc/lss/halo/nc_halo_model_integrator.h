@@ -49,11 +49,31 @@ void nc_halo_model_integrator_clear (NcHaloModelIntegrator **hmi);
 void nc_halo_model_integrator_set_reltol (NcHaloModelIntegrator *hmi, const gdouble reltol);
 gdouble nc_halo_model_integrator_get_reltol (NcHaloModelIntegrator *hmi);
 
+void nc_halo_model_integrator_set_zi (NcHaloModelIntegrator *hmi, const gdouble zi);
+void nc_halo_model_integrator_set_zf (NcHaloModelIntegrator *hmi, const gdouble zf);
+void nc_halo_model_integrator_set_kmin (NcHaloModelIntegrator *hmi, const gdouble kmin);
+void nc_halo_model_integrator_set_kmax (NcHaloModelIntegrator *hmi, const gdouble kmax);
+gdouble nc_halo_model_integrator_get_zi (NcHaloModelIntegrator *hmi);
+gdouble nc_halo_model_integrator_get_zf (NcHaloModelIntegrator *hmi);
+gdouble nc_halo_model_integrator_get_kmin (NcHaloModelIntegrator *hmi);
+gdouble nc_halo_model_integrator_get_kmax (NcHaloModelIntegrator *hmi);
+
 NcHaloBias *nc_halo_model_integrator_peek_bias (NcHaloModelIntegrator *hmi);
 
 void nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b);
 
+void nc_halo_model_integrator_prepare (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp);
+void nc_halo_model_integrator_prepare_if_needed (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp);
+
+gdouble nc_halo_model_integrator_eval_I_1_1 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k);
+gdouble nc_halo_model_integrator_eval_I_2_0 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k);
+void nc_halo_model_integrator_eval_array (NcHaloModelIntegrator *hmi, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0);
+
 #define NC_HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL (1.0e-8)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZI (0.0)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZF (1.0)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMIN (1.0e-5)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMAX (1.0)
 
 G_END_DECLS
 

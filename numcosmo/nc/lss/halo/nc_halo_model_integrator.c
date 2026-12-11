@@ -31,7 +31,18 @@
  * Computes the two-halo and one-halo integrals $I_1^1 (k, z)$ and $I_2^0 (k, z)$ over the
  * halo mass function, with the mass outside the integrated range placed at the lower
  * mass limit, which is chosen from the tolerance. The cosmology and the halo density
- * profile are arguments of the evaluation. One evaluation runs at a time on one object.
+ * profile are arguments of the computation; no model is kept.
+ *
+ * The integrals are available in two ways. nc_halo_model_integrator_eval() computes them
+ * at given wavenumbers of one redshift. nc_halo_model_integrator_prepare() tabulates
+ * $I_1^1$ and $\ln I_2^0$ in $(\ln k, z)$ on the ranges #NcHaloModelIntegrator:kmin to
+ * #NcHaloModelIntegrator:kmax and #NcHaloModelIntegrator:zi to #NcHaloModelIntegrator:zf,
+ * to the tolerance #NcHaloModelIntegrator:reltol (#NcmSpectralTensorBuilder, each line of
+ * fixed redshift computed at a tenth of that tolerance), after which
+ * nc_halo_model_integrator_eval_I_1_1(), nc_halo_model_integrator_eval_I_2_0() and
+ * nc_halo_model_integrator_eval_array() read the tables. A change of a range or of the
+ * tolerance takes effect at the next prepare. One computation, prepare or array read runs
+ * at a time on one object; the two scalar reads may run concurrently.
  * See <a href="../../theory/nc/lss/halo/halo_model.html">Halo Model of the Matter Power
  * Spectrum</a>.
  */
@@ -45,6 +56,9 @@
 #include "ncm/algebra/ncm_spectral.h"
 #include "ncm/algebra/ncm_spectral_panels.h"
 #include "ncm/algebra/ncm_spectral_panels_builder.h"
+#include "ncm/algebra/ncm_spectral_tensor.h"
+#include "ncm/algebra/ncm_spectral_tensor_builder.h"
+#include "ncm/model/ncm_model_ctrl.h"
 #include "ncm/core/ncm_c.h"
 
 #include <math.h>
@@ -64,6 +78,26 @@ typedef struct _NcHaloModelIntegratorPrivate
   NcmSpectralPanels *products;
   GArray *cheb;
   NcmVector *fvec;
+  /* Requested ranges of the tables, read by prepare only */
+  gdouble zi;
+  gdouble zf;
+  gdouble kmin;
+  gdouble kmax;
+  /* Tables of I_1^1 and of ln I_2^0 in (ln k, z), filled by prepare */
+  NcmSpectralTensorBuilder *table_builder;
+  NcmSpectralTensor *I_1_1_table;
+  NcmSpectralTensor *lnI_2_0_table;
+  NcmModelCtrl *ctrl_cosmo;
+  NcmModelCtrl *ctrl_dp;
+  /* Lines of fixed z computed during one prepare: their keys and their values */
+  GArray *line_keys;
+  GArray *line_vals;
+  GArray *line_k;
+  GArray *line_I_1_1;
+  GArray *line_I_2_0;
+  /* Work arrays of the array read */
+  GArray *read_z;
+  GArray *read_lnk;
 } NcHaloModelIntegratorPrivate;
 
 struct _NcHaloModelIntegrator
@@ -102,6 +136,7 @@ typedef struct _NcHaloModelIntegratorEval
   NcmSpectralPanels *factors;
   gdouble z;
   gdouble k;
+  gdouble reltol;
   gdouble rho_m;
   gdouble Delta_rho_bg;
   gdouble abstol;
@@ -112,11 +147,38 @@ typedef struct _NcHaloModelIntegratorEval
   gdouble lnM_negative;
 } NcHaloModelIntegratorEval;
 
+/*
+ * A line of fixed z of a prepare: its wavenumbers, by their number and their ends, and the
+ * position of its values in line_vals
+ */
+typedef struct _NcHaloModelIntegratorLine
+{
+  gdouble z;
+  gdouble lnk_first;
+  gdouble lnk_last;
+  guint n;
+  guint offset;
+} NcHaloModelIntegratorLine;
+
+/* The state of one prepare, read by the function that fills the tables */
+typedef struct _NcHaloModelIntegratorTable
+{
+  NcHaloModelIntegrator *hmi;
+  NcHICosmo *cosmo;
+  NcHaloDensityProfile *dp;
+  gdouble reltol;
+  gboolean one_halo;
+} NcHaloModelIntegratorTable;
+
 enum
 {
   PROP_0,
   PROP_BIAS,
   PROP_RELTOL,
+  PROP_ZI,
+  PROP_ZF,
+  PROP_KMIN,
+  PROP_KMAX,
   PROP_LEN,
 };
 
@@ -130,6 +192,10 @@ G_DEFINE_TYPE_WITH_PRIVATE (NcHaloModelIntegrator, nc_halo_model_integrator, G_T
 #define NC_HALO_MODEL_INTEGRATOR_LNM_LOWEST (-12.0 * M_LN10)
 /* Absolute tolerance of a panel in units of reltol, for functions of order one per unit ln M */
 #define NC_HALO_MODEL_INTEGRATOR_ABSTOL_FACTOR (1.0e-3)
+/* Tolerance of a line of fixed z of the tables in units of reltol */
+#define NC_HALO_MODEL_INTEGRATOR_LINE_FACTOR (0.1)
+/* Fraction of the tolerance given to the coefficients the tables leave out */
+#define NC_HALO_MODEL_INTEGRATOR_TRIM_FRAC (0.9)
 
 static void
 nc_halo_model_integrator_init (NcHaloModelIntegrator *hmi)
@@ -147,6 +213,22 @@ nc_halo_model_integrator_init (NcHaloModelIntegrator *hmi)
   self->products         = NULL;
   self->cheb             = NULL;
   self->fvec             = NULL;
+  self->zi               = 0.0;
+  self->zf               = 0.0;
+  self->kmin             = 0.0;
+  self->kmax             = 0.0;
+  self->table_builder    = NULL;
+  self->I_1_1_table      = NULL;
+  self->lnI_2_0_table    = NULL;
+  self->ctrl_cosmo       = ncm_model_ctrl_new (NULL);
+  self->ctrl_dp          = ncm_model_ctrl_new (NULL);
+  self->line_keys        = NULL;
+  self->line_vals        = NULL;
+  self->line_k           = NULL;
+  self->line_I_1_1       = NULL;
+  self->line_I_2_0       = NULL;
+  self->read_z           = NULL;
+  self->read_lnk         = NULL;
 }
 
 static void
@@ -164,6 +246,18 @@ _nc_halo_model_integrator_set_property (GObject *object, guint prop_id, const GV
       break;
     case PROP_RELTOL:
       nc_halo_model_integrator_set_reltol (hmi, g_value_get_double (value));
+      break;
+    case PROP_ZI:
+      nc_halo_model_integrator_set_zi (hmi, g_value_get_double (value));
+      break;
+    case PROP_ZF:
+      nc_halo_model_integrator_set_zf (hmi, g_value_get_double (value));
+      break;
+    case PROP_KMIN:
+      nc_halo_model_integrator_set_kmin (hmi, g_value_get_double (value));
+      break;
+    case PROP_KMAX:
+      nc_halo_model_integrator_set_kmax (hmi, g_value_get_double (value));
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -186,6 +280,18 @@ _nc_halo_model_integrator_get_property (GObject *object, guint prop_id, GValue *
       break;
     case PROP_RELTOL:
       g_value_set_double (value, self->reltol);
+      break;
+    case PROP_ZI:
+      g_value_set_double (value, self->zi);
+      break;
+    case PROP_ZF:
+      g_value_set_double (value, self->zf);
+      break;
+    case PROP_KMIN:
+      g_value_set_double (value, self->kmin);
+      break;
+    case PROP_KMAX:
+      g_value_set_double (value, self->kmax);
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -212,9 +318,21 @@ _nc_halo_model_integrator_constructed (GObject *object)
     self->cheb             = g_array_new (FALSE, FALSE, sizeof (gdouble));
     self->fvec             = ncm_vector_new (NC_HALO_MODEL_INTEGRATOR_ROW_LEN);
 
+    self->table_builder = ncm_spectral_tensor_builder_new ();
+    self->I_1_1_table   = ncm_spectral_tensor_new (2);
+    self->lnI_2_0_table = ncm_spectral_tensor_new (2);
+    self->line_keys     = g_array_new (FALSE, FALSE, sizeof (NcHaloModelIntegratorLine));
+    self->line_vals     = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->line_k        = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->line_I_1_1    = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->line_I_2_0    = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->read_z        = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    self->read_lnk      = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
     /* ln M is negative below one solar mass */
     ncm_spectral_panels_builder_set_min_panels_per_efold (self->factors_builder, 0.0);
     ncm_spectral_panels_builder_set_min_panels_per_efold (self->products_builder, 0.0);
+    ncm_spectral_tensor_builder_set_trim_frac (self->table_builder, NC_HALO_MODEL_INTEGRATOR_TRIM_FRAC);
   }
 }
 
@@ -231,6 +349,11 @@ _nc_halo_model_integrator_dispose (GObject *object)
   ncm_spectral_panels_clear (&self->factors);
   ncm_spectral_panels_clear (&self->products);
   ncm_vector_clear (&self->fvec);
+  ncm_spectral_tensor_builder_clear (&self->table_builder);
+  ncm_spectral_tensor_clear (&self->I_1_1_table);
+  ncm_spectral_tensor_clear (&self->lnI_2_0_table);
+  ncm_model_ctrl_clear (&self->ctrl_cosmo);
+  ncm_model_ctrl_clear (&self->ctrl_dp);
 
   /* Chain up : end */
   G_OBJECT_CLASS (nc_halo_model_integrator_parent_class)->dispose (object);
@@ -245,6 +368,13 @@ _nc_halo_model_integrator_finalize (GObject *object)
   g_clear_pointer (&self->scales, g_array_unref);
   g_clear_pointer (&self->coeffs, g_array_unref);
   g_clear_pointer (&self->cheb, g_array_unref);
+  g_clear_pointer (&self->line_keys, g_array_unref);
+  g_clear_pointer (&self->line_vals, g_array_unref);
+  g_clear_pointer (&self->line_k, g_array_unref);
+  g_clear_pointer (&self->line_I_1_1, g_array_unref);
+  g_clear_pointer (&self->line_I_2_0, g_array_unref);
+  g_clear_pointer (&self->read_z, g_array_unref);
+  g_clear_pointer (&self->read_lnk, g_array_unref);
 
   /* Chain up : end */
   G_OBJECT_CLASS (nc_halo_model_integrator_parent_class)->finalize (object);
@@ -286,6 +416,60 @@ nc_halo_model_integrator_class_init (NcHaloModelIntegratorClass *klass)
                                                         NULL,
                                                         "Relative tolerance",
                                                         GSL_DBL_EPSILON, 1.0e-1, NC_HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloModelIntegrator:zi:
+   *
+   * The smallest redshift of the tables. A change takes effect at the next prepare.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_ZI,
+                                   g_param_spec_double ("zi",
+                                                        NULL,
+                                                        "Smallest redshift of the tables",
+                                                        0.0, G_MAXDOUBLE, NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZI,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloModelIntegrator:zf:
+   *
+   * The largest redshift of the tables. A change takes effect at the next prepare.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_ZF,
+                                   g_param_spec_double ("zf",
+                                                        NULL,
+                                                        "Largest redshift of the tables",
+                                                        0.0, G_MAXDOUBLE, NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZF,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloModelIntegrator:kmin:
+   *
+   * The smallest wavenumber of the tables, in $\mathrm{Mpc}^{-1}$. A change takes effect
+   * at the next prepare.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_KMIN,
+                                   g_param_spec_double ("kmin",
+                                                        NULL,
+                                                        "Smallest wavenumber of the tables",
+                                                        0.0, G_MAXDOUBLE, NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMIN,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloModelIntegrator:kmax:
+   *
+   * The largest wavenumber of the tables, in $\mathrm{Mpc}^{-1}$. A change takes effect
+   * at the next prepare.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_KMAX,
+                                   g_param_spec_double ("kmax",
+                                                        NULL,
+                                                        "Largest wavenumber of the tables",
+                                                        0.0, G_MAXDOUBLE, NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMAX,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 }
 
@@ -352,7 +536,8 @@ nc_halo_model_integrator_clear (NcHaloModelIntegrator **hmi)
  * @hmi: a #NcHaloModelIntegrator
  * @reltol: relative tolerance
  *
- * Sets the relative tolerance of each integral.
+ * Sets the relative tolerance of each integral. nc_halo_model_integrator_eval() uses it
+ * at once; the tables are built to it at the next prepare.
  *
  */
 void
@@ -362,7 +547,11 @@ nc_halo_model_integrator_set_reltol (NcHaloModelIntegrator *hmi, const gdouble r
 
   g_assert_cmpfloat (reltol, >, 0.0);
 
-  self->reltol = reltol;
+  if (self->reltol != reltol)
+  {
+    self->reltol = reltol;
+    ncm_model_ctrl_force_update (self->ctrl_cosmo);
+  }
 }
 
 /**
@@ -377,6 +566,142 @@ nc_halo_model_integrator_get_reltol (NcHaloModelIntegrator *hmi)
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
 
   return self->reltol;
+}
+
+/**
+ * nc_halo_model_integrator_set_zi:
+ * @hmi: a #NcHaloModelIntegrator
+ * @zi: the smallest redshift of the tables
+ *
+ * Sets the smallest redshift of the tables. The change takes effect at the next prepare.
+ *
+ */
+void
+nc_halo_model_integrator_set_zi (NcHaloModelIntegrator *hmi, const gdouble zi)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  if (self->zi != zi)
+  {
+    self->zi = zi;
+    ncm_model_ctrl_force_update (self->ctrl_cosmo);
+  }
+}
+
+/**
+ * nc_halo_model_integrator_get_zi:
+ * @hmi: a #NcHaloModelIntegrator
+ *
+ * Returns: the smallest redshift requested for the tables.
+ */
+gdouble
+nc_halo_model_integrator_get_zi (NcHaloModelIntegrator *hmi)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  return self->zi;
+}
+
+/**
+ * nc_halo_model_integrator_set_zf:
+ * @hmi: a #NcHaloModelIntegrator
+ * @zf: the largest redshift of the tables
+ *
+ * Sets the largest redshift of the tables. The change takes effect at the next prepare.
+ *
+ */
+void
+nc_halo_model_integrator_set_zf (NcHaloModelIntegrator *hmi, const gdouble zf)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  if (self->zf != zf)
+  {
+    self->zf = zf;
+    ncm_model_ctrl_force_update (self->ctrl_cosmo);
+  }
+}
+
+/**
+ * nc_halo_model_integrator_get_zf:
+ * @hmi: a #NcHaloModelIntegrator
+ *
+ * Returns: the largest redshift requested for the tables.
+ */
+gdouble
+nc_halo_model_integrator_get_zf (NcHaloModelIntegrator *hmi)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  return self->zf;
+}
+
+/**
+ * nc_halo_model_integrator_set_kmin:
+ * @hmi: a #NcHaloModelIntegrator
+ * @kmin: the smallest wavenumber of the tables, in $\\mathrm{Mpc}^{-1}$
+ *
+ * Sets the smallest wavenumber of the tables. The change takes effect at the next prepare.
+ *
+ */
+void
+nc_halo_model_integrator_set_kmin (NcHaloModelIntegrator *hmi, const gdouble kmin)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  if (self->kmin != kmin)
+  {
+    self->kmin = kmin;
+    ncm_model_ctrl_force_update (self->ctrl_cosmo);
+  }
+}
+
+/**
+ * nc_halo_model_integrator_get_kmin:
+ * @hmi: a #NcHaloModelIntegrator
+ *
+ * Returns: the smallest wavenumber requested for the tables, in $\\mathrm{Mpc}^{-1}$.
+ */
+gdouble
+nc_halo_model_integrator_get_kmin (NcHaloModelIntegrator *hmi)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  return self->kmin;
+}
+
+/**
+ * nc_halo_model_integrator_set_kmax:
+ * @hmi: a #NcHaloModelIntegrator
+ * @kmax: the largest wavenumber of the tables, in $\\mathrm{Mpc}^{-1}$
+ *
+ * Sets the largest wavenumber of the tables. The change takes effect at the next prepare.
+ *
+ */
+void
+nc_halo_model_integrator_set_kmax (NcHaloModelIntegrator *hmi, const gdouble kmax)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  if (self->kmax != kmax)
+  {
+    self->kmax = kmax;
+    ncm_model_ctrl_force_update (self->ctrl_cosmo);
+  }
+}
+
+/**
+ * nc_halo_model_integrator_get_kmax:
+ * @hmi: a #NcHaloModelIntegrator
+ *
+ * Returns: the largest wavenumber requested for the tables, in $\\mathrm{Mpc}^{-1}$.
+ */
+gdouble
+nc_halo_model_integrator_get_kmax (NcHaloModelIntegrator *hmi)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  return self->kmax;
 }
 
 /**
@@ -401,6 +726,8 @@ static void _nc_halo_model_integrator_products (gpointer user_data, guint i, gdo
 static gdouble _nc_halo_model_integrator_w_m_M (NcHaloModelIntegratorEval *ev, const gdouble lnM);
 static gdouble _nc_halo_model_integrator_u (NcHaloModelIntegratorEval *ev, const gdouble lnM, const gdouble c);
 static gdouble _nc_halo_model_integrator_integrate_row (NcHaloModelIntegratorPrivate * const self, NcmSpectralPanels *sp, const guint row);
+static void _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, const gdouble reltol, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b);
+static void _nc_halo_model_integrator_table_f (guint n_vars, const guint *n, const gdouble * const *x, gdouble *fval, gpointer user_data);
 
 /**
  * nc_halo_model_integrator_eval:
@@ -430,6 +757,239 @@ void
 nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b)
 {
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  _nc_halo_model_integrator_integrate (hmi, cosmo, dp, z, k, self->reltol, I_1_1, I_2_0, M_min, F_m, F_b);
+}
+
+/**
+ * nc_halo_model_integrator_prepare:
+ * @hmi: a #NcHaloModelIntegrator
+ * @cosmo: a #NcHICosmo
+ * @dp: a #NcHaloDensityProfile
+ *
+ * Tabulates $I_1^1$ and $\ln I_2^0$ in $(\ln k, z)$ for @cosmo and @dp, on the ranges
+ * #NcHaloModelIntegrator:kmin to #NcHaloModelIntegrator:kmax and #NcHaloModelIntegrator:zi
+ * to #NcHaloModelIntegrator:zf: $I_1^1$ to the relative tolerance
+ * #NcHaloModelIntegrator:reltol and $\ln I_2^0$ to that value as an absolute tolerance.
+ * The redshift range is required from the variance of the mass function, which is
+ * prepared if needed. Each line of fixed redshift is computed as by
+ * nc_halo_model_integrator_eval() at a tenth of the tolerance and serves both tables.
+ *
+ * It is an error when the ranges are empty or #NcHaloModelIntegrator:kmin is zero, when
+ * the tables do not reach the tolerance, and in every case nc_halo_model_integrator_eval()
+ * names.
+ */
+void
+nc_halo_model_integrator_prepare (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+  NcHaloMassFunction *mfp                   = nc_halo_bias_peek_mass_function (self->bias);
+  NcmPowspecFilter *psf                     = nc_halo_mass_function_peek_psf (mfp);
+  NcHaloModelIntegratorTable tab            = {hmi, cosmo, dp, GSL_MAX (NC_HALO_MODEL_INTEGRATOR_LINE_FACTOR * self->reltol, GSL_DBL_EPSILON), FALSE};
+  guint t;
+
+  if (!(self->zi < self->zf) || !(self->kmin > 0.0) || !(self->kmin < self->kmax))
+    g_error ("nc_halo_model_integrator_prepare: the ranges of the tables must satisfy zi < zf and 0 < kmin < kmax, "
+             "they are z from %g to %g and k from %g to %g.", self->zi, self->zf, self->kmin, self->kmax);
+
+  ncm_powspec_filter_require_zi (psf, self->zi);
+  ncm_powspec_filter_require_zf (psf, self->zf);
+  nc_halo_mass_function_prepare_if_needed (mfp, cosmo);
+
+  g_array_set_size (self->line_keys, 0);
+  g_array_set_size (self->line_vals, 0);
+
+  for (t = 0; t < 2; t++)
+  {
+    NcmSpectralTensor *st  = (t == 0) ? self->I_1_1_table : self->lnI_2_0_table;
+    const gdouble lower[2] = {log (self->kmin), self->zi};
+    const gdouble upper[2] = {log (self->kmax), self->zf};
+    GError *error          = NULL;
+
+    tab.one_halo = (t == 1);
+
+    ncm_spectral_tensor_set_domain (st, 2, lower, 2, upper);
+    ncm_spectral_tensor_builder_build (self->table_builder, &_nc_halo_model_integrator_table_f, st, NULL, NULL,
+                                       (t == 0) ? self->reltol : 0.0, (t == 0) ? 0.0 : self->reltol, &tab, NULL, &error);
+
+    if (error != NULL)
+      g_error ("nc_halo_model_integrator_prepare: the table of %s does not reach the tolerance %g: %s", /* LCOV_EXCL_LINE */
+               (t == 0) ? "I_1^1" : "ln I_2^0", self->reltol, error->message);  /* LCOV_EXCL_LINE */
+  }
+
+  ncm_model_ctrl_update (self->ctrl_cosmo, NCM_MODEL (cosmo));
+  ncm_model_ctrl_update (self->ctrl_dp, NCM_MODEL (dp));
+}
+
+/**
+ * nc_halo_model_integrator_prepare_if_needed:
+ * @hmi: a #NcHaloModelIntegrator
+ * @cosmo: a #NcHICosmo
+ * @dp: a #NcHaloDensityProfile
+ *
+ * Calls nc_halo_model_integrator_prepare() when @cosmo, @dp or one of their submodels
+ * changed since the last prepare, or a range or the tolerance of @hmi did.
+ */
+void
+nc_halo_model_integrator_prepare_if_needed (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+  const gboolean cosmo_up                   = ncm_model_ctrl_update (self->ctrl_cosmo, NCM_MODEL (cosmo));
+  const gboolean dp_up                      = ncm_model_ctrl_update (self->ctrl_dp, NCM_MODEL (dp));
+
+  if (cosmo_up || dp_up)
+    nc_halo_model_integrator_prepare (hmi, cosmo, dp);
+}
+
+/**
+ * nc_halo_model_integrator_eval_I_1_1:
+ * @hmi: a #NcHaloModelIntegrator
+ * @z: redshift $z$
+ * @k: comoving wavenumber $k\;\left[\mathrm{Mpc}^{-1}\right]$
+ *
+ * Reads $I_1^1 (k, z)$ from the table of the last prepare. Outside the ranges of that
+ * prepare the table is extrapolated, without an error and outside its tolerance.
+ *
+ * Returns: $I_1^1 (k, z)$.
+ */
+gdouble
+nc_halo_model_integrator_eval_I_1_1 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+  const gdouble x[2]                        = {log (k), z};
+
+  return ncm_spectral_tensor_eval (self->I_1_1_table, 2, x);
+}
+
+/**
+ * nc_halo_model_integrator_eval_I_2_0:
+ * @hmi: a #NcHaloModelIntegrator
+ * @z: redshift $z$
+ * @k: comoving wavenumber $k\;\left[\mathrm{Mpc}^{-1}\right]$
+ *
+ * Reads $I_2^0 (k, z)$ from the table of the last prepare. Outside the ranges of that
+ * prepare the table is extrapolated, without an error and outside its tolerance.
+ *
+ * Returns: $I_2^0 (k, z)\;\left[\mathrm{Mpc}^3\right]$.
+ */
+gdouble
+nc_halo_model_integrator_eval_I_2_0 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+  const gdouble x[2]                        = {log (k), z};
+
+  return exp (ncm_spectral_tensor_eval (self->lnI_2_0_table, 2, x));
+}
+
+/**
+ * nc_halo_model_integrator_eval_array:
+ * @hmi: a #NcHaloModelIntegrator
+ * @z: redshift $z$
+ * @k: (element-type gdouble): comoving wavenumbers $k\;\left[\mathrm{Mpc}^{-1}\right]$
+ * @I_1_1: (out callee-allocates) (transfer full) (element-type gdouble): the integrals $I_1^1 (k, z)$
+ * @I_2_0: (out callee-allocates) (transfer full) (element-type gdouble): the integrals $I_2^0 (k, z)\;\left[\mathrm{Mpc}^3\right]$
+ *
+ * Reads the two integrals at redshift @z for every wavenumber of @k from the tables of
+ * the last prepare, as nc_halo_model_integrator_eval_I_1_1() and
+ * nc_halo_model_integrator_eval_I_2_0() do, to rounding. A C caller may pass in @I_1_1
+ * and @I_2_0 arrays to reuse, or pointers to %NULL.
+ */
+void
+nc_halo_model_integrator_eval_array (NcHaloModelIntegrator *hmi, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+  guint i;
+
+  g_array_set_size (self->read_z, 1);
+  g_array_set_size (self->read_lnk, k->len);
+  g_array_index (self->read_z, gdouble, 0) = z;
+
+  for (i = 0; i < k->len; i++)
+    g_array_index (self->read_lnk, gdouble, i) = log (g_array_index (k, gdouble, i));
+
+  ncm_spectral_tensor_eval_slice_array (self->I_1_1_table, self->read_z, self->read_lnk, I_1_1);
+  ncm_spectral_tensor_eval_slice_array (self->lnI_2_0_table, self->read_z, self->read_lnk, I_2_0);
+
+  for (i = 0; i < k->len; i++)
+    g_array_index (*I_2_0, gdouble, i) = exp (g_array_index (*I_2_0, gdouble, i));
+}
+
+/*
+ * Fills the values the table builder asks for: n[0] values of ln k times n[1] values of z,
+ * z running fastest. A line of fixed z is computed once for its wavenumbers and kept in
+ * line_keys and line_vals (I_1^1 of every wavenumber, then I_2^0), so that the second table
+ * takes from there the lines the first one computed.
+ */
+static void
+_nc_halo_model_integrator_table_f (guint n_vars, const guint *n, const gdouble * const *x, gdouble *fval, gpointer user_data)
+{
+  NcHaloModelIntegratorTable *tab           = (NcHaloModelIntegratorTable *) user_data;
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (tab->hmi);
+  const guint n_k                           = n[0];
+  const guint n_z                           = n[1];
+  guint iz, ik, l;
+
+  for (iz = 0; iz < n_z; iz++)
+  {
+    const gdouble z = x[1][iz];
+    guint offset    = 0;
+
+    for (l = 0; l < self->line_keys->len; l++)
+    {
+      const NcHaloModelIntegratorLine *line = &g_array_index (self->line_keys, NcHaloModelIntegratorLine, l);
+
+      if ((line->z == z) && (line->n == n_k) && (line->lnk_first == x[0][0]) && (line->lnk_last == x[0][n_k - 1]))
+      {
+        offset = line->offset;
+        break;
+      }
+    }
+
+    if (l == self->line_keys->len)
+    {
+      const NcHaloModelIntegratorLine line = {z, x[0][0], x[0][n_k - 1], n_k, self->line_vals->len};
+
+      g_array_set_size (self->line_k, n_k);
+
+      for (ik = 0; ik < n_k; ik++)
+        g_array_index (self->line_k, gdouble, ik) = exp (x[0][ik]);
+
+      _nc_halo_model_integrator_integrate (tab->hmi, tab->cosmo, tab->dp, z, self->line_k, tab->reltol, &self->line_I_1_1, &self->line_I_2_0, NULL, NULL, NULL);
+
+      offset = line.offset;
+      g_array_append_val (self->line_keys, line);
+      g_array_append_vals (self->line_vals, self->line_I_1_1->data, n_k);
+      g_array_append_vals (self->line_vals, self->line_I_2_0->data, n_k);
+    }
+
+    for (ik = 0; ik < n_k; ik++)
+    {
+      if (tab->one_halo)
+      {
+        const gdouble I_2_0 = g_array_index (self->line_vals, gdouble, offset + n_k + ik);
+
+        if (!(I_2_0 > 0.0))
+          g_error ("nc_halo_model_integrator_prepare: I_2^0 is not positive at k = %g, z = %g: %g.", exp (x[0][ik]), z, I_2_0);  /* LCOV_EXCL_LINE */
+
+        fval[ik * n_z + iz] = log (I_2_0);
+      }
+      else
+      {
+        fval[ik * n_z + iz] = g_array_index (self->line_vals, gdouble, offset + ik);
+      }
+    }
+  }
+}
+
+/*
+ * The two integrals at redshift z for every wavenumber of k, each to the relative
+ * tolerance reltol, with the lower mass limit and the two fractions above it. See
+ * nc_halo_model_integrator_eval().
+ */
+static void
+_nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, const gdouble reltol, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
   NcHaloMassFunction *mfp                   = nc_halo_bias_peek_mass_function (self->bias);
   NcHaloMassSummary *hms                    = nc_halo_density_profile_peek_mass_summary (dp);
   const gdouble block                       = NC_HALO_MODEL_INTEGRATOR_BLOCK;
@@ -453,9 +1013,10 @@ nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcH
   ev.factors      = NULL;
   ev.z            = z;
   ev.k            = 0.0;
+  ev.reltol       = reltol;
   ev.rho_m        = nc_hicosmo_Omega_m0h2 (cosmo) * ncm_c_crit_mass_density_h2_solar_mass_Mpc3 ();
   ev.Delta_rho_bg = nc_halo_mass_summary_Delta_rho_bg (hms, cosmo, z);
-  ev.abstol       = NC_HALO_MODEL_INTEGRATOR_ABSTOL_FACTOR * self->reltol;
+  ev.abstol       = NC_HALO_MODEL_INTEGRATOR_ABSTOL_FACTOR * reltol;
   ev.scale_max    = 0.0;
   ev.in_scale     = 1.0;
   ev.out_scale    = 1.0;
@@ -476,11 +1037,11 @@ nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcH
   do {
     if (NC_HALO_MODEL_INTEGRATOR_LNM_START + (n_up + 1) * block > lnM_top)
       g_error ("nc_halo_model_integrator_eval: the upper mass limit reached the largest mass of the variance, %g solar masses, before the tolerance %g.",
-               exp (lnM_top), self->reltol);
+               exp (lnM_top), reltol);
 
     _nc_halo_model_integrator_add_block (&ev, n_blocks++, n_up, &sums, &bs);
     n_up++;
-  } while ((bs.w_b > self->reltol * sums.w_b) || (bs.w_m_M > self->reltol * sums.w_m_M));
+  } while ((bs.w_b > reltol * sums.w_b) || (bs.w_m_M > reltol * sums.w_m_M));
 
   lnM_max = NC_HALO_MODEL_INTEGRATOR_LNM_START + n_up * block;
 
@@ -504,7 +1065,7 @@ nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcH
 
     if (lnM_min < NC_HALO_MODEL_INTEGRATOR_LNM_LOWEST)
       g_error ("nc_halo_model_integrator_eval: the lower mass limit reached %g solar masses before the tolerance %g.",
-               exp (NC_HALO_MODEL_INTEGRATOR_LNM_LOWEST), self->reltol);
+               exp (NC_HALO_MODEL_INTEGRATOR_LNM_LOWEST), reltol);
 
     _nc_halo_model_integrator_add_block (&ev, n_blocks++, j, &sums, &bs);
     n_down++;
@@ -527,7 +1088,7 @@ nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcH
     bound_1 = fabs (tail_b) * (1.0 - u_min) / fabs (sums.w_b_u + tail_b * u_min + (1.0 - sums.w_b - tail_b));
     bound_2 = fabs (tail_m) * exp (lnM_min) / ev.rho_m * u_min * u_min / sums.w_m_M_u2;
 
-    if ((bound_1 <= self->reltol) && (bound_2 <= self->reltol))
+    if ((bound_1 <= reltol) && (bound_2 <= reltol))
       break;
   }
 
@@ -590,7 +1151,7 @@ nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcH
 
     ev.k = g_array_index (k, gdouble, i);
 
-    ncm_spectral_panels_builder_build (self->products_builder, &_nc_halo_model_integrator_products, &ev, lnM_min, lnM_max, NULL, NULL, NULL, self->reltol, ev.abstol, self->products);
+    ncm_spectral_panels_builder_build (self->products_builder, &_nc_halo_model_integrator_products, &ev, lnM_min, lnM_max, NULL, NULL, NULL, reltol, ev.abstol, self->products);
 
     two_halo = _nc_halo_model_integrator_integrate_row (self, self->products, 0);
     one_halo = _nc_halo_model_integrator_integrate_row (self, self->products, 1) * ev.out_scale;
@@ -687,10 +1248,10 @@ _nc_halo_model_integrator_add_block (NcHaloModelIntegratorEval *ev, const guint 
   ev->out_scale = ev->scale_max;
   g_array_append_val (self->scales, ev->scale_max);
 
-  ncm_spectral_panels_builder_build (self->factors_builder, &_nc_halo_model_integrator_factors, ev, lnMa, lnMb, NULL, NULL, NULL, self->reltol, ev->abstol, bsp);
+  ncm_spectral_panels_builder_build (self->factors_builder, &_nc_halo_model_integrator_factors, ev, lnMa, lnMb, NULL, NULL, NULL, ev->reltol, ev->abstol, bsp);
 
   ev->factors = bsp;
-  ncm_spectral_panels_builder_build (self->products_builder, &_nc_halo_model_integrator_products, ev, lnMa, lnMb, NULL, NULL, NULL, self->reltol, ev->abstol, self->products);
+  ncm_spectral_panels_builder_build (self->products_builder, &_nc_halo_model_integrator_products, ev, lnMa, lnMb, NULL, NULL, NULL, ev->reltol, ev->abstol, self->products);
 
   block_sums->w_m      = _nc_halo_model_integrator_integrate_row (self, bsp, NC_HALO_MODEL_INTEGRATOR_ROW_W_M);
   block_sums->w_b      = _nc_halo_model_integrator_integrate_row (self, bsp, NC_HALO_MODEL_INTEGRATOR_ROW_W_B);

@@ -82,6 +82,9 @@ void test_nc_halo_model_integrator_reference (TestNcHaloModelIntegrator *test, g
 void test_nc_halo_model_integrator_sum_rule (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_stopping_rule (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_properties (TestNcHaloModelIntegrator *test, gconstpointer pdata);
+void test_nc_halo_model_integrator_tables (TestNcHaloModelIntegrator *test, gconstpointer pdata);
+void test_nc_halo_model_integrator_tables_if_needed (TestNcHaloModelIntegrator *test, gconstpointer pdata);
+void test_nc_halo_model_integrator_tables_range_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_error (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_error_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 
@@ -104,6 +107,12 @@ main (gint argc, gchar *argv[])
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("stopping_rule", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_stopping_rule, NULL);
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("stopping_rule/cut", test_nc_halo_model_integrator_new_cut, test_nc_halo_model_integrator_stopping_rule, NULL);
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("properties", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_properties, NULL);
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("tables", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_tables, NULL);
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("tables/cut", test_nc_halo_model_integrator_new_cut, test_nc_halo_model_integrator_tables, NULL);
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("tables/if_needed", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_tables_if_needed, NULL);
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("tables/range", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
+                                     "/nc/halo_model_integrator/tables/range/subprocess:*must satisfy zi < zf and 0 < kmin < kmax*");
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("tables/range/subprocess", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_tables_range_subprocess, NULL);
 
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("mass_def/kind", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
                                      "/nc/halo_model_integrator/mass_def/kind/subprocess:*the mean mass definition and the mass summary the critical one*");
@@ -200,6 +209,64 @@ _tail (const gdouble w_a, const gdouble w_b, const gdouble missing)
     return GSL_MIN (w_a * TEST_BLOCK / log (w_b / w_a), missing);
 
   return missing;
+}
+
+/*
+ * The largest differences between the tables of test->hmi and the integrals computed by a
+ * second integrator at the tolerance 1e-8, on 6 redshifts times 24 wavenumbers of the ranges
+ * of the tables, their ends included: of I_1^1 and of I_2^0, both relative. The array read
+ * agrees with the two scalar reads to rounding.
+ */
+static void
+_test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gdouble *err_1, gdouble *err_2)
+{
+  NcHaloModelIntegrator *ref = nc_halo_model_integrator_new (test->bias);
+  const gdouble zi           = nc_halo_model_integrator_get_zi (test->hmi);
+  const gdouble zf           = nc_halo_model_integrator_get_zf (test->hmi);
+  const gdouble lnkmin       = log (nc_halo_model_integrator_get_kmin (test->hmi));
+  const gdouble lnkmax       = log (nc_halo_model_integrator_get_kmax (test->hmi));
+  const guint n_z            = 6;
+  const guint n_k            = 24;
+  GArray *I_1_1              = NULL;
+  GArray *I_2_0              = NULL;
+  guint i, j;
+
+  nc_halo_model_integrator_set_reltol (ref, 1.0e-8);
+  g_array_set_size (test->k, n_k);
+
+  for (j = 0; j < n_k; j++)
+    g_array_index (test->k, gdouble, j) = exp (lnkmin + (lnkmax - lnkmin) * j / (n_k - 1.0));
+
+  *err_1 = 0.0;
+  *err_2 = 0.0;
+
+  for (i = 0; i < n_z; i++)
+  {
+    const gdouble z = zi + (zf - zi) * i / (n_z - 1.0);
+
+    nc_halo_model_integrator_eval (ref, test->cosmo, test->dp, z, test->k, &test->I_1_1, &test->I_2_0, NULL, NULL, NULL);
+    nc_halo_model_integrator_eval_array (test->hmi, z, test->k, &I_1_1, &I_2_0);
+
+    g_assert_cmpuint (I_1_1->len, ==, n_k);
+    g_assert_cmpuint (I_2_0->len, ==, n_k);
+
+    for (j = 0; j < n_k; j++)
+    {
+      const gdouble k     = g_array_index (test->k, gdouble, j);
+      const gdouble tab_1 = nc_halo_model_integrator_eval_I_1_1 (test->hmi, z, k);
+      const gdouble tab_2 = nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k);
+
+      ncm_assert_cmpdouble_e (g_array_index (I_1_1, gdouble, j), ==, tab_1, 1.0e-12, 0.0);
+      ncm_assert_cmpdouble_e (g_array_index (I_2_0, gdouble, j), ==, tab_2, 1.0e-12, 0.0);
+
+      *err_1 = MAX (*err_1, fabs (tab_1 / g_array_index (test->I_1_1, gdouble, j) - 1.0));
+      *err_2 = MAX (*err_2, fabs (tab_2 / g_array_index (test->I_2_0, gdouble, j) - 1.0));
+    }
+  }
+
+  g_array_unref (I_1_1);
+  g_array_unref (I_2_0);
+  nc_halo_model_integrator_free (ref);
 }
 
 /* Creates the calculators for the primordial model, the mass function and the mass summary */
@@ -520,7 +587,7 @@ test_nc_halo_model_integrator_stopping_rule (TestNcHaloModelIntegrator *test, gc
   g_array_unref (I_2_0);
 }
 
-/* The tolerance, the bias, and a copy made through serialization */
+/* The tolerance, the ranges of the tables, the bias, and a copy made through serialization */
 void
 test_nc_halo_model_integrator_properties (TestNcHaloModelIntegrator *test, gconstpointer pdata)
 {
@@ -528,19 +595,141 @@ test_nc_halo_model_integrator_properties (TestNcHaloModelIntegrator *test, gcons
   NcHaloModelIntegrator *hmi;
 
   g_assert_cmpfloat (nc_halo_model_integrator_get_reltol (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_zi (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZI);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_zf (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZF);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_kmin (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMIN);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_kmax (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMAX);
   g_assert_true (nc_halo_model_integrator_peek_bias (test->hmi) == test->bias);
 
   nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-5);
+  nc_halo_model_integrator_set_zi (test->hmi, 0.25);
+  nc_halo_model_integrator_set_zf (test->hmi, 1.75);
+  nc_halo_model_integrator_set_kmin (test->hmi, 2.0e-3);
+  nc_halo_model_integrator_set_kmax (test->hmi, 3.0);
+
   g_assert_cmpfloat (nc_halo_model_integrator_get_reltol (test->hmi), ==, 1.0e-5);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_zi (test->hmi), ==, 0.25);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_zf (test->hmi), ==, 1.75);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_kmin (test->hmi), ==, 2.0e-3);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_kmax (test->hmi), ==, 3.0);
 
   hmi = NC_HALO_MODEL_INTEGRATOR (ncm_serialize_dup_obj (ser, G_OBJECT (test->hmi)));
 
   g_assert_true (NC_IS_HALO_MODEL_INTEGRATOR (hmi));
   g_assert_cmpfloat (nc_halo_model_integrator_get_reltol (hmi), ==, 1.0e-5);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_zi (hmi), ==, 0.25);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_zf (hmi), ==, 1.75);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_kmin (hmi), ==, 2.0e-3);
+  g_assert_cmpfloat (nc_halo_model_integrator_get_kmax (hmi), ==, 3.0);
   g_assert_true (NC_IS_HALO_BIAS (nc_halo_model_integrator_peek_bias (hmi)));
 
   nc_halo_model_integrator_free (hmi);
   ncm_serialize_free (ser);
+}
+
+/*
+ * The tables of a prepare against the direct computation: both integrals within the
+ * tolerance of the tables, 1e-5, for k from 0.01 to 2 / Mpc and z from 0 to 1.5.
+ */
+void
+test_nc_halo_model_integrator_tables (TestNcHaloModelIntegrator *test, gconstpointer pdata)
+{
+  gdouble err_1, err_2;
+
+  nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-5);
+  nc_halo_model_integrator_set_zi (test->hmi, 0.0);
+  nc_halo_model_integrator_set_zf (test->hmi, 1.5);
+  nc_halo_model_integrator_set_kmin (test->hmi, 1.0e-2);
+  nc_halo_model_integrator_set_kmax (test->hmi, 2.0);
+
+  nc_halo_model_integrator_prepare (test->hmi, test->cosmo, test->dp);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
+
+  g_test_message ("table errors: I_1^1 %.2e, I_2^0 %.2e", err_1, err_2);
+
+  g_assert_cmpfloat (err_1, <, 1.0e-5);
+  g_assert_cmpfloat (err_2, <, 1.0e-5);
+}
+
+/*
+ * prepare_if_needed: nothing changes when no input changed; a change of the cosmology, of
+ * the profile, of the concentration inside the profile, of a range or of the tolerance gives
+ * the tables of the new input.
+ */
+void
+test_nc_halo_model_integrator_tables_if_needed (TestNcHaloModelIntegrator *test, gconstpointer pdata)
+{
+  const gdouble z = 0.4;
+  const gdouble k = 0.7;
+  gdouble err_1, err_2, I_1_1, I_2_0;
+
+  nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-4);
+  nc_halo_model_integrator_set_zi (test->hmi, 0.0);
+  nc_halo_model_integrator_set_zf (test->hmi, 1.0);
+  nc_halo_model_integrator_set_kmin (test->hmi, 1.0e-2);
+  nc_halo_model_integrator_set_kmax (test->hmi, 1.0);
+
+  nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
+  g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+
+  I_1_1 = nc_halo_model_integrator_eval_I_1_1 (test->hmi, z, k);
+  I_2_0 = nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k);
+
+  nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
+  g_assert_cmpfloat (nc_halo_model_integrator_eval_I_1_1 (test->hmi, z, k), ==, I_1_1);
+  g_assert_cmpfloat (nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k), ==, I_2_0);
+
+  ncm_model_param_set_by_name (NCM_MODEL (test->cosmo), "Omegac", 0.30, NULL);
+  nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
+  g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+  g_assert_cmpfloat (fabs (nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k) / I_2_0 - 1.0), >, 1.0e-2);
+
+  /* Another profile, with a mass summary of constant concentration, then a change of that concentration */
+  {
+    NcHaloMassSummary *hms_c  = NC_HALO_MASS_SUMMARY (nc_halo_cm_param_new (NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0));
+    NcHaloDensityProfile *dp  = test->dp;
+    NcHaloDensityProfile *dpc = NC_HALO_DENSITY_PROFILE (nc_halo_density_profile_nfw_new (hms_c));
+
+    ncm_model_orig_param_set (NCM_MODEL (hms_c), NC_HALO_CM_PARAM_C_DELTA, 5.0);
+    test->dp = dpc;
+
+    nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
+    _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
+    g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+
+    I_2_0 = nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k);
+
+    ncm_model_orig_param_set (NCM_MODEL (hms_c), NC_HALO_CM_PARAM_C_DELTA, 7.0);
+
+    nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
+    _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
+    g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+    g_assert_cmpfloat (fabs (nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k) / I_2_0 - 1.0), >, 1.0e-2);
+
+    test->dp = dp;
+    ncm_model_free (NCM_MODEL (dpc));
+    ncm_model_free (NCM_MODEL (hms_c));
+  }
+
+  nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
+
+  nc_halo_model_integrator_set_kmax (test->hmi, 3.0);
+  nc_halo_model_integrator_set_zf (test->hmi, 1.5);
+  nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-5);
+  nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
+  g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-5);
+}
+
+void
+test_nc_halo_model_integrator_tables_range_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata)
+{
+  nc_halo_model_integrator_set_zi (test->hmi, 1.0);
+  nc_halo_model_integrator_set_zf (test->hmi, 0.5);
+
+  nc_halo_model_integrator_prepare (test->hmi, test->cosmo, test->dp);
 }
 
 /* pdata is "path of the subprocess:pattern of its error message" */
