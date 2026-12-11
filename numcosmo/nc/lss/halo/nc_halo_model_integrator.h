@@ -30,6 +30,7 @@
 #include <glib-object.h>
 #include <numcosmo/build_cfg.h>
 #include <numcosmo/nc/background/nc_hicosmo.h>
+#include <numcosmo/ncm/powspec/ncm_powspec.h>
 #include <numcosmo/nc/lss/halo/nc_halo_bias.h>
 #include <numcosmo/nc/lss/halo/nc_halo_mass_function.h>
 #include <numcosmo/nc/lss/halo/nc_halo_density_profile.h>
@@ -40,7 +41,7 @@ G_BEGIN_DECLS
 
 G_DECLARE_FINAL_TYPE (NcHaloModelIntegrator, nc_halo_model_integrator, NC, HALO_MODEL_INTEGRATOR, GObject)
 
-NcHaloModelIntegrator *nc_halo_model_integrator_new (NcHaloBias * bias);
+NcHaloModelIntegrator *nc_halo_model_integrator_new (NcmPowspec * ps_lin, NcHaloMassFunction * mfp, NcHaloBias * bias);
 NcHaloModelIntegrator *nc_halo_model_integrator_ref (NcHaloModelIntegrator *hmi);
 
 void nc_halo_model_integrator_free (NcHaloModelIntegrator *hmi);
@@ -58,6 +59,8 @@ gdouble nc_halo_model_integrator_get_zf (NcHaloModelIntegrator *hmi);
 gdouble nc_halo_model_integrator_get_kmin (NcHaloModelIntegrator *hmi);
 gdouble nc_halo_model_integrator_get_kmax (NcHaloModelIntegrator *hmi);
 
+NcmPowspec *nc_halo_model_integrator_peek_powspec (NcHaloModelIntegrator *hmi);
+NcHaloMassFunction *nc_halo_model_integrator_peek_mass_function (NcHaloModelIntegrator *hmi);
 NcHaloBias *nc_halo_model_integrator_peek_bias (NcHaloModelIntegrator *hmi);
 
 void nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b);

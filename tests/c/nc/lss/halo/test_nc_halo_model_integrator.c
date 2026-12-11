@@ -88,6 +88,8 @@ void test_nc_halo_model_integrator_tables_filter_range (TestNcHaloModelIntegrato
 void test_nc_halo_model_integrator_tables_range_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_error (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_error_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata);
+void test_nc_halo_model_integrator_components_bias_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata);
+void test_nc_halo_model_integrator_components_powspec_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 
 #define TEST_NC_HALO_MODEL_INTEGRATOR_ADD(name, new_func, func, data)                   \
         g_test_add ("/nc/halo_model_integrator/" name, TestNcHaloModelIntegrator, data, \
@@ -115,6 +117,13 @@ main (gint argc, gchar *argv[])
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("tables/range", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
                                      "/nc/halo_model_integrator/tables/range/subprocess:*must satisfy zi < zf and 0 < kmin < kmax*");
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("tables/range/subprocess", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_tables_range_subprocess, NULL);
+
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("components/bias", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
+                                     "/nc/halo_model_integrator/components/bias/subprocess:*uses another mass function than the one of the integrator*");
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("components/bias/subprocess", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_components_bias_subprocess, NULL);
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("components/powspec", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
+                                     "/nc/halo_model_integrator/components/powspec/subprocess:*uses another power spectrum than the linear power spectrum*");
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("components/powspec/subprocess", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_components_powspec_subprocess, NULL);
 
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("mass_def/kind", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
                                      "/nc/halo_model_integrator/mass_def/kind/subprocess:*the mean mass definition and the mass summary the critical one*");
@@ -213,6 +222,13 @@ _tail (const gdouble w_a, const gdouble w_b, const gdouble missing)
   return missing;
 }
 
+/* An integrator for mfp and bias, with the linear spectrum of the variance of mfp */
+static NcHaloModelIntegrator *
+_test_hmi_new (NcHaloMassFunction *mfp, NcHaloBias *bias)
+{
+  return nc_halo_model_integrator_new (ncm_powspec_filter_peek_powspec (nc_halo_mass_function_peek_psf (mfp)), mfp, bias);
+}
+
 /*
  * The largest differences between the tables of test->hmi and the integrals computed by a
  * second integrator at the tolerance 1e-8, on 6 redshifts times 24 wavenumbers of the ranges
@@ -222,7 +238,7 @@ _tail (const gdouble w_a, const gdouble w_b, const gdouble missing)
 static void
 _test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gdouble *err_1, gdouble *err_2)
 {
-  NcHaloModelIntegrator *ref = nc_halo_model_integrator_new (test->bias);
+  NcHaloModelIntegrator *ref = _test_hmi_new (test->mfp, test->bias);
   const gdouble zi           = nc_halo_model_integrator_get_zi (test->hmi);
   const gdouble zf           = nc_halo_model_integrator_get_zf (test->hmi);
   const gdouble lnkmin       = log (nc_halo_model_integrator_get_kmin (test->hmi));
@@ -305,7 +321,7 @@ _test_nc_halo_model_integrator_build (TestNcHaloModelIntegrator *test, NcHIPrim 
   }
 
   test->dp    = NC_HALO_DENSITY_PROFILE (nc_halo_density_profile_nfw_new (test->hms));
-  test->hmi   = nc_halo_model_integrator_new (test->bias);
+  test->hmi   = _test_hmi_new (test->mfp, test->bias);
   test->k     = g_array_new (FALSE, FALSE, sizeof (gdouble));
   test->I_1_1 = NULL;
   test->I_2_0 = NULL;
@@ -433,7 +449,7 @@ test_nc_halo_model_integrator_new_st_ellip (TestNcHaloModelIntegrator *test, gco
   nc_halo_bias_free (test->bias);
 
   test->bias    = NC_HALO_BIAS (nc_halo_bias_st_ellip_new (test->mfp));
-  test->hmi     = nc_halo_model_integrator_new (test->bias);
+  test->hmi     = _test_hmi_new (test->mfp, test->bias);
   test->k_error = 1.0e3;
 }
 
@@ -593,7 +609,7 @@ test_nc_halo_model_integrator_stopping_rule (TestNcHaloModelIntegrator *test, gc
 void
 test_nc_halo_model_integrator_properties (TestNcHaloModelIntegrator *test, gconstpointer pdata)
 {
-  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_KEEP_SHARED);
   NcHaloModelIntegrator *hmi;
 
   g_assert_cmpfloat (nc_halo_model_integrator_get_reltol (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL);
@@ -602,6 +618,8 @@ test_nc_halo_model_integrator_properties (TestNcHaloModelIntegrator *test, gcons
   g_assert_cmpfloat (nc_halo_model_integrator_get_kmin (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMIN);
   g_assert_cmpfloat (nc_halo_model_integrator_get_kmax (test->hmi), ==, NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMAX);
   g_assert_true (nc_halo_model_integrator_peek_bias (test->hmi) == test->bias);
+  g_assert_true (nc_halo_model_integrator_peek_mass_function (test->hmi) == test->mfp);
+  g_assert_true (nc_halo_model_integrator_peek_powspec (test->hmi) == ncm_powspec_filter_peek_powspec (nc_halo_mass_function_peek_psf (test->mfp)));
 
   nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-5);
   nc_halo_model_integrator_set_zi (test->hmi, 0.25);
@@ -623,7 +641,8 @@ test_nc_halo_model_integrator_properties (TestNcHaloModelIntegrator *test, gcons
   g_assert_cmpfloat (nc_halo_model_integrator_get_zf (hmi), ==, 1.75);
   g_assert_cmpfloat (nc_halo_model_integrator_get_kmin (hmi), ==, 2.0e-3);
   g_assert_cmpfloat (nc_halo_model_integrator_get_kmax (hmi), ==, 3.0);
-  g_assert_true (NC_IS_HALO_BIAS (nc_halo_model_integrator_peek_bias (hmi)));
+  g_assert_true (nc_halo_bias_peek_mass_function (nc_halo_model_integrator_peek_bias (hmi)) == nc_halo_model_integrator_peek_mass_function (hmi));
+  g_assert_true (ncm_powspec_filter_peek_powspec (nc_halo_mass_function_peek_psf (nc_halo_model_integrator_peek_mass_function (hmi))) == nc_halo_model_integrator_peek_powspec (hmi));
 
   nc_halo_model_integrator_free (hmi);
   ncm_serialize_free (ser);
@@ -792,5 +811,28 @@ test_nc_halo_model_integrator_error_subprocess (TestNcHaloModelIntegrator *test,
   g_array_append_val (test->k, test->k_error);
 
   nc_halo_model_integrator_eval (test->hmi, test->cosmo, test->dp, 0.0, test->k, &test->I_1_1, &test->I_2_0, NULL, NULL, NULL);
+}
+
+/* A bias on another mass function, with the same filter */
+void
+test_nc_halo_model_integrator_components_bias_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata)
+{
+  NcmPowspecFilter *psf    = nc_halo_mass_function_peek_psf (test->mfp);
+  NcDistance *dist         = nc_distance_new (3.0);
+  NcMultiplicityFunc *mulf = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_MEAN, 200.0));
+  NcHaloMassFunction *mfp  = nc_halo_mass_function_new (dist, psf, mulf);
+  NcHaloBias *bias         = NC_HALO_BIAS (nc_halo_bias_tinker_new (mfp));
+
+  nc_halo_model_integrator_new (ncm_powspec_filter_peek_powspec (psf), test->mfp, bias);
+}
+
+/* A linear spectrum other than the one of the variance */
+void
+test_nc_halo_model_integrator_components_powspec_subprocess (TestNcHaloModelIntegrator *test, gconstpointer pdata)
+{
+  NcTransferFunc *tf = nc_transfer_func_eh_new ();
+  NcPowspecML *ps_ml = NC_POWSPEC_ML (nc_powspec_ml_transfer_new (tf));
+
+  nc_halo_model_integrator_new (NCM_POWSPEC (ps_ml), test->mfp, test->bias);
 }
 
