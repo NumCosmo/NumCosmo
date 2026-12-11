@@ -33,9 +33,12 @@ from collections.abc import Iterator
 from typing import NamedTuple
 
 import numpy as np
-import pyccl
 import pytest
 from numpy.testing import assert_allclose
+
+pytest.importorskip("pyccl")
+# flake8: noqa: E402
+import pyccl
 
 import numcosmo_py.ccl.comparison as nc_cmp
 from numcosmo_py import Nc, Ncm
