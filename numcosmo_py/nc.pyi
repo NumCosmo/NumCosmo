@@ -189,7 +189,11 @@ HALO_DENSITY_PROFILE_DK14_DEFAULT_RT: float = 1.0
 HALO_DENSITY_PROFILE_EINASTO_DEFAULT_ALPHA: float = 0.25
 HALO_DENSITY_PROFILE_EINASTO_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_DENSITY_PROFILE_EINASTO_LOCAL_SPARAM_LEN: int = 1
+HALO_MODEL_INTEGRATOR_DEFAULT_KMAX: float = 1.0
+HALO_MODEL_INTEGRATOR_DEFAULT_KMIN: float = 1e-05
 HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL: float = 0.0
+HALO_MODEL_INTEGRATOR_DEFAULT_ZF: float = 1.0
+HALO_MODEL_INTEGRATOR_DEFAULT_ZI: float = 0.0
 HALO_POSITION_DEFAULT_DEC: float = 0.0
 HALO_POSITION_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_POSITION_DEFAULT_RA: float = 0.0
@@ -20887,6 +20891,14 @@ class HaloModelIntegrator(GObject.Object):
         Halo bias
       reltol -> gdouble: reltol
         Relative tolerance
+      zi -> gdouble: zi
+        Smallest redshift of the tables
+      zf -> gdouble: zf
+        Largest redshift of the tables
+      kmin -> gdouble: kmin
+        Smallest wavenumber of the tables
+      kmax -> gdouble: kmax
+        Largest wavenumber of the tables
 
     Signals from GObject:
       notify (GParam)
@@ -20894,10 +20906,22 @@ class HaloModelIntegrator(GObject.Object):
 
     class Props:
         bias: HaloBias
+        kmax: float
+        kmin: float
         reltol: float
+        zf: float
+        zi: float
 
     props: Props = ...
-    def __init__(self, bias: HaloBias = ..., reltol: float = ...) -> None: ...
+    def __init__(
+        self,
+        bias: HaloBias = ...,
+        kmax: float = ...,
+        kmin: float = ...,
+        reltol: float = ...,
+        zf: float = ...,
+        zi: float = ...,
+    ) -> None: ...
     @staticmethod
     def clear(hmi: HaloModelIntegrator) -> None: ...
     def eval(
@@ -20907,13 +20931,28 @@ class HaloModelIntegrator(GObject.Object):
         z: float,
         k: typing.Sequence[float] | npt.NDArray[np.float64],
     ) -> typing.Tuple[list[float], list[float], float, float, float]: ...
+    def eval_I_1_1(self, z: float, k: float) -> float: ...
+    def eval_I_2_0(self, z: float, k: float) -> float: ...
+    def eval_array(
+        self, z: float, k: typing.Sequence[float] | npt.NDArray[np.float64]
+    ) -> typing.Tuple[list[float], list[float]]: ...
     def free(self) -> None: ...
+    def get_kmax(self) -> float: ...
+    def get_kmin(self) -> float: ...
     def get_reltol(self) -> float: ...
+    def get_zf(self) -> float: ...
+    def get_zi(self) -> float: ...
     @classmethod
     def new(cls, bias: HaloBias) -> HaloModelIntegrator: ...
     def peek_bias(self) -> HaloBias: ...
+    def prepare(self, cosmo: HICosmo, dp: HaloDensityProfile) -> None: ...
+    def prepare_if_needed(self, cosmo: HICosmo, dp: HaloDensityProfile) -> None: ...
     def ref(self) -> HaloModelIntegrator: ...
+    def set_kmax(self, kmax: float) -> None: ...
+    def set_kmin(self, kmin: float) -> None: ...
     def set_reltol(self, reltol: float) -> None: ...
+    def set_zf(self, zf: float) -> None: ...
+    def set_zi(self, zi: float) -> None: ...
 
 class HaloModelIntegratorClass(GObject.GPointer):
     r"""
