@@ -61,18 +61,27 @@ typedef enum _NcHaloMassSummaryMassDef /*< prefix=NC_HALO_MASS_SUMMARY_MASS_DEF 
   NC_HALO_MASS_SUMMARY_MASS_DEF_LEN, /*< skip >*/
 } NcHaloMassSummaryMassDef;
 
+/**
+ * NcHaloMassSummaryClass:
+ * @mass: returns the mass of the summary, in solar masses.
+ * @native_def: gets the native definition that serves a requested mass definition.
+ * @concentration_native: returns the concentration at a native definition.
+ *
+ * The virtual function table for #NcHaloMassSummary.
+ */
 struct _NcHaloMassSummaryClass
 {
   /*< private >*/
   NcmModelClass parent_class;
 
+  /*< public >*/
   gdouble (*mass) (NcHaloMassSummary *hms);
-  gdouble (*concentration_at_mass) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-  void (*set_Delta) (NcHaloMassSummary *hms, const gdouble Delta);
-  void (*set_mdef) (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef);
+  void (*native_def) (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+  gdouble (*concentration_native) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
+  /*< private >*/
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[14];
+  gpointer padding[15];
 };
 
 NCM_MSET_MODEL_DECLARE_ID (nc_halo_mass_summary);

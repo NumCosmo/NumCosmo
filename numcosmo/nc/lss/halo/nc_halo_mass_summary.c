@@ -31,6 +31,18 @@
  * This class describes a halo mass summary, i.e. the mass definition of a halo,
  * mass-concentration relationship, etc.
  *
+ * The mass and the concentration of a summary refer to its mass definition, the
+ * properties #NcHaloMassSummary:mass-def and #NcHaloMassSummary:Delta. A
+ * mass-concentration relation is calibrated at one or more mass definitions, its
+ * native definitions. At any other definition the concentration is converted from a
+ * native one with the mass function of the density profile that the summary is
+ * attached to, see nc_halo_mass_summary_concentration_at_mass() and
+ * <a href="../../theory/nc/lss/halo/halo_density_profile.html">Halo Density Profiles</a>.
+ *
+ * A subclass implements two class methods: `native_def`, which returns the native
+ * definition that serves a requested one (the requested definition itself when it is
+ * native), and `concentration_native`, the relation at a native definition.
+ *
  */
 
 #ifdef HAVE_CONFIG_H
@@ -39,6 +51,8 @@
 #include "build_cfg.h"
 #include <math.h>
 #include <gsl/gsl_math.h>
+#include <gsl/gsl_errno.h>
+#include <gsl/gsl_roots.h>
 #include "nc_enum_types.h"
 #include "nc/lss/halo/nc_halo_density_profile.h"
 #include "nc/lss/halo/nc_halo_mass_summary.h"
@@ -48,6 +62,7 @@ typedef struct _NcHaloMassSummaryPrivate
   NcHaloMassSummaryMassDef mdef;
   gdouble z;
   gdouble Delta;
+  gsl_root_fsolver *convert_solver;
 } NcHaloMassSummaryPrivate;
 
 enum
@@ -65,13 +80,15 @@ nc_halo_mass_summary_init (NcHaloMassSummary *hms)
 {
   NcHaloMassSummaryPrivate * const self = nc_halo_mass_summary_get_instance_private (hms);
 
-  self->mdef  = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
-  self->z     = 0.0;
-  self->Delta = 0.0;
+  self->mdef           = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
+  self->z              = 0.0;
+  self->Delta          = 0.0;
+  self->convert_solver = gsl_root_fsolver_alloc (gsl_root_fsolver_brent);
 }
 
 static void _nc_halo_mass_summary_set_Delta (NcHaloMassSummary *hms, const gdouble Delta);
 static void _nc_halo_mass_summary_set_mdef (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef);
+static void _nc_halo_mass_summary_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
 
 static void
 _nc_halo_mass_summary_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
@@ -125,6 +142,12 @@ _nc_halo_mass_summary_dispose (GObject *object)
 static void
 _nc_halo_mass_summary_finalize (GObject *object)
 {
+  NcHaloMassSummary *hms                = NC_HALO_MASS_SUMMARY (object);
+  NcHaloMassSummaryPrivate * const self = nc_halo_mass_summary_get_instance_private (hms);
+
+  gsl_root_fsolver_free (self->convert_solver);
+
+  /* Chain up : end */
   G_OBJECT_CLASS (nc_halo_mass_summary_parent_class)->finalize (object);
 }
 
@@ -138,9 +161,9 @@ _nc_halo_mass_summary_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_mass_summary_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
+_nc_halo_mass_summary_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
 {
-  g_error ("_nc_halo_mass_summary_concentration_at_mass: method not implemented.");
+  g_error ("_nc_halo_mass_summary_concentration_native: method not implemented.");
 
   return 0.0;
 }
@@ -199,10 +222,17 @@ nc_halo_mass_summary_class_init (NcHaloMassSummaryClass *klass)
                                                         100.0, 3200.0, 200.0,
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
-  klass->mass                  = &_nc_halo_mass_summary_mass;
-  klass->concentration_at_mass = &_nc_halo_mass_summary_concentration_at_mass;
-  klass->set_Delta             = NULL;
-  klass->set_mdef              = NULL;
+  klass->mass                 = &_nc_halo_mass_summary_mass;
+  klass->native_def           = &_nc_halo_mass_summary_native_def;
+  klass->concentration_native = &_nc_halo_mass_summary_concentration_native;
+}
+
+/* The default: every mass definition is native */
+static void
+_nc_halo_mass_summary_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
+{
+  *mdef_native  = mdef;
+  *Delta_native = Delta;
 }
 
 static void
@@ -211,9 +241,6 @@ _nc_halo_mass_summary_set_Delta (NcHaloMassSummary *hms, const gdouble Delta)
   NcHaloMassSummaryPrivate * const self = nc_halo_mass_summary_get_instance_private (hms);
 
   self->Delta = Delta;
-
-  if (NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->set_Delta)
-    NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->set_Delta (hms, Delta);
 }
 
 static void
@@ -222,9 +249,6 @@ _nc_halo_mass_summary_set_mdef (NcHaloMassSummary *hms, const NcHaloMassSummaryM
   NcHaloMassSummaryPrivate * const self = nc_halo_mass_summary_get_instance_private (hms);
 
   self->mdef = mdef;
-
-  if (NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->set_mdef)
-    NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->set_mdef (hms, mdef);
 }
 
 /**
@@ -335,23 +359,227 @@ nc_halo_mass_summary_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, co
 }
 
 /**
- * nc_halo_mass_summary_concentration_at_mass: (virtual concentration_at_mass)
+ * NcHaloMassSummaryClass::native_def:
+ * @hms: a #NcHaloMassSummary
+ * @mdef: mass definition requested
+ * @Delta: overdensity constant requested
+ * @mdef_native: (out): native mass definition that serves the request
+ * @Delta_native: (out): overdensity constant of the native definition
+ *
+ * Gets the native definition of the relation from which the concentration at the
+ * definition (@mdef, @Delta) is obtained, which is (@mdef, @Delta) itself when that
+ * definition is native. The overdensity constant is not used for
+ * #NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL. The default implementation declares every
+ * definition native.
+ */
+
+/**
+ * NcHaloMassSummaryClass::concentration_native:
+ * @hms: a #NcHaloMassSummary
+ * @cosmo: a #NcHICosmo
+ * @mdef: a native mass definition, as returned by the class method `native_def`
+ * @Delta: overdensity constant of the native definition
+ * @M: halo mass at the native definition $\left[M_\odot\right]$
+ * @z: redshift
+ *
+ * Computes the concentration of the relation at one of its native definitions.
+ *
+ * Returns: the concentration at the native definition.
+ */
+
+static gdouble _nc_halo_mass_summary_threshold (NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble z);
+static gdouble _nc_halo_mass_summary_convert_residual (gdouble lnM, gpointer params);
+static gdouble _nc_halo_mass_summary_checked_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
+
+/* The state of one conversion from a native mass definition */
+typedef struct _NcHaloMassSummaryConvert
+{
+  NcHaloMassSummary *hms;
+  NcHICosmo *cosmo;
+  NcHaloDensityProfile *dp;
+  NcHaloMassSummaryMassDef mdef_native;
+  gdouble Delta_native;
+  gdouble z;
+  gdouble ratio;
+  gdouble lnM;
+  gdouble c;
+} NcHaloMassSummaryConvert;
+
+/* Width in ln M of the final bracket of the native mass, a relative tolerance in the mass */
+#define NC_HALO_MASS_SUMMARY_CONVERT_RELTOL (1.0e-13)
+#define NC_HALO_MASS_SUMMARY_CONVERT_MAX_ITER (200)
+/* Largest number of factors of 2 between the mass and the native mass */
+#define NC_HALO_MASS_SUMMARY_CONVERT_MAX_STEPS (10)
+
+/**
+ * nc_halo_mass_summary_concentration_at_mass:
  * @hms: a #NcHaloMassSummary
  * @cosmo: a #NcHICosmo
  * @M: halo mass $M_\Delta$ in the mass definition of @hms $\left[M_\odot\right]$
  * @z: redshift
  *
- * Computes the concentration $c_\Delta$ of a halo of mass @M at redshift @z. A
- * mass-concentration relation evaluates its relation at @M; #NcHaloCMParam returns its
- * concentration parameter for every @M. The mass of @hms, nc_halo_mass_summary_mass(),
- * is not used.
+ * Computes the concentration $c_\Delta$ of a halo of mass @M at redshift @z, in the mass
+ * definition of @hms. A mass-concentration relation evaluates its relation at @M;
+ * #NcHaloCMParam returns its concentration parameter for every @M. The mass of @hms,
+ * nc_halo_mass_summary_mass(), is not used.
+ *
+ * When the relation is not calibrated at the mass definition of @hms, the concentration
+ * is converted from a native definition of the relation, with the mass function of the
+ * density profile that @hms is attached to. It is an error when that conversion is needed
+ * and @hms is attached to no profile, and when the relation gives a native concentration
+ * that is not finite and positive. The root solver of the conversion is kept by @hms:
+ * calls on the same object must not run concurrently. See
+ * <a href="../../theory/nc/lss/halo/halo_density_profile.html">Halo Density Profiles</a>.
  *
  * Returns: the concentration $c_\Delta(M, z)$.
  */
 gdouble
 nc_halo_mass_summary_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
 {
-  return NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->concentration_at_mass (hms, cosmo, M, z);
+  NcHaloMassSummaryPrivate * const self = nc_halo_mass_summary_get_instance_private (hms);
+  NcHaloMassSummaryClass *klass         = NC_HALO_MASS_SUMMARY_GET_CLASS (hms);
+  NcHaloMassSummaryMassDef mdef_native;
+  gdouble Delta_native;
+
+  klass->native_def (hms, self->mdef, self->Delta, &mdef_native, &Delta_native);
+
+  if ((mdef_native == self->mdef) && ((self->mdef == NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) || (Delta_native == self->Delta)))
+    return _nc_halo_mass_summary_checked_concentration (hms, cosmo, mdef_native, Delta_native, M, z);
+
+  /*
+   * The native mass M_n whose halo has the mass M at the definition of hms: the root in
+   * ln M_n of _nc_halo_mass_summary_convert_residual(). The residual at M_n = M has the
+   * sign of the logarithm of the density ratio with the sign reversed, so the bracket
+   * moves from M by factors of 2 in one direction.
+   */
+  {
+    NcmModel *host           = ncm_model_peek_host (NCM_MODEL (hms));
+    gsl_root_fsolver *solver = self->convert_solver;
+    NcHaloMassSummaryConvert conv;
+    gsl_function F;
+    gdouble lnM_lo, lnM_hi, res;
+    gint status, iter = 0;
+    guint steps = 0;
+
+    if (host == NULL)
+      g_error ("nc_halo_mass_summary_concentration_at_mass: `%s' has no relation at its mass definition and is attached to no "
+               "density profile; the conversion from a native definition needs the mass function of the profile.",
+               G_OBJECT_TYPE_NAME (hms));
+
+    conv.hms          = hms;
+    conv.cosmo        = cosmo;
+    conv.dp           = NC_HALO_DENSITY_PROFILE (host);
+    conv.mdef_native  = mdef_native;
+    conv.Delta_native = Delta_native;
+    conv.z            = z;
+    conv.ratio        = _nc_halo_mass_summary_threshold (cosmo, self->mdef, self->Delta, z) / _nc_halo_mass_summary_threshold (cosmo, mdef_native, Delta_native, z);
+    conv.lnM          = log (M);
+    conv.c            = 0.0;
+
+    lnM_lo = conv.lnM;
+    lnM_hi = conv.lnM;
+    res    = _nc_halo_mass_summary_convert_residual (conv.lnM, &conv);
+
+    while (TRUE)
+    {
+      gdouble res_new;
+
+      if (res == 0.0)
+        return conv.c;
+
+      if (++steps > NC_HALO_MASS_SUMMARY_CONVERT_MAX_STEPS)
+        g_error ("nc_halo_mass_summary_concentration_at_mass: no native mass within a factor %g of M = %g at z = %g.",
+                 exp (NC_HALO_MASS_SUMMARY_CONVERT_MAX_STEPS * M_LN2), M, z);
+
+      if (res > 0.0)
+        lnM_lo -= M_LN2;
+      else
+        lnM_hi += M_LN2;
+
+      res_new = _nc_halo_mass_summary_convert_residual ((res > 0.0) ? lnM_lo : lnM_hi, &conv);
+
+      if (res_new * res <= 0.0)
+        break;
+
+      if (res > 0.0)
+        lnM_hi = lnM_lo;
+      else
+        lnM_lo = lnM_hi;
+    }
+
+    F.function = &_nc_halo_mass_summary_convert_residual;
+    F.params   = &conv;
+
+    status = gsl_root_fsolver_set (solver, &F, lnM_lo, lnM_hi);
+
+    /* LCOV_EXCL_START */
+    if (status != GSL_SUCCESS)
+      g_error ("nc_halo_mass_summary_concentration_at_mass: root search failed for M = %g and z = %g: %s.",
+               M, z, gsl_strerror (status));
+
+    /* LCOV_EXCL_STOP */
+
+    do {
+      status = gsl_root_fsolver_iterate (solver);
+
+      /* LCOV_EXCL_START */
+      if (status != GSL_SUCCESS)
+        g_error ("nc_halo_mass_summary_concentration_at_mass: root search failed for M = %g and z = %g: %s.",
+                 M, z, gsl_strerror (status));
+
+      /* LCOV_EXCL_STOP */
+
+      lnM_lo = gsl_root_fsolver_x_lower (solver);
+      lnM_hi = gsl_root_fsolver_x_upper (solver);
+      status = gsl_root_test_interval (lnM_lo, lnM_hi, NC_HALO_MASS_SUMMARY_CONVERT_RELTOL, 0.0);
+    } while ((status == GSL_CONTINUE) && (++iter < NC_HALO_MASS_SUMMARY_CONVERT_MAX_ITER));
+
+    /* LCOV_EXCL_START */
+    if (status != GSL_SUCCESS)
+      g_error ("nc_halo_mass_summary_concentration_at_mass: root search did not converge for M = %g and z = %g.", M, z);
+
+    /* LCOV_EXCL_STOP */
+
+    _nc_halo_mass_summary_convert_residual (gsl_root_fsolver_root (solver), &conv);
+
+    /* LCOV_EXCL_START */
+    if (!gsl_finite (conv.c))
+      g_error ("nc_halo_mass_summary_concentration_at_mass: non-finite concentration for M = %g and z = %g.", M, z);
+
+    /* LCOV_EXCL_STOP */
+
+    return conv.c;
+  }
+}
+
+/*
+ * ln M_n + ln [m (c') / m (c)] - ln M for the native mass M_n = exp (lnM): c is the native
+ * concentration at M_n, c' its conversion to the definition of the summary, and m the
+ * mass function of the profile, so the first two terms are the logarithm of the mass of
+ * the same halo at that definition. Leaves c' in conv->c.
+ */
+static gdouble
+_nc_halo_mass_summary_convert_residual (gdouble lnM, gpointer params)
+{
+  NcHaloMassSummaryConvert *conv = (NcHaloMassSummaryConvert *) params;
+  const gdouble c                = _nc_halo_mass_summary_checked_concentration (conv->hms, conv->cosmo, conv->mdef_native, conv->Delta_native, exp (lnM), conv->z);
+
+  conv->c = nc_halo_density_profile_convert_concentration (conv->dp, c, conv->ratio);
+
+  return lnM + log (nc_halo_density_profile_eval_dl_spher_mass (conv->dp, conv->c) / nc_halo_density_profile_eval_dl_spher_mass (conv->dp, c)) - conv->lnM;
+}
+
+/* The concentration of the relation of hms at its native definition; aborts unless it is finite and positive */
+static gdouble
+_nc_halo_mass_summary_checked_concentration (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
+{
+  const gdouble c = NC_HALO_MASS_SUMMARY_GET_CLASS (hms)->concentration_native (hms, cosmo, mdef, Delta, M, z);
+
+  if (!gsl_finite (c) || !(c > 0.0))
+    g_error ("nc_halo_mass_summary_concentration_at_mass: `%s' gives the concentration c = %g at M = %g and z = %g; "
+             "it must be finite and positive.", G_OBJECT_TYPE_NAME (hms), c, M, z);
+
+  return c;
 }
 
 #define _VIRIAL_DELTA(x) (18.0 * M_PI * M_PI + 82.0 * (x) - 39.0 * (x) * (x))
@@ -443,15 +671,26 @@ nc_halo_mass_summary_Delta_rho_bg (NcHaloMassSummary *hms, NcHICosmo *cosmo, con
 {
   NcHaloMassSummaryPrivate * const self = nc_halo_mass_summary_get_instance_private (hms);
 
-  switch (self->mdef)
+  return _nc_halo_mass_summary_threshold (cosmo, self->mdef, self->Delta, z);
+}
+
+/*
+ * The density threshold of a mass definition at redshift z, in solar masses per Mpc^3:
+ * Delta rho_m (z) for mean, Delta rho_crit (z) for critical and Delta_vir (z) rho_crit (z)
+ * for virial, where Delta is not used.
+ */
+static gdouble
+_nc_halo_mass_summary_threshold (NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble z)
+{
+  switch (mdef)
   {
     case NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN:
 
-      return self->Delta * ncm_c_crit_mass_density_h2_solar_mass_Mpc3 () * nc_hicosmo_h2 (cosmo) * nc_hicosmo_E2Omega_m (cosmo, z);
+      return Delta * ncm_c_crit_mass_density_h2_solar_mass_Mpc3 () * nc_hicosmo_h2 (cosmo) * nc_hicosmo_E2Omega_m (cosmo, z);
 
     case NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL:
 
-      return self->Delta * ncm_c_crit_mass_density_h2_solar_mass_Mpc3 () * nc_hicosmo_h2 (cosmo) * nc_hicosmo_E2 (cosmo, z);
+      return Delta * ncm_c_crit_mass_density_h2_solar_mass_Mpc3 () * nc_hicosmo_h2 (cosmo) * nc_hicosmo_E2 (cosmo, z);
 
     case NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL:
     {

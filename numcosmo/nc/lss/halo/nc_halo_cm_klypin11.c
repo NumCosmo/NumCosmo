@@ -81,7 +81,7 @@ _nc_halo_cm_klypin11_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_klypin11_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_klypin11_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
+static gdouble _nc_halo_cm_klypin11_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_klypin11_class_init (NcHaloCMKlypin11Class *klass)
@@ -121,8 +121,8 @@ nc_halo_cm_klypin11_class_init (NcHaloCMKlypin11Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_klypin11_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_klypin11_concentration_at_mass;
+  hms_class->mass                 = &_nc_halo_cm_klypin11_mass;
+  hms_class->concentration_native = &_nc_halo_cm_klypin11_concentration_native;
 }
 
 static gdouble
@@ -134,7 +134,7 @@ _nc_halo_cm_klypin11_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_cm_klypin11_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
+_nc_halo_cm_klypin11_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
 {
   gdouble h = nc_hicosmo_h (cosmo);
 

@@ -167,6 +167,13 @@ static const TestNcHaloDensityProfileFourierTable test_fourier_einasto_a035_tabl
   test_fourier_einasto_a035_points, G_N_ELEMENTS (test_fourier_einasto_a035_points), "alpha", 0.35, TEST_FOURIER_EINASTO_RELTOL, FALSE
 };
 
+/*
+ * 1000 times the tolerance 1e-13 of the root search of the conversion; largest relative
+ * differences measured in the conversion tests over 25 seeds: 6.3e-13 in the equation and
+ * in the inverse conversion, 2.4e-13 against the NFW equation solved in the test.
+ */
+#define TEST_CONVERT_RELTOL (1.0e-10)
+
 void test_nc_halo_density_profile_nfw_new (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_nfw_eval_density (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_nfw_scale_radius (TestNcHaloDensityProfile *test, gconstpointer pdata);
@@ -181,6 +188,14 @@ void test_nc_halo_density_profile_eval_dl_fourier (TestNcHaloDensityProfile *tes
 void test_nc_halo_density_profile_eval_dl_fourier_truth (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_eval_fourier (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_einasto_eval_dl_fourier_bound (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_convert_concentration (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_nfw_convert_concentration (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_convert_concentration_invalid (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_convert_concentration_invalid_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_convert_concentration_no_root (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_convert_concentration_no_root_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_convert_concentration_not_finite (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_convert_concentration_not_finite_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_free (TestNcHaloDensityProfile *test, gconstpointer pdata);
 
 gint
@@ -279,6 +294,47 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/density_profile/einasto/eval_dl_fourier/bound", TestNcHaloDensityProfile, NULL,
               &test_nc_halo_density_profile_einasto_new,
               &test_nc_halo_density_profile_einasto_eval_dl_fourier_bound,
+              &test_nc_halo_density_profile_free);
+
+  g_test_add ("/nc/density_profile/nfw/convert_concentration", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_convert_concentration,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/hernquist/convert_concentration", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_hernquist_new,
+              &test_nc_halo_density_profile_convert_concentration,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/einasto/convert_concentration", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_einasto_new,
+              &test_nc_halo_density_profile_convert_concentration,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/convert_concentration/closed_form", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_nfw_convert_concentration,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/convert_concentration/invalid", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_convert_concentration_invalid,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/convert_concentration/invalid/subprocess", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_convert_concentration_invalid_subprocess,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/convert_concentration/no_root", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_convert_concentration_no_root,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/convert_concentration/no_root/subprocess", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_convert_concentration_no_root_subprocess,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/convert_concentration/not_finite", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_convert_concentration_not_finite,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/convert_concentration/not_finite/subprocess", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_convert_concentration_not_finite_subprocess,
               &test_nc_halo_density_profile_free);
 
   g_test_run ();
@@ -591,5 +647,116 @@ test_nc_halo_density_profile_einasto_eval_dl_fourier_bound (TestNcHaloDensityPro
     g_assert_cmpfloat (one_m_u, >=, -TEST_FOURIER_BOUND_ABSTOL);
     g_assert_cmpfloat (one_m_u, <=, y * y / 6.0 + TEST_FOURIER_BOUND_ABSTOL);
   }
+}
+
+/*
+ * The converted concentration c' satisfies m (c') / c'^3 = ratio m (c) / c^3 with the mass
+ * function m of the profile, a lower density threshold gives a larger concentration, the
+ * conversion by 1 / ratio returns c, and a ratio of 1 returns c unchanged.
+ */
+void
+test_nc_halo_density_profile_convert_concentration (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  NcHaloDensityProfile *dp = test->dp;
+  gint np                  = 10;
+  gint i;
+
+  do {
+    for (i = 0; i < test->ntests; i++)
+    {
+      const gdouble c       = exp (g_test_rand_double_range (log (0.5), log (50.0)));
+      const gdouble ratio   = exp (g_test_rand_double_range (log (0.05), log (20.0)));
+      const gdouble c_new   = nc_halo_density_profile_convert_concentration (dp, c, ratio);
+      const gdouble c_back  = nc_halo_density_profile_convert_concentration (dp, c_new, 1.0 / ratio);
+      const gdouble rho     = nc_halo_density_profile_eval_dl_spher_mass (dp, c) / gsl_pow_3 (c);
+      const gdouble rho_new = nc_halo_density_profile_eval_dl_spher_mass (dp, c_new) / gsl_pow_3 (c_new);
+
+      ncm_assert_cmpdouble_e (rho_new, ==, ratio * rho, TEST_CONVERT_RELTOL, 0.0);
+      ncm_assert_cmpdouble_e (c_back, ==, c, TEST_CONVERT_RELTOL, 0.0);
+      g_assert_true ((ratio < 1.0) == (c_new > c));
+      g_assert_cmpfloat (nc_halo_density_profile_convert_concentration (dp, c, 1.0), ==, c);
+    }
+  } while ((test->rng_params != NULL) && test->rng_params (test) && np--);
+}
+
+/* The mean density of the NFW profile inside x, [ln (1 + x) - x / (1 + x)] / x^3 */
+static gdouble
+_test_nc_halo_density_profile_nfw_mean_density (const gdouble x)
+{
+  return (log1p (x) - x / (1.0 + x)) / gsl_pow_3 (x);
+}
+
+/* The NFW conversion against its equation solved here by bisection in ln c' */
+void
+test_nc_halo_density_profile_nfw_convert_concentration (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  NcHaloDensityProfile *dp = test->dp;
+  gint i;
+
+  for (i = 0; i < test->ntests; i++)
+  {
+    const gdouble c      = exp (g_test_rand_double_range (log (0.5), log (50.0)));
+    const gdouble ratio  = exp (g_test_rand_double_range (log (0.05), log (20.0)));
+    const gdouble target = ratio * _test_nc_halo_density_profile_nfw_mean_density (c);
+    gdouble lnx_lo       = log (c) - 10.0;
+    gdouble lnx_hi       = log (c) + 10.0;
+    gint j;
+
+    for (j = 0; j < 100; j++)
+    {
+      const gdouble lnx = 0.5 * (lnx_lo + lnx_hi);
+
+      if (_test_nc_halo_density_profile_nfw_mean_density (exp (lnx)) > target)
+        lnx_lo = lnx;
+      else
+        lnx_hi = lnx;
+    }
+
+    ncm_assert_cmpdouble_e (nc_halo_density_profile_convert_concentration (dp, c, ratio), ==, exp (0.5 * (lnx_lo + lnx_hi)), TEST_CONVERT_RELTOL, 0.0);
+  }
+}
+
+void
+test_nc_halo_density_profile_convert_concentration_invalid (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  g_test_trap_subprocess ("/nc/density_profile/nfw/convert_concentration/invalid/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*must be positive*");
+}
+
+void
+test_nc_halo_density_profile_convert_concentration_invalid_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  nc_halo_density_profile_convert_concentration (test->dp, 4.0, 0.0);
+}
+
+void
+test_nc_halo_density_profile_convert_concentration_no_root (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  g_test_trap_subprocess ("/nc/density_profile/nfw/convert_concentration/no_root/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*no concentration within a factor*");
+}
+
+/* The NFW mean density grows as 1 / (2 x) toward the center: the ratio 1e30 needs c' near 1e-30 c */
+void
+test_nc_halo_density_profile_convert_concentration_no_root_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  nc_halo_density_profile_convert_concentration (test->dp, 4.0, 1.0e30);
+}
+
+void
+test_nc_halo_density_profile_convert_concentration_not_finite (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  g_test_trap_subprocess ("/nc/density_profile/nfw/convert_concentration/not_finite/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*is not finite and positive*");
+}
+
+/* c^3 overflows for c = 1e200, so the mean density inside c evaluates to zero */
+void
+test_nc_halo_density_profile_convert_concentration_not_finite_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  nc_halo_density_profile_convert_concentration (test->dp, 1.0e200, 0.5);
 }
 
