@@ -90,16 +90,16 @@ evaluations everywhere.
 
 ## An aliased run
 
-The library met an aliased run in one of its own splines. `NcPowspecMLTransfer` builds the
-linear matter power spectrum from the Eisenstein-Hu transfer function and interpolates
-$\ln P(k)$ in $\ln k$ with `ncm_spline_set_func()`. The transfer function is a fitting
-formula with a term proportional to $\sin(k\tilde{s})/(k\tilde{s})$, where $\tilde{s}$ is a
-length set by the cosmological parameters (see the [Eisenstein--Hu Transfer
+The linear matter power spectrum built from the Eisenstein-Hu transfer function gives an
+aliased run when $\ln P(k)$ is interpolated in $\ln k$ with `ncm_spline_set_func()`. The
+wavenumber $k$ of this section is the argument of the transfer function, in
+$h\,\mathrm{Mpc}^{-1}$. The transfer function is a fitting formula with a term proportional
+to $\sin(k\tilde{s})/(k\tilde{s})$, where $\tilde{s}$ is a length set by the cosmological
+parameters (see the [Eisenstein--Hu Transfer
 Function](../../nc/powspec/transfer_func_eh.qmd)). So $\ln P(k)$ is a smooth function plus
 an oscillation of period $2\pi/\tilde{s}$ in $k$ whose amplitude decreases with $k$ as a
-power law and never vanishes: $1.4 \times 10^{-10}$ of $|\ln P|$ at
-$k = 17\,\mathrm{Mpc}^{-1}$, where the period is $3.5 \times 10^{-3}$ in $\ln k$, and
-$4.7 \times 10^{-13}$ at $k = 100$.
+power law and never vanishes: $1.2 \times 10^{-10}$ of $|\ln P|$ at $k = 17$, where the
+period is $3.5 \times 10^{-3}$ in $\ln k$, and $4.7 \times 10^{-13}$ at $k = 100$.
 
 The spline was requested at $\delta = 10^{-13}$, so above $k = 10$ the oscillation was
 above the tolerance and had to be resolved. The rounds did not resolve it. Bisection in
@@ -114,13 +114,13 @@ tolerance.
 
 This is the run the spread along equal widths is for. The width comparison flags the two
 ends of the run, where the mesh changes; their midpoints fail, the failure flags the run,
-and the next round tests all of it. The request is now $\delta = 10^{-9}$, where the
-oscillation is below the tolerance over the whole range, since the fitting formula is not
-accurate to $10^{-13}$ in the first place.
+and the next round tests all of it. A request of $\delta = 10^{-9}$ leaves the oscillation
+below the tolerance above $k = 10$, and the fitting formula is not accurate to $10^{-13}$ in
+the first place.
 
 ```{python}
 #| label: fig-eh-alias
-#| fig-cap: "The oscillation of $\\ln P(k)$ about its smooth part near $k = 17\\,\\mathrm{Mpc}^{-1}$, the smooth part removed by a cubic fit over the window. The points are samples one period apart, as the rounds leave them in an aliased run: the knots of the intervals two periods wide (filled) and their tested midpoints (open). All of them see the oscillation at the same phase, so the spline through the knots agrees with $f$ at every tested point while the oscillation between them, $2.4 \\times 10^{-9}$ in amplitude against a tolerance of $1.8 \\times 10^{-12}$, is missed."
+#| fig-cap: "The oscillation of $\\ln P(k)$ about its smooth part near $k = 17\\,h\\,\\mathrm{Mpc}^{-1}$, the smooth part removed by a cubic fit over the window. The points are samples one period apart, as the rounds leave them in an aliased run: the knots of the intervals two periods wide (filled) and their tested midpoints (open). All of them see the oscillation at the same phase, so the spline through the knots agrees with $f$ at every tested point while the oscillation between them, $2.1 \\times 10^{-9}$ in amplitude against a tolerance of $1.8 \\times 10^{-12}$, is missed."
 #| code-fold: true
 cosmo = Nc.HICosmoDEXcdm(reion=Nc.HIReionCamb(), prim=Nc.HIPrimPowerLaw())
 cosmo.omega_x2omega_k()
@@ -130,7 +130,7 @@ tf.prepare(cosmo)
 
 
 def ln_p(lnk):
-    """ln(k^0.96 T_EH(k)^2) at ln k."""
+    """ln(k^0.96 T_EH(k)^2) at ln k, k in h / Mpc."""
     k = math.exp(lnk)
     return math.log(k**0.96 * tf.eval(cosmo, k) ** 2)
 
@@ -146,7 +146,7 @@ fig, ax = plt.subplots(figsize=(6.4, 3.4))
 ax.plot(x - x0, y - smooth, color="C0", lw=1.0, label=r"$\ln P$ minus its smooth part")
 ax.plot(samples[::2] - x0, resid[::2], "o", color="C1", ms=7, label="knots")
 ax.plot(samples[1::2] - x0, resid[1::2], "o", mfc="white", mec="C1", ms=7, label="tested midpoints")
-ax.set_xlabel(r"$\ln(k / 17\,\mathrm{Mpc}^{-1})$")
+ax.set_xlabel(r"$\ln(k / 17\,h\,\mathrm{Mpc}^{-1})$")
 ax.set_ylabel("oscillation")
 ax.legend(loc="lower left", fontsize=9)
 plt.show()
