@@ -22,11 +22,14 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+
 /*
- * Minor contributions:
+ * Contributions:
  * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
  * - nc_halo_density_profile_eval_dl_fourier, nc_halo_density_profile_eval_fourier,
  *   nc_halo_density_profile_eval_numint_dl_fourier: the truncated Fourier transform.
+ * - nc_halo_density_profile_convert_concentration: the conversion of a concentration between
+ *   mass definitions, with its root solver.
  */
 
 /**
@@ -79,6 +82,8 @@
 #include "ncm/specfunc/ncm_sbessel_integrator_levin.h"
 #include "ncm/core/ncm_memory_pool.h"
 #include "nc/lss/halo/nc_halo_mass_summary.h"
+#include <gsl/gsl_errno.h>
+#include <gsl/gsl_roots.h>
 
 typedef struct _NcHaloDensityProfilePrivate
 {
@@ -93,6 +98,7 @@ typedef struct _NcHaloDensityProfilePrivate
   NcmSpline *dl_2d_density_s;
   NcmSpline *dl_cyl_mass_s;
   NcmSBesselIntegrator *fourier_sbi;
+  gsl_root_fsolver *convert_solver;
   gdouble rho_s0;
   gdouble r_s0;
 } NcHaloDensityProfilePrivate;
@@ -131,6 +137,7 @@ nc_halo_density_profile_init (NcHaloDensityProfile *dp)
   self->dl_2d_density_s     = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
   self->dl_cyl_mass_s       = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
   self->fourier_sbi         = NULL;
+  self->convert_solver      = gsl_root_fsolver_alloc (gsl_root_fsolver_brent);
   self->rho_s0              = 0.0;
   self->r_s0                = 0.0;
 
@@ -205,6 +212,11 @@ _nc_halo_density_profile_dispose (GObject *object)
 static void
 _nc_halo_density_profile_finalize (GObject *object)
 {
+  NcHaloDensityProfile *dp                 = NC_HALO_DENSITY_PROFILE (object);
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  gsl_root_fsolver_free (self->convert_solver);
+
   /* Chain up : end */
   G_OBJECT_CLASS (nc_halo_density_profile_parent_class)->finalize (object);
 }
@@ -799,6 +811,131 @@ gdouble
 nc_halo_density_profile_eval_dl_2d_density (NcHaloDensityProfile *dp, const gdouble X)
 {
   return NC_HALO_DENSITY_PROFILE_GET_CLASS (dp)->eval_dl_2d_density (dp, X);
+}
+
+/* The state of one conversion: the profile and the target value of m (x) / x^3 */
+typedef struct _NcHaloDensityProfileConvert
+{
+  NcHaloDensityProfile *dp;
+  gdouble target;
+} NcHaloDensityProfileConvert;
+
+static gdouble _nc_halo_density_profile_convert_residual (gdouble lnx, gpointer params);
+
+/* Width in ln c of the final bracket, a relative tolerance in c, and the limits of the search */
+#define NC_HALO_DENSITY_PROFILE_CONVERT_RELTOL (1.0e-13)
+#define NC_HALO_DENSITY_PROFILE_CONVERT_MAX_ITER (200)
+#define NC_HALO_DENSITY_PROFILE_CONVERT_MAX_STEPS (20)
+
+/**
+ * nc_halo_density_profile_convert_concentration:
+ * @dp: a #NcHaloDensityProfile
+ * @c: concentration $c > 0$ at a mass definition
+ * @ratio: density threshold of the new mass definition divided by that of the current one
+ *
+ * Computes the concentration $c'$ of the same halo at another mass definition: the root
+ * of $m (c') / c'^3 = \mathrm{ratio}\; m (c) / c^3$, with $m (x)$ the mass function
+ * nc_halo_density_profile_eval_dl_spher_mass(). The mass at the new definition is
+ * $M' = M\, m (c') / m (c)$. It is an error when @c or @ratio is not positive and when no
+ * root is found within a factor $2^{20}$ of @c. The root solver is kept by @dp: calls on
+ * the same object must not run concurrently. See
+ * <a href="../../theory/nc/lss/halo/halo_density_profile.html">Halo Density Profiles</a>.
+ *
+ * Returns: the concentration $c'$.
+ */
+gdouble
+nc_halo_density_profile_convert_concentration (NcHaloDensityProfile *dp, const gdouble c, const gdouble ratio)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+  gsl_root_fsolver *solver                 = self->convert_solver;
+  NcHaloDensityProfileConvert conv;
+  gsl_function F;
+  gdouble lnx_lo, lnx_hi, res;
+  gint status, iter = 0;
+  guint steps = 0;
+
+  if (!(c > 0.0) || !(ratio > 0.0))
+    g_error ("nc_halo_density_profile_convert_concentration: the concentration c = %g and the density ratio %g must be positive.", c, ratio);
+
+  if (ratio == 1.0)
+    return c;
+
+  conv.dp     = dp;
+  conv.target = ratio * nc_halo_density_profile_eval_dl_spher_mass (dp, c) / (c * c * c);
+
+  if (!gsl_finite (conv.target) || !(conv.target > 0.0))
+    g_error ("nc_halo_density_profile_convert_concentration: the mean density inside c = %g times the density ratio %g is not finite and positive.", c, ratio);
+
+  /* The mean density decreases outward: a lower threshold is reached at a larger c */
+  lnx_lo = log (c);
+  lnx_hi = lnx_lo;
+
+  do {
+    if (++steps > NC_HALO_DENSITY_PROFILE_CONVERT_MAX_STEPS)
+      g_error ("nc_halo_density_profile_convert_concentration: no concentration within a factor %g of c = %g for the density ratio %g.",
+               exp (NC_HALO_DENSITY_PROFILE_CONVERT_MAX_STEPS * M_LN2), c, ratio);
+
+    if (ratio < 1.0)
+    {
+      lnx_lo  = lnx_hi;
+      lnx_hi += M_LN2;
+      res     = _nc_halo_density_profile_convert_residual (lnx_hi, &conv);
+    }
+    else
+    {
+      lnx_hi  = lnx_lo;
+      lnx_lo -= M_LN2;
+      res     = -_nc_halo_density_profile_convert_residual (lnx_lo, &conv);
+    }
+
+    if (!gsl_finite (res))
+      g_error ("nc_halo_density_profile_convert_concentration: non-finite mean density while bracketing c = %g for the density ratio %g.", c, ratio);
+  } while (res > 0.0);
+
+  F.function = &_nc_halo_density_profile_convert_residual;
+  F.params   = &conv;
+
+  status = gsl_root_fsolver_set (solver, &F, lnx_lo, lnx_hi);
+
+  /* LCOV_EXCL_START */
+  if (status != GSL_SUCCESS)
+    g_error ("nc_halo_density_profile_convert_concentration: root search failed for c = %g and the density ratio %g: %s.",
+             c, ratio, gsl_strerror (status));
+
+  /* LCOV_EXCL_STOP */
+
+  do {
+    status = gsl_root_fsolver_iterate (solver);
+
+    /* LCOV_EXCL_START */
+    if (status != GSL_SUCCESS)
+      g_error ("nc_halo_density_profile_convert_concentration: root search failed for c = %g and the density ratio %g: %s.",
+               c, ratio, gsl_strerror (status));
+
+    /* LCOV_EXCL_STOP */
+
+    lnx_lo = gsl_root_fsolver_x_lower (solver);
+    lnx_hi = gsl_root_fsolver_x_upper (solver);
+    status = gsl_root_test_interval (lnx_lo, lnx_hi, NC_HALO_DENSITY_PROFILE_CONVERT_RELTOL, 0.0);
+  } while ((status == GSL_CONTINUE) && (++iter < NC_HALO_DENSITY_PROFILE_CONVERT_MAX_ITER));
+
+  /* LCOV_EXCL_START */
+  if (status != GSL_SUCCESS)
+    g_error ("nc_halo_density_profile_convert_concentration: root search did not converge for c = %g and the density ratio %g.", c, ratio);
+
+  /* LCOV_EXCL_STOP */
+
+  return exp (gsl_root_fsolver_root (solver));
+}
+
+/* The mean density inside x r_s in units that cancel, m (x) / x^3, minus the target value */
+static gdouble
+_nc_halo_density_profile_convert_residual (gdouble lnx, gpointer params)
+{
+  NcHaloDensityProfileConvert *conv = (NcHaloDensityProfileConvert *) params;
+  const gdouble x                   = exp (lnx);
+
+  return nc_halo_density_profile_eval_dl_spher_mass (conv->dp, x) / (x * x * x) - conv->target;
 }
 
 /**

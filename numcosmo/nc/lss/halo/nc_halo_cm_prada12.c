@@ -22,6 +22,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - native_def and concentration_native: the native mass definitions of the relation.
+ */
+
 /**
  * NcHaloCMPrada12
  *
@@ -29,6 +35,10 @@
  *
  * This class implements the Prada et al. (2012) concentration-mass relation
  * [Prada et al. (2012)](https://arxiv.org/abs/1104.5130).
+ *
+ * The native mass definition is $\Delta = 200$ times the critical density. At any other
+ * definition the concentration is converted from it, see
+ * nc_halo_mass_summary_concentration_at_mass().
  *
  */
 
@@ -44,11 +54,6 @@
 
 typedef struct _NcHaloCMPrada12Private
 {
-  gdouble Delta;
-  NcHaloMassSummaryMassDef mdef;
-
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-
   NcHaloMassFunction *mfp;
 } NcHaloCMPrada12Private;
 
@@ -74,10 +79,7 @@ nc_halo_cm_prada12_init (NcHaloCMPrada12 *hcmp)
 {
   NcHaloCMPrada12Private * const self = nc_halo_cm_prada12_get_instance_private (hcmp);
 
-  self->Delta         = 0.0;
-  self->mdef          = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
-  self->mfp           = NULL;
-  self->concentration = NULL;
+  self->mfp = NULL;
 }
 
 static void
@@ -137,9 +139,8 @@ _nc_halo_cm_prada12_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_prada12_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_prada12_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-static void _nc_halo_cm_prada12_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
-static void _nc_halo_cm_prada12_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
+static void _nc_halo_cm_prada12_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+static gdouble _nc_halo_cm_prada12_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_prada12_class_init (NcHaloCMPrada12Class *klass)
@@ -194,10 +195,9 @@ nc_halo_cm_prada12_class_init (NcHaloCMPrada12Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_prada12_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_prada12_concentration_at_mass;
-  hms_class->set_Delta             = &_nc_halo_cm_prada12_set_Delta;
-  hms_class->set_mdef              = &_nc_halo_cm_prada12_set_mdef;
+  hms_class->mass                 = &_nc_halo_cm_prada12_mass;
+  hms_class->native_def           = &_nc_halo_cm_prada12_native_def;
+  hms_class->concentration_native = &_nc_halo_cm_prada12_concentration_native;
 }
 
 static gdouble
@@ -206,28 +206,6 @@ _nc_halo_cm_prada12_mass (NcHaloMassSummary *hms)
   NcHaloCMPrada12 *hcmp = NC_HALO_CM_PRADA12 (hms);
 
   return exp10 (LOG10M_DELTA);
-}
-
-static gdouble
-_nc_halo_cm_prada12_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
-{
-  NcHaloCMPrada12 *hcmp               = NC_HALO_CM_PRADA12 (hms);
-  NcHaloCMPrada12Private * const self = nc_halo_cm_prada12_get_instance_private (hcmp);
-
-  return self->concentration (hms, cosmo, M, z);
-}
-
-static void
-_nc_halo_cm_prada12_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
-{
-  NcHaloCMPrada12 *hcmp               = NC_HALO_CM_PRADA12 (hms);
-  NcHaloCMPrada12Private * const self = nc_halo_cm_prada12_get_instance_private (hcmp);
-
-  if (self->mdef < NC_HALO_MASS_SUMMARY_MASS_DEF_LEN)
-    if ((self->mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL) || (Delta != 200.0))
-      g_error ("Prada12 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL AND Delta must be 200.0");
-
-  self->Delta = Delta;
 }
 
 static gdouble
@@ -271,27 +249,18 @@ _nc_halo_cm_prada12_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *c
   }
 }
 
+/* Native definition: 200 times the critical density */
 static void
-_nc_halo_cm_prada12_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef)
+_nc_halo_cm_prada12_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
 {
-  NcHaloCMPrada12 *hcmp               = NC_HALO_CM_PRADA12 (hms);
-  NcHaloCMPrada12Private * const self = nc_halo_cm_prada12_get_instance_private (hcmp);
+  *mdef_native  = NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL;
+  *Delta_native = 200.0;
+}
 
-  if (self->Delta != 0.0)
-    if ((mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL) || (self->Delta != 200.0))
-      g_error ("Prada12 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL and Delta must be 200.0");
-
-  self->mdef = mdef;
-
-  switch (mdef)
-  {
-    case NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL:
-      self->concentration = _nc_halo_cm_prada12_concentration_critical;
-      break;
-
-    default:                   /* LCOV_EXCL_LINE */
-      g_assert_not_reached (); /* LCOV_EXCL_LINE */
-  }
+static gdouble
+_nc_halo_cm_prada12_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
+{
+  return _nc_halo_cm_prada12_concentration_critical (hms, cosmo, M, z);
 }
 
 /**

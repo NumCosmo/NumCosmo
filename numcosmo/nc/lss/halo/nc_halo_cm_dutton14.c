@@ -22,6 +22,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - native_def and concentration_native: the native mass definitions of the relation.
+ */
+
 /**
  * NcHaloCMDutton14
  *
@@ -29,6 +35,11 @@
  *
  * This class implements the Dutton and Macciò (2014) concentration-mass relation
  * [Dutton and Macciò (2014)](https://arxiv.org/abs/1402.7073).
+ *
+ * The native mass definitions are $\Delta = 200$ times the critical density and the
+ * virial definition. At any other definition the concentration is converted from
+ * $\Delta = 200$ times the critical density, see
+ * nc_halo_mass_summary_concentration_at_mass().
  *
  */
 
@@ -44,10 +55,7 @@
 
 typedef struct _NcHaloCMDutton14Private
 {
-  gdouble Delta;
-  NcHaloMassSummaryMassDef mdef;
-
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
+  gint placeholder;
 } NcHaloCMDutton14Private;
 
 struct _NcHaloCMDutton14
@@ -69,12 +77,6 @@ G_DEFINE_TYPE_WITH_PRIVATE (NcHaloCMDutton14, nc_halo_cm_dutton14, NC_TYPE_HALO_
 static void
 nc_halo_cm_dutton14_init (NcHaloCMDutton14 *hcmdm)
 {
-  NcHaloCMDutton14Private * const self = nc_halo_cm_dutton14_get_instance_private (hcmdm);
-
-  self->Delta = 0.0;
-  self->mdef  = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
-
-  self->concentration = NULL;
 }
 
 static void
@@ -91,9 +93,8 @@ _nc_halo_cm_dutton14_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_dutton14_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_dutton14_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-static void _nc_halo_cm_dutton14_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
-static void _nc_halo_cm_dutton14_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
+static void _nc_halo_cm_dutton14_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+static gdouble _nc_halo_cm_dutton14_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_dutton14_class_init (NcHaloCMDutton14Class *klass)
@@ -133,10 +134,9 @@ nc_halo_cm_dutton14_class_init (NcHaloCMDutton14Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_dutton14_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_dutton14_concentration_at_mass;
-  hms_class->set_Delta             = &_nc_halo_cm_dutton14_set_Delta;
-  hms_class->set_mdef              = &_nc_halo_cm_dutton14_set_mdef;
+  hms_class->mass                 = &_nc_halo_cm_dutton14_mass;
+  hms_class->native_def           = &_nc_halo_cm_dutton14_native_def;
+  hms_class->concentration_native = &_nc_halo_cm_dutton14_concentration_native;
 }
 
 static gdouble
@@ -145,28 +145,6 @@ _nc_halo_cm_dutton14_mass (NcHaloMassSummary *hms)
   NcHaloCMDutton14 *hcmdm = NC_HALO_CM_DUTTON14 (hms);
 
   return exp10 (LOG10M_DELTA);
-}
-
-static gdouble
-_nc_halo_cm_dutton14_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
-{
-  NcHaloCMDutton14 *hcmdm              = NC_HALO_CM_DUTTON14 (hms);
-  NcHaloCMDutton14Private * const self = nc_halo_cm_dutton14_get_instance_private (hcmdm);
-
-  return self->concentration (hms, cosmo, M, z);
-}
-
-static void
-_nc_halo_cm_dutton14_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
-{
-  NcHaloCMDutton14 *hcmdm              = NC_HALO_CM_DUTTON14 (hms);
-  NcHaloCMDutton14Private * const self = nc_halo_cm_dutton14_get_instance_private (hcmdm);
-
-  if (self->mdef < NC_HALO_MASS_SUMMARY_MASS_DEF_LEN)
-    if (((self->mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) && (Delta != 200.0)) || (self->mdef == NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN))
-      g_error ("Dutton14 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL or Delta must be 200.0 critical");
-
-  self->Delta = Delta;
 }
 
 static gdouble
@@ -195,30 +173,31 @@ _nc_halo_cm_dutton14_concentration_virial (NcHaloMassSummary *hms, NcHICosmo *co
   return pow (10, logc);
 }
 
+/* Native definitions: 200 times the critical density, and virial */
 static void
-_nc_halo_cm_dutton14_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef)
+_nc_halo_cm_dutton14_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
 {
-  NcHaloCMDutton14 *hcmdm              = NC_HALO_CM_DUTTON14 (hms);
-  NcHaloCMDutton14Private * const self = nc_halo_cm_dutton14_get_instance_private (hcmdm);
+  *mdef_native  = (mdef == NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) ? NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL : NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL;
+  *Delta_native = (mdef == NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) ? Delta : 200.0;
+}
 
-  if (self->Delta != 0.0)
-    if (((mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) && (self->Delta != 200.0)) || (mdef == NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN))
-      g_error ("Dutton14 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL or Delta must be 200.0 critical");
-
-  self->mdef = mdef;
-
+static gdouble
+_nc_halo_cm_dutton14_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
+{
   switch (mdef)
   {
     case NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL:
-      self->concentration = _nc_halo_cm_dutton14_concentration_critical;
-      break;
+
+      return _nc_halo_cm_dutton14_concentration_critical (hms, cosmo, M, z);
 
     case NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL:
-      self->concentration = _nc_halo_cm_dutton14_concentration_virial;
-      break;
+
+      return _nc_halo_cm_dutton14_concentration_virial (hms, cosmo, M, z);
 
     default:                   /* LCOV_EXCL_LINE */
       g_assert_not_reached (); /* LCOV_EXCL_LINE */
+
+      return 0.0; /* LCOV_EXCL_LINE */
   }
 }
 

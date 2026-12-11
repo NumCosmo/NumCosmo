@@ -21,6 +21,12 @@
  * You should have received a copy of the GNU General Public License along
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
+
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - native_def and concentration_native: the native mass definitions of the relation.
+ */
 /**
  * NcHaloCMBhattacharya13
  *
@@ -31,6 +37,11 @@
  * Valid mass range: $M \in [2 \times 10^{12},\, 2 \times 10^{15}]\, M_\odot/h$,
  * with $M_\mathrm{max} = 2 \times 10^{14}\, M_\odot/h$ for $z > 0.5$ and
  * $M_\mathrm{max} = 10^{14}\, M_\odot/h$ for $z > 1.5$.
+ *
+ * The native mass definitions are $\Delta = 200$ times the mean density, $\Delta = 200$
+ * times the critical density, and the virial definition. At another $\Delta$ the
+ * concentration is converted from $\Delta = 200$ of the same density, see
+ * nc_halo_mass_summary_concentration_at_mass().
  */
 
 #ifdef HAVE_CONFIG_H
@@ -45,12 +56,8 @@
 
 typedef struct _NcHaloCMBhattacharya13Private
 {
-  gdouble Delta;
-  NcHaloMassSummaryMassDef mdef;
   NcHaloMassFunction *mfp;
   NcGrowthFunc *gf;
-
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 } NcHaloCMBhattacharya13Private;
 
 struct _NcHaloCMBhattacharya13
@@ -76,11 +83,8 @@ nc_halo_cm_bhattacharya13_init (NcHaloCMBhattacharya13 *hcmb)
 {
   NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmb);
 
-  self->Delta         = 0.0;
-  self->mdef          = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
-  self->mfp           = NULL;
-  self->gf            = NULL;
-  self->concentration = NULL;
+  self->mfp = NULL;
+  self->gf  = NULL;
 }
 
 static void
@@ -149,9 +153,8 @@ _nc_halo_cm_bhattacharya13_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_bhattacharya13_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_bhattacharya13_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-static void _nc_halo_cm_bhattacharya13_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
-static void _nc_halo_cm_bhattacharya13_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
+static void _nc_halo_cm_bhattacharya13_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+static gdouble _nc_halo_cm_bhattacharya13_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_bhattacharya13_class_init (NcHaloCMBhattacharya13Class *klass)
@@ -223,10 +226,9 @@ nc_halo_cm_bhattacharya13_class_init (NcHaloCMBhattacharya13Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_bhattacharya13_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_bhattacharya13_concentration_at_mass;
-  hms_class->set_Delta             = &_nc_halo_cm_bhattacharya13_set_Delta;
-  hms_class->set_mdef              = &_nc_halo_cm_bhattacharya13_set_mdef;
+  hms_class->mass                 = &_nc_halo_cm_bhattacharya13_mass;
+  hms_class->native_def           = &_nc_halo_cm_bhattacharya13_native_def;
+  hms_class->concentration_native = &_nc_halo_cm_bhattacharya13_concentration_native;
 }
 
 static gdouble
@@ -235,28 +237,6 @@ _nc_halo_cm_bhattacharya13_mass (NcHaloMassSummary *hms)
   NcHaloCMBhattacharya13 *hcmb = NC_HALO_CM_BHATTACHARYA13 (hms);
 
   return exp10 (LOG10M_DELTA);
-}
-
-static gdouble
-_nc_halo_cm_bhattacharya13_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
-{
-  NcHaloCMBhattacharya13 *hcmb               = NC_HALO_CM_BHATTACHARYA13 (hms);
-  NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmb);
-
-  return self->concentration (hms, cosmo, M, z);
-}
-
-static void
-_nc_halo_cm_bhattacharya13_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
-{
-  NcHaloCMBhattacharya13 *hcmb               = NC_HALO_CM_BHATTACHARYA13 (hms);
-  NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmb);
-
-  if (self->mdef < NC_HALO_MASS_SUMMARY_MASS_DEF_LEN)
-    if ((self->mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) && (Delta != 200.0))
-      g_error ("Bhattacharya13 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL or Delta must be 200.0 (mean and critical)");
-
-  self->Delta = Delta;
 }
 
 static gdouble
@@ -310,34 +290,35 @@ _nc_halo_cm_bhattacharya13_concentration_virial (NcHaloMassSummary *hms, NcHICos
   return 7.7 * pow (D, 0.90) * pow (nu, -0.29);
 }
 
+/* Native definitions: 200 times the mean or the critical density, and virial */
 static void
-_nc_halo_cm_bhattacharya13_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef)
+_nc_halo_cm_bhattacharya13_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
 {
-  NcHaloCMBhattacharya13 *hcmd               = NC_HALO_CM_BHATTACHARYA13 (hms);
-  NcHaloCMBhattacharya13Private * const self = nc_halo_cm_bhattacharya13_get_instance_private (hcmd);
+  *mdef_native  = mdef;
+  *Delta_native = (mdef == NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) ? Delta : 200.0;
+}
 
-  if (self->Delta != 0.0)
-    if ((mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL) && (self->Delta != 200.0))
-      g_error ("Bhattacharya13 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL or Delta must be 200.0 (mean and critical)");
-
-  self->mdef = mdef;
-
+static gdouble
+_nc_halo_cm_bhattacharya13_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
+{
   switch (mdef)
   {
     case NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN:
-      self->concentration = _nc_halo_cm_bhattacharya13_concentration_mean;
-      break;
+
+      return _nc_halo_cm_bhattacharya13_concentration_mean (hms, cosmo, M, z);
 
     case NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL:
-      self->concentration = _nc_halo_cm_bhattacharya13_concentration_critical;
-      break;
+
+      return _nc_halo_cm_bhattacharya13_concentration_critical (hms, cosmo, M, z);
 
     case NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL:
-      self->concentration = _nc_halo_cm_bhattacharya13_concentration_virial;
-      break;
+
+      return _nc_halo_cm_bhattacharya13_concentration_virial (hms, cosmo, M, z);
 
     default:                   /* LCOV_EXCL_LINE */
       g_assert_not_reached (); /* LCOV_EXCL_LINE */
+
+      return 0.0; /* LCOV_EXCL_LINE */
   }
 }
 

@@ -4,10 +4,13 @@
  *  Thu Oct 10 14:12:27 2024
  *  Copyright  2024  Mariana Penna-Lima
  *  <pennalima@unb.br>
+ *  Copyright  2026  Sandro Dias Pinto Vitenti
+ *  <vitenti@uel.br>
  ****************************************************************************/
 /*
  * nc_halo_mass_summary.h
  * Copyright (C) 2024 Mariana Penna-Lima <pennalima@unb.br>
+ * Copyright (C) 2026 Sandro Dias Pinto Vitenti <vitenti@uel.br>
  *
  * numcosmo is free software: you can redistribute it and/or modify it
  * under the terms of the GNU General Public License as published by the
@@ -61,18 +64,27 @@ typedef enum _NcHaloMassSummaryMassDef /*< prefix=NC_HALO_MASS_SUMMARY_MASS_DEF 
   NC_HALO_MASS_SUMMARY_MASS_DEF_LEN, /*< skip >*/
 } NcHaloMassSummaryMassDef;
 
+/**
+ * NcHaloMassSummaryClass:
+ * @mass: returns the mass of the summary, in solar masses.
+ * @native_def: gets the native definition that serves a requested mass definition.
+ * @concentration_native: returns the concentration at a native definition.
+ *
+ * The virtual function table for #NcHaloMassSummary.
+ */
 struct _NcHaloMassSummaryClass
 {
   /*< private >*/
   NcmModelClass parent_class;
 
+  /*< public >*/
   gdouble (*mass) (NcHaloMassSummary *hms);
-  gdouble (*concentration_at_mass) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-  void (*set_Delta) (NcHaloMassSummary *hms, const gdouble Delta);
-  void (*set_mdef) (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef);
+  void (*native_def) (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+  gdouble (*concentration_native) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
+  /*< private >*/
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[14];
+  gpointer padding[15];
 };
 
 NCM_MSET_MODEL_DECLARE_ID (nc_halo_mass_summary);

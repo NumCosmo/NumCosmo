@@ -23,6 +23,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - concentration_native: the class method of the concentration.
+ */
+
 /**
  * NcHaloCMParam:
  *
@@ -84,7 +90,7 @@ _nc_halo_cm_param_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_param_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_param_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
+static gdouble _nc_halo_cm_param_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_param_class_init (NcHaloCMParamClass *klass)
@@ -142,8 +148,8 @@ nc_halo_cm_param_class_init (NcHaloCMParamClass *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_param_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_param_concentration_at_mass;
+  hms_class->mass                 = &_nc_halo_cm_param_mass;
+  hms_class->concentration_native = &_nc_halo_cm_param_concentration_native;
 }
 
 static gdouble
@@ -155,7 +161,7 @@ _nc_halo_cm_param_mass (NcHaloMassSummary *hms)
 }
 
 static gdouble
-_nc_halo_cm_param_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
+_nc_halo_cm_param_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
 {
   NcHaloCMParam *hcmp = NC_HALO_CM_PARAM (hms);
 

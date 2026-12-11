@@ -22,11 +22,27 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Minor contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - native_def and concentration_native: the native mass definitions of the relation.
+ * - The error when the parameter nu_min of the relation is not positive.
+ */
+
 /**
  * NcHaloCMDiemer15:
  *
  * Class defining the Diemer & Kravtsov (2015) concentration-mass relation
  * [Diemer and Kravtsov (2015)](https://arxiv.org/abs/1407.4730).
+ *
+ * The native mass definition is $\Delta = 200$ times the critical density. At any other
+ * definition the concentration is converted from it, see
+ * nc_halo_mass_summary_concentration_at_mass().
+ *
+ * It is an error when the logarithmic slope $n$ of the linear matter power spectrum at
+ * $k_R = 2\pi/R$, with $R$ the Lagrangian radius of the halo mass, is at most
+ * $-7.28/1.56 \approx -4.67$; there the parameter $\nu_\mathrm{min} = 7.28 + 1.56\,n$ of
+ * the relation is not positive.
  *
  */
 
@@ -44,12 +60,8 @@
 
 typedef struct _NcHaloCMDiemer15Private
 {
-  gdouble Delta;
-  NcHaloMassSummaryMassDef mdef;
   NcHaloMassFunction *mfp;
   NcmPowspec *powspec;
-
-  gdouble (*concentration) (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
 } NcHaloCMDiemer15Private;
 
 struct _NcHaloCMDiemer15
@@ -76,12 +88,8 @@ nc_halo_cm_diemer15_init (NcHaloCMDiemer15 *hcmdk)
   NcTransferFunc *tf                   = nc_transfer_func_eh_no_baryon_new ();
   NcPowspecMLTransfer *ps_mlt          = nc_powspec_ml_transfer_new (tf);
 
-  self->Delta   = 0.0;
-  self->mdef    = NC_HALO_MASS_SUMMARY_MASS_DEF_LEN;
   self->mfp     = NULL;
   self->powspec = NCM_POWSPEC (ps_mlt);
-
-  self->concentration = NULL;
 
   nc_transfer_func_free (tf);
 }
@@ -106,9 +114,8 @@ _nc_halo_cm_diemer15_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_diemer15_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_diemer15_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
-static void _nc_halo_cm_diemer15_set_Delta (NcHaloMassSummary *hms, gdouble Delta);
-static void _nc_halo_cm_diemer15_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef);
+static void _nc_halo_cm_diemer15_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+static gdouble _nc_halo_cm_diemer15_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 _nc_halo_cm_diemer15_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
@@ -202,10 +209,9 @@ nc_halo_cm_diemer15_class_init (NcHaloCMDiemer15Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_diemer15_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_diemer15_concentration_at_mass;
-  hms_class->set_Delta             = &_nc_halo_cm_diemer15_set_Delta;
-  hms_class->set_mdef              = &_nc_halo_cm_diemer15_set_mdef;
+  hms_class->mass                 = &_nc_halo_cm_diemer15_mass;
+  hms_class->native_def           = &_nc_halo_cm_diemer15_native_def;
+  hms_class->concentration_native = &_nc_halo_cm_diemer15_concentration_native;
 }
 
 static gdouble
@@ -214,28 +220,6 @@ _nc_halo_cm_diemer15_mass (NcHaloMassSummary *hms)
   NcHaloCMDiemer15 *hcmdk = NC_HALO_CM_DIEMER15 (hms);
 
   return exp10 (LOG10M_DELTA);
-}
-
-static gdouble
-_nc_halo_cm_diemer15_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
-{
-  NcHaloCMDiemer15 *hcmdk              = NC_HALO_CM_DIEMER15 (hms);
-  NcHaloCMDiemer15Private * const self = nc_halo_cm_diemer15_get_instance_private (hcmdk);
-
-  return self->concentration (hms, cosmo, M, z);
-}
-
-static void
-_nc_halo_cm_diemer15_set_Delta (NcHaloMassSummary *hms, gdouble Delta)
-{
-  NcHaloCMDiemer15 *hcmdk              = NC_HALO_CM_DIEMER15 (hms);
-  NcHaloCMDiemer15Private * const self = nc_halo_cm_diemer15_get_instance_private (hcmdk);
-
-  if (self->mdef < NC_HALO_MASS_SUMMARY_MASS_DEF_LEN)
-    if ((self->mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL) || (Delta != 200.0))
-      g_error ("Diemer15 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL and Delta must be 200.0");
-
-  self->Delta = Delta;
 }
 
 static gdouble
@@ -258,40 +242,35 @@ _nc_halo_cm_diemer15_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *
   nc_halo_mass_function_prepare_if_needed (self->mfp, cosmo);
   ncm_powspec_prepare_if_needed (self->powspec, NCM_MODEL (cosmo));
 
-  const gdouble lnM       = log (M);
-  const gdouble sigma     = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
-  const gdouble R         = exp (nc_halo_mass_function_lnM_to_lnR (self->mfp, cosmo, lnM));
-  const gdouble kappa     = 1.0; /* TODO: colossus uses kappa = 1.0 but paper uses kappa = 0.69 (original parameters) */
-  const gdouble k_R       = 2.0 * M_PI * kappa / R;
-  const gdouble dlnk_dlnk = _dlnpk_dlnk (hms, cosmo, z, k_R);
-  const gdouble cmin      = 6.58 + 1.27 * dlnk_dlnk;
-  const gdouble nmin      = 7.28 + 1.56 * dlnk_dlnk;
-  const gdouble nu        = 1.686 / sigma;
+  const gdouble lnM   = log (M);
+  const gdouble sigma = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
+  const gdouble R     = exp (nc_halo_mass_function_lnM_to_lnR (self->mfp, cosmo, lnM));
+  const gdouble kappa = 1.0; /* TODO: colossus uses kappa = 1.0 but paper uses kappa = 0.69 (original parameters) */
+  const gdouble k_R   = 2.0 * M_PI * kappa / R;
+  const gdouble n     = _dlnpk_dlnk (hms, cosmo, z, k_R);
+  const gdouble cmin  = 6.58 + 1.27 * n;
+  const gdouble nmin  = 7.28 + 1.56 * n;
+  const gdouble nu    = 1.686 / sigma;
+
+  if (!(nmin > 0.0))
+    g_error ("nc_halo_cm_diemer15: the slope n = %g of P(k) at k_R = %g / Mpc gives nu_min = %g <= 0 "
+             "for M = %g and z = %g; the relation needs n > -4.67.", n, k_R, nmin, M, z);
 
   return cmin * 0.5 * (pow ((nmin / nu), 1.08) + pow (nu / nmin, 1.77));
 }
 
+/* Native definition: 200 times the critical density */
 static void
-_nc_halo_cm_diemer15_set_mdef (NcHaloMassSummary *hms, NcHaloMassSummaryMassDef mdef)
+_nc_halo_cm_diemer15_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
 {
-  NcHaloCMDiemer15 *hcmdk              = NC_HALO_CM_DIEMER15 (hms);
-  NcHaloCMDiemer15Private * const self = nc_halo_cm_diemer15_get_instance_private (hcmdk);
+  *mdef_native  = NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL;
+  *Delta_native = 200.0;
+}
 
-  if (self->Delta != 0.0)
-    if ((mdef != NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL) || (self->Delta != 200.0))
-      g_error ("Diemer15 concentration: mdef must be NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL and Delta must be 200.0");
-
-  self->mdef = mdef;
-
-  switch (mdef)
-  {
-    case NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL:
-      self->concentration = _nc_halo_cm_diemer15_concentration_critical;
-      break;
-
-    default:                   /* LCOV_EXCL_LINE */
-      g_assert_not_reached (); /* LCOV_EXCL_LINE */
-  }
+static gdouble
+_nc_halo_cm_diemer15_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
+{
+  return _nc_halo_cm_diemer15_concentration_critical (hms, cosmo, M, z);
 }
 
 /**

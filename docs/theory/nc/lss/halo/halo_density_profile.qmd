@@ -69,6 +69,52 @@ where $\rho_{s0}$, like $r_{s0}$, is the redshift-independent part. A subclass m
 provide $I_{x^2\hat\rho}$ in closed form; otherwise it is integrated numerically
 from $\hat\rho$.
 
+### Conversion between Mass Definitions
+
+A halo with a given profile has one pair $(\rho_s,\,r_s)$, while its mass and its
+concentration depend on the mass definition, through the threshold
+$\Delta\,\rho_\mathrm{bg}$. The mean density inside the radius $x\,r_s$ is
+$3\rho_s\,I_{x^2\hat\rho}(x)/x^3$, and at $x = c_\Delta$ it equals
+$\Delta\,\rho_\mathrm{bg}$. The concentration $c'$ and the mass $M'$ of the same halo at a
+second definition, with the threshold $\Delta'\,\rho'_\mathrm{bg}$ at the same redshift,
+therefore satisfy
+$$
+\frac{I_{x^2\hat\rho}(c')}{c'^3} = \varrho\,\frac{I_{x^2\hat\rho}(c_\Delta)}{c_\Delta^3},
+\qquad
+M' = M_\Delta\,\frac{I_{x^2\hat\rho}(c')}{I_{x^2\hat\rho}(c_\Delta)},
+$$
+where $\varrho \equiv \Delta'\,\rho'_\mathrm{bg} / (\Delta\,\rho_\mathrm{bg})$ is the ratio
+of the two thresholds. For a density that decreases with the radius, the mean density
+inside $x\,r_s$ decreases with $x$: the root $c'$ is then unique, and a lower threshold
+gives a larger concentration and a larger mass.
+
+The root is searched in $\ln c'$. The bracket starts at $c_\Delta$ and moves by factors of
+2, toward larger $c'$ when $\varrho < 1$ and toward smaller $c'$ otherwise, and Brent's
+method reduces it to a width of $10^{-13}$ in $\ln c'$. It is an error when $c_\Delta$ or
+$\varrho$ is not positive, when the mean density is not finite, and when no root is found
+within a factor $2^{20}$ of $c_\Delta$. The function
+[[numcosmo|nc_halo_density_profile_convert_concentration]] implements the conversion.
+
+A mass--concentration relation is calibrated at one or more mass definitions, its native
+definitions. When the definition of a [[numcosmo|NcHaloMassSummary]] is not native to its
+relation, the concentration at a mass $M'$ of that definition is obtained from the
+relation at a native definition, $c_\mathrm{n}(M_\mathrm{n})$. The native mass
+$M_\mathrm{n}$ of the halo is the root of
+$$
+\ln M_\mathrm{n} + \ln\frac{I_{x^2\hat\rho}(c')}{I_{x^2\hat\rho}(c_\mathrm{n}(M_\mathrm{n}))} = \ln M',
+$$
+where $c'$ is the conversion of $c_\mathrm{n}(M_\mathrm{n})$ with $\varrho$ the threshold of
+the summary divided by the native one, and the concentration returned is $c'$ at the root.
+The thresholds are $\Delta\,\rho_m(z)$ for the mean definition,
+$\Delta\,\rho_\mathrm{crit}(z)$ for the critical one, and
+$\Delta_\mathrm{Vir}(z)\,\rho_\mathrm{crit}(z)$ for the virial one, with the virial
+overdensity $\Delta_\mathrm{Vir}(z)$ given in [[numcosmo|NcHaloMassSummaryMassDef]]. The
+root is searched in $\ln M_\mathrm{n}$: the bracket starts at $M'$ and moves by factors of
+2, up to $2^{10}$, and Brent's method reduces it to a width of $10^{-13}$. The function
+$I_{x^2\hat\rho}$ is that of the profile the summary is attached to; a summary that is
+attached to no profile and whose definition is not native is an error. The function
+[[numcosmo|nc_halo_mass_summary_concentration_at_mass]] implements this search.
+
 ## Projected Quantities
 
 The line-of-sight projection of the profile yields the surface mass density
@@ -303,3 +349,6 @@ subclasses [[numcosmo|NcHaloDensityProfileNFW]],
 - scale parameters: [[numcosmo|nc_halo_density_profile_r_s]],
   [[numcosmo|nc_halo_density_profile_rho_s]],
   [[numcosmo|nc_halo_density_profile_r_s_rho_s]]
+- conversion between mass definitions:
+  [[numcosmo|nc_halo_density_profile_convert_concentration]],
+  [[numcosmo|nc_halo_mass_summary_concentration_at_mass]]

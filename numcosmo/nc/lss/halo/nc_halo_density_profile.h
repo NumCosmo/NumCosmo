@@ -23,6 +23,15 @@
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+/*
+ * Contributions:
+ * Sandro Dias Pinto Vitenti <vitenti@uel.br> (2026)
+ * - nc_halo_density_profile_eval_dl_fourier, nc_halo_density_profile_eval_fourier,
+ *   nc_halo_density_profile_eval_numint_dl_fourier: the truncated Fourier transform.
+ * - nc_halo_density_profile_convert_concentration: the conversion of a concentration between
+ *   mass definitions, with its root solver.
+ */
+
 #ifndef _NC_HALO_DENSITY_PROFILE_H_
 #define _NC_HALO_DENSITY_PROFILE_H_
 
@@ -70,6 +79,7 @@ NcHaloMassSummary *nc_halo_density_profile_peek_mass_summary (NcHaloDensityProfi
 
 gdouble nc_halo_density_profile_eval_dl_density (NcHaloDensityProfile *dp, const gdouble x);
 gdouble nc_halo_density_profile_eval_dl_spher_mass (NcHaloDensityProfile *dp, const gdouble x);
+gdouble nc_halo_density_profile_convert_concentration (NcHaloDensityProfile *dp, const gdouble c, const gdouble ratio);
 gdouble nc_halo_density_profile_eval_dl_2d_density (NcHaloDensityProfile *dp, const gdouble X);
 gdouble nc_halo_density_profile_eval_dl_cyl_mass (NcHaloDensityProfile *dp, const gdouble X);
 gdouble nc_halo_density_profile_eval_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c);
