@@ -29,6 +29,10 @@
  * Class defining the Klypin et al. (2011) concentration-mass relation
  * [Klypin et al. (2011)](https://arxiv.org/abs/1002.3660).
  *
+ * The relation is a fit to virial masses, and virial is its native mass definition. For
+ * another definition the concentration is that of the same halo, converted from the native
+ * one, see <a href="../../theory/nc/lss/halo/halo_density_profile.html">Halo Density
+ * Profiles</a>.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -81,6 +85,7 @@ _nc_halo_cm_klypin11_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_klypin11_mass (NcHaloMassSummary *hms);
+static void _nc_halo_cm_klypin11_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
 static gdouble _nc_halo_cm_klypin11_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
@@ -122,6 +127,7 @@ nc_halo_cm_klypin11_class_init (NcHaloCMKlypin11Class *klass)
   ncm_model_class_check_params_info (model_class);
 
   hms_class->mass                 = &_nc_halo_cm_klypin11_mass;
+  hms_class->native_def           = &_nc_halo_cm_klypin11_native_def;
   hms_class->concentration_native = &_nc_halo_cm_klypin11_concentration_native;
 }
 
@@ -131,6 +137,14 @@ _nc_halo_cm_klypin11_mass (NcHaloMassSummary *hms)
   NcHaloCMKlypin11 *hcmk = NC_HALO_CM_KLYPIN11 (hms);
 
   return exp10 (LOG10M_DELTA);
+}
+
+/* Native definition: virial */
+static void
+_nc_halo_cm_klypin11_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
+{
+  *mdef_native  = NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL;
+  *Delta_native = Delta;
 }
 
 static gdouble

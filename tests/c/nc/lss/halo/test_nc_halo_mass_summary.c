@@ -192,6 +192,8 @@ static const TestNcHaloMassSummaryConvertCase test_convert_cases[] = {
   { "diemer15/critical_500", TEST_NC_HALO_MASS_SUMMARY_CM_DIEMER15, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 500.0, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0 },
   { "ludlow16/mean_200", TEST_NC_HALO_MASS_SUMMARY_CM_LUDLOW16, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0 },
   { "ludlow16/virial", TEST_NC_HALO_MASS_SUMMARY_CM_LUDLOW16, NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL, 200.0, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0 },
+  { "klypin11/critical_200", TEST_NC_HALO_MASS_SUMMARY_CM_KLYPIN11, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0, NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL, 200.0 },
+  { "klypin11/mean_200", TEST_NC_HALO_MASS_SUMMARY_CM_KLYPIN11, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0, NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL, 200.0 },
 };
 
 void test_nc_halo_mass_summary_new (TestNcHaloMassSummary *test, gconstpointer pdata);
@@ -388,8 +390,13 @@ test_nc_halo_mass_summary_new (TestNcHaloMassSummary *test, gconstpointer pdata)
   nc_hicosmo_de_omega_x2omega_k (NC_HICOSMO_DE (cosmo), NULL);
   ncm_model_param_set_by_name (NCM_MODEL (cosmo), "Omegak", 0.0, NULL);
 
+  /* Each relation at a native definition: 200 critical, and virial for Klypin11 */
   for (cm = 0; cm < TEST_NC_HALO_MASS_SUMMARY_CM_LEN; cm++)
-    g_ptr_array_add (test->hms_array, _test_nc_halo_mass_summary_cm_new (test, cm, mdef, 200.0));
+  {
+    const NcHaloMassSummaryMassDef mdef_cm = (cm == TEST_NC_HALO_MASS_SUMMARY_CM_KLYPIN11) ? NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL : mdef;
+
+    g_ptr_array_add (test->hms_array, _test_nc_halo_mass_summary_cm_new (test, cm, mdef_cm, 200.0));
+  }
 
   ncm_model_free (NCM_MODEL (reion));
   ncm_model_free (NCM_MODEL (prim));

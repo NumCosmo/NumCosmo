@@ -194,7 +194,13 @@ def test_halo_mass_summary_simple_basic(
     halo_mass_summary_simple: Nc.HaloMassSummary, cosmo: Nc.HICosmo
 ) -> None:
     """Test simple HaloMassSummary basic properties."""
-    assert halo_mass_summary_simple.concentration(cosmo, 0.0) > 0.0
+    # Klypin11 is native at the virial definition only, and a summary that is attached to
+    # no density profile has a concentration at its native definitions only.
+    if not (
+        isinstance(halo_mass_summary_simple, Nc.HaloCMKlypin11)
+        and halo_mass_summary_simple.props.mass_def != Nc.HaloMassSummaryMassDef.VIRIAL
+    ):
+        assert halo_mass_summary_simple.concentration(cosmo, 0.0) > 0.0
     assert halo_mass_summary_simple.mass() > 0.0
     assert halo_mass_summary_simple.Delta(cosmo, 0.0) > 0.0
     assert halo_mass_summary_simple.Delta(cosmo, 1.0) > 0.0
