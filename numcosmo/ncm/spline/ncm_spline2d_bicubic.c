@@ -282,29 +282,14 @@ _ncm_spline2d_bicubic_free (NcmSpline2dBicubic *s2dbc)
   }
 }
 
+/* The internal splines reference the knots and the matrix of the last set: rebuild them at every set */
 static void
 _ncm_spline2d_bicubic_reset (NcmSpline2d *s2d)
 {
   NcmSpline2dBicubic *s2dbc = NCM_SPLINE2D_BICUBIC (s2d);
-  NcmMatrix *zm             = ncm_spline2d_peek_zm (s2d);
-  const gboolean init       = ncm_spline2d_is_init (s2d);
 
-  if (init)
-  {
-    NcmVector *z_y_xv = ncm_spline_peek_xv (s2dbc->z_y);
-    NcmVector *z_x_xv = ncm_spline_peek_xv (s2dbc->z_x);
-
-    if ((ncm_matrix_nrows (zm) != ncm_vector_len (z_y_xv)) ||
-        (ncm_matrix_ncols (zm) != ncm_vector_len (z_x_xv)))
-    {
-      _ncm_spline2d_bicubic_free (s2dbc);
-      _ncm_spline2d_bicubic_alloc (s2dbc);
-    }
-  }
-  else
-  {
-    _ncm_spline2d_bicubic_alloc (s2dbc);
-  }
+  _ncm_spline2d_bicubic_free (s2dbc);
+  _ncm_spline2d_bicubic_alloc (s2dbc);
 }
 
 static void

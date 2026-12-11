@@ -77,6 +77,8 @@ void ncm_powspec_filter_set_zf (NcmPowspecFilter *psf, gdouble zf);
 
 void ncm_powspec_filter_require_zi (NcmPowspecFilter *psf, gdouble zi);
 void ncm_powspec_filter_require_zf (NcmPowspecFilter *psf, gdouble zf);
+void ncm_powspec_filter_require_kmin (NcmPowspecFilter *psf, gdouble kmin);
+void ncm_powspec_filter_require_kmax (NcmPowspecFilter *psf, gdouble kmax);
 
 void ncm_powspec_filter_set_nderivs (NcmPowspecFilter *psf, guint nderivs);
 void ncm_powspec_filter_require_nderivs (NcmPowspecFilter *psf, guint nderivs);
