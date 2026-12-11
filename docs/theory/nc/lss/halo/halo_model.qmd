@@ -208,7 +208,10 @@ is refined when its series does not pass the test of that page at $\epsilon$, an
 with errors of the size of $\epsilon$ do not pass it. Each panel stores the leading block
 of its coefficients, with the fraction $f = 0.9$ of that page, so the estimated error of
 a table is at most $1.9\, \epsilon$. A read outside the rectangle extrapolates the series
-of the nearest panel, without an error and outside the tolerance.
+of the nearest panel, without an error and outside the tolerance. The rectangle lies
+within the ranges of the linear power spectrum $P_\mathrm{lin}$ and of the variance
+computed from it; when it does not, those ranges are extended to contain it before the
+construction.
 
 The function `nc_halo_model_integrator_prepare()` implements the construction, on the
 rectangle of the properties `kmin`, `kmax`, `zi` and `zf`, and

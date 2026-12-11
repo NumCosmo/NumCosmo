@@ -34,9 +34,15 @@
  * added back in two parts. The tail of the mass function below the lower limit, estimated
  * from the slope of the weight in the lowest half decade, is placed in halos at the lower
  * limit. The rest of the mass is outside halos: it enters $I_1^1$ with the profile
- * transform $u = 1$ and does not enter $I_2^0$, so that $I_1^1 \to 1$ as $k \to 0$. The
- * cosmology and the halo density profile are arguments of the computation; no model is
- * kept.
+ * transform $u = 1$ and does not enter $I_2^0$, so that $I_1^1 \to 1$ as $k \to 0$.
+ *
+ * The components are given at construction: the linear matter power spectrum
+ * $P_\mathrm{lin}$, the mass function, whose variance uses $P_\mathrm{lin}$, and the bias,
+ * which uses that mass function. The halo model spectrum is
+ * $P = P_\mathrm{lin} (I_1^1)^2 + I_2^0$. The cosmology and the halo density profile are
+ * arguments of the computation; no model is kept. A copy made with #NcmSerialize keeps these
+ * links only with %NCM_SERIALIZE_OPT_KEEP_SHARED; with other options the copied components
+ * are distinct objects and the construction aborts.
  *
  * The integrals are available in two ways. nc_halo_model_integrator_eval() computes them
  * at given wavenumbers of one redshift. nc_halo_model_integrator_prepare() tabulates
@@ -71,6 +77,8 @@
 
 typedef struct _NcHaloModelIntegratorPrivate
 {
+  NcmPowspec *ps_lin;
+  NcHaloMassFunction *mfp;
   NcHaloBias *bias;
   gdouble reltol;
   /* One builder per number of rows: a builder reallocates its work space when that number changes */
@@ -178,6 +186,8 @@ typedef struct _NcHaloModelIntegratorTable
 enum
 {
   PROP_0,
+  PROP_POWSPEC,
+  PROP_MASS_FUNCTION,
   PROP_BIAS,
   PROP_RELTOL,
   PROP_ZI,
@@ -207,6 +217,8 @@ nc_halo_model_integrator_init (NcHaloModelIntegrator *hmi)
 {
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
 
+  self->ps_lin           = NULL;
+  self->mfp              = NULL;
   self->bias             = NULL;
   self->reltol           = 0.0;
   self->factors_builder  = NULL;
@@ -246,6 +258,12 @@ _nc_halo_model_integrator_set_property (GObject *object, guint prop_id, const GV
 
   switch (prop_id)
   {
+    case PROP_POWSPEC:
+      self->ps_lin = g_value_dup_object (value);
+      break;
+    case PROP_MASS_FUNCTION:
+      self->mfp = g_value_dup_object (value);
+      break;
     case PROP_BIAS:
       self->bias = g_value_dup_object (value);
       break;
@@ -280,6 +298,12 @@ _nc_halo_model_integrator_get_property (GObject *object, guint prop_id, GValue *
 
   switch (prop_id)
   {
+    case PROP_POWSPEC:
+      g_value_set_object (value, self->ps_lin);
+      break;
+    case PROP_MASS_FUNCTION:
+      g_value_set_object (value, self->mfp);
+      break;
     case PROP_BIAS:
       g_value_set_object (value, self->bias);
       break;
@@ -312,6 +336,17 @@ _nc_halo_model_integrator_constructed (GObject *object)
   {
     NcHaloModelIntegrator *hmi                = NC_HALO_MODEL_INTEGRATOR (object);
     NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+    if ((self->ps_lin == NULL) || (self->mfp == NULL) || (self->bias == NULL))
+      g_error ("nc_halo_model_integrator: the linear power spectrum, the mass function and the bias must all be set.");
+
+    if (nc_halo_bias_peek_mass_function (self->bias) != self->mfp)
+      g_error ("nc_halo_model_integrator: the bias `%s' uses another mass function than the one of the integrator.",
+               G_OBJECT_TYPE_NAME (self->bias));
+
+    if (ncm_powspec_filter_peek_powspec (nc_halo_mass_function_peek_psf (self->mfp)) != self->ps_lin)
+      g_error ("nc_halo_model_integrator: the variance of the mass function uses another power spectrum than "
+               "the linear power spectrum `%s' of the integrator.", G_OBJECT_TYPE_NAME (self->ps_lin));
 
     self->factors_builder  = ncm_spectral_panels_builder_new ();
     self->products_builder = ncm_spectral_panels_builder_new ();
@@ -347,6 +382,8 @@ _nc_halo_model_integrator_dispose (GObject *object)
   NcHaloModelIntegrator *hmi                = NC_HALO_MODEL_INTEGRATOR (object);
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
 
+  ncm_powspec_clear (&self->ps_lin);
+  nc_halo_mass_function_clear (&self->mfp);
   nc_halo_bias_clear (&self->bias);
   ncm_spectral_panels_builder_clear (&self->factors_builder);
   ncm_spectral_panels_builder_clear (&self->products_builder);
@@ -397,9 +434,36 @@ nc_halo_model_integrator_class_init (NcHaloModelIntegratorClass *klass)
   object_class->finalize     = &_nc_halo_model_integrator_finalize;
 
   /**
+   * NcHaloModelIntegrator:powspec:
+   *
+   * The linear matter power spectrum: the spectrum of the variance of
+   * #NcHaloModelIntegrator:mass-function. Its ranges bound those of the tables.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_POWSPEC,
+                                   g_param_spec_object ("powspec",
+                                                        NULL,
+                                                        "Linear matter power spectrum",
+                                                        NCM_TYPE_POWSPEC,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloModelIntegrator:mass-function:
+   *
+   * The halo mass function of the integrals.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_MASS_FUNCTION,
+                                   g_param_spec_object ("mass-function",
+                                                        NULL,
+                                                        "Halo mass function",
+                                                        NC_TYPE_HALO_MASS_FUNCTION,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
    * NcHaloModelIntegrator:bias:
    *
-   * The halo bias. Its mass function is the mass function of the integrals.
+   * The halo bias, which uses #NcHaloModelIntegrator:mass-function.
    */
   g_object_class_install_property (object_class,
                                    PROP_BIAS,
@@ -480,16 +544,22 @@ nc_halo_model_integrator_class_init (NcHaloModelIntegratorClass *klass)
 
 /**
  * nc_halo_model_integrator_new:
+ * @ps_lin: a #NcmPowspec
+ * @mfp: a #NcHaloMassFunction
  * @bias: a #NcHaloBias
  *
- * Creates a new #NcHaloModelIntegrator for the mass function of @bias.
+ * Creates a new #NcHaloModelIntegrator for the linear power spectrum @ps_lin, the mass
+ * function @mfp and the bias @bias. It is an error when @bias does not use @mfp, or when
+ * the variance of @mfp does not use @ps_lin.
  *
  * Returns: (transfer full): a new #NcHaloModelIntegrator.
  */
 NcHaloModelIntegrator *
-nc_halo_model_integrator_new (NcHaloBias *bias)
+nc_halo_model_integrator_new (NcmPowspec *ps_lin, NcHaloMassFunction *mfp, NcHaloBias *bias)
 {
   NcHaloModelIntegrator *hmi = g_object_new (NC_TYPE_HALO_MODEL_INTEGRATOR,
+                                             "powspec", ps_lin,
+                                             "mass-function", mfp,
                                              "bias", bias,
                                              NULL);
 
@@ -710,6 +780,34 @@ nc_halo_model_integrator_get_kmax (NcHaloModelIntegrator *hmi)
 }
 
 /**
+ * nc_halo_model_integrator_peek_powspec:
+ * @hmi: a #NcHaloModelIntegrator
+ *
+ * Returns: (transfer none): the linear matter power spectrum.
+ */
+NcmPowspec *
+nc_halo_model_integrator_peek_powspec (NcHaloModelIntegrator *hmi)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  return self->ps_lin;
+}
+
+/**
+ * nc_halo_model_integrator_peek_mass_function:
+ * @hmi: a #NcHaloModelIntegrator
+ *
+ * Returns: (transfer none): the halo mass function.
+ */
+NcHaloMassFunction *
+nc_halo_model_integrator_peek_mass_function (NcHaloModelIntegrator *hmi)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+
+  return self->mfp;
+}
+
+/**
  * nc_halo_model_integrator_peek_bias:
  * @hmi: a #NcHaloModelIntegrator
  *
@@ -776,8 +874,9 @@ nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcH
  * #NcHaloModelIntegrator:kmin to #NcHaloModelIntegrator:kmax and #NcHaloModelIntegrator:zi
  * to #NcHaloModelIntegrator:zf: $I_1^1$ to the relative tolerance
  * #NcHaloModelIntegrator:reltol and $\ln I_2^0$ to that value as an absolute tolerance.
- * The redshift range is required from the variance of the mass function, which is
- * prepared if needed. Each line of fixed redshift is computed as by
+ * The four ranges are required from the variance of the mass function and, through it,
+ * from #NcHaloModelIntegrator:powspec (ncm_powspec_filter_require_kmin() and the other
+ * three); the variance is prepared if needed. Each line of fixed redshift is computed as by
  * nc_halo_model_integrator_eval() at a tenth of the tolerance and serves both tables.
  *
  * It is an error when the ranges are empty or #NcHaloModelIntegrator:kmin is zero, when
@@ -788,7 +887,7 @@ void
 nc_halo_model_integrator_prepare (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp)
 {
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
-  NcHaloMassFunction *mfp                   = nc_halo_bias_peek_mass_function (self->bias);
+  NcHaloMassFunction *mfp                   = self->mfp;
   NcmPowspecFilter *psf                     = nc_halo_mass_function_peek_psf (mfp);
   NcHaloModelIntegratorTable tab            = {hmi, cosmo, dp, GSL_MAX (NC_HALO_MODEL_INTEGRATOR_LINE_FACTOR * self->reltol, GSL_DBL_EPSILON), FALSE};
   guint t;
@@ -799,6 +898,8 @@ nc_halo_model_integrator_prepare (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, 
 
   ncm_powspec_filter_require_zi (psf, self->zi);
   ncm_powspec_filter_require_zf (psf, self->zf);
+  ncm_powspec_filter_require_kmin (psf, self->kmin);
+  ncm_powspec_filter_require_kmax (psf, self->kmax);
   nc_halo_mass_function_prepare_if_needed (mfp, cosmo);
   /* The mass function does not reprepare its filter after a change of the filter's range */
   ncm_powspec_filter_prepare_if_needed (psf, NCM_MODEL (cosmo));
@@ -997,7 +1098,7 @@ static void
 _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, const gdouble reltol, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b)
 {
   NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
-  NcHaloMassFunction *mfp                   = nc_halo_bias_peek_mass_function (self->bias);
+  NcHaloMassFunction *mfp                   = self->mfp;
   NcHaloMassSummary *hms                    = nc_halo_density_profile_peek_mass_summary (dp);
   const gdouble block                       = NC_HALO_MODEL_INTEGRATOR_BLOCK;
   NcHaloModelIntegratorSums sums            = {0.0, 0.0, 0.0, 0.0, 0.0};

@@ -102,7 +102,9 @@ def fixture_setup() -> Iterator[HaloModelSetup]:
     ccl_hmf, _ = tinker08_pair("matter", MDef.MEAN, 200)
     bias_pair = tinker10_pair("matter", MDef.MEAN, 200)
     nc_hmf = Nc.HaloMassFunction.new(cosmology.dist, psf, bias_pair.nc_mulf)
-    nc_hmi = Nc.HaloModelIntegrator.new(bias_pair.nc_bias_new(nc_hmf))
+    nc_hmi = Nc.HaloModelIntegrator.new(
+        psf.peek_powspec(), nc_hmf, bias_pair.nc_bias_new(nc_hmf)
+    )
     nc_dp = Nc.HaloDensityProfileNFW.new(
         Nc.HaloCMDuffy08.new(Nc.HaloMassSummaryMassDef.MEAN, 200.0)
     )

@@ -20882,11 +20882,15 @@ class HaloModelIntegrator(GObject.Object):
     ::
 
         HaloModelIntegrator(**properties)
-        new(bias:NumCosmo.HaloBias) -> NumCosmo.HaloModelIntegrator
+        new(ps_lin:NumCosmoMath.Powspec, mfp:NumCosmo.HaloMassFunction, bias:NumCosmo.HaloBias) -> NumCosmo.HaloModelIntegrator
 
     Object NcHaloModelIntegrator
 
     Properties from NcHaloModelIntegrator:
+      powspec -> NcmPowspec: powspec
+        Linear matter power spectrum
+      mass-function -> NcHaloMassFunction: mass-function
+        Halo mass function
       bias -> NcHaloBias: bias
         Halo bias
       reltol -> gdouble: reltol
@@ -20908,6 +20912,8 @@ class HaloModelIntegrator(GObject.Object):
         bias: HaloBias
         kmax: float
         kmin: float
+        mass_function: HaloMassFunction
+        powspec: NumCosmoMath.Powspec
         reltol: float
         zf: float
         zi: float
@@ -20918,6 +20924,8 @@ class HaloModelIntegrator(GObject.Object):
         bias: HaloBias = ...,
         kmax: float = ...,
         kmin: float = ...,
+        mass_function: HaloMassFunction = ...,
+        powspec: NumCosmoMath.Powspec = ...,
         reltol: float = ...,
         zf: float = ...,
         zi: float = ...,
@@ -20943,8 +20951,12 @@ class HaloModelIntegrator(GObject.Object):
     def get_zf(self) -> float: ...
     def get_zi(self) -> float: ...
     @classmethod
-    def new(cls, bias: HaloBias) -> HaloModelIntegrator: ...
+    def new(
+        cls, ps_lin: NumCosmoMath.Powspec, mfp: HaloMassFunction, bias: HaloBias
+    ) -> HaloModelIntegrator: ...
     def peek_bias(self) -> HaloBias: ...
+    def peek_mass_function(self) -> HaloMassFunction: ...
+    def peek_powspec(self) -> NumCosmoMath.Powspec: ...
     def prepare(self, cosmo: HICosmo, dp: HaloDensityProfile) -> None: ...
     def prepare_if_needed(self, cosmo: HICosmo, dp: HaloDensityProfile) -> None: ...
     def ref(self) -> HaloModelIntegrator: ...
