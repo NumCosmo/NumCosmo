@@ -201,6 +201,8 @@ void test_nc_halo_mass_summary_native_invalid (TestNcHaloMassSummary *test, gcon
 void test_nc_halo_mass_summary_native_invalid_subprocess (TestNcHaloMassSummary *test, gconstpointer pdata);
 void test_nc_halo_mass_summary_convert_invalid (TestNcHaloMassSummary *test, gconstpointer pdata);
 void test_nc_halo_mass_summary_convert_invalid_subprocess (TestNcHaloMassSummary *test, gconstpointer pdata);
+void test_nc_halo_mass_summary_diemer15_slope (TestNcHaloMassSummary *test, gconstpointer pdata);
+void test_nc_halo_mass_summary_diemer15_slope_subprocess (TestNcHaloMassSummary *test, gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -266,6 +268,14 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/halo_mass_summary/convert/invalid/subprocess", TestNcHaloMassSummary, NULL,
               &test_nc_halo_mass_summary_new,
               &test_nc_halo_mass_summary_convert_invalid_subprocess,
+              &test_nc_halo_mass_summary_free);
+  g_test_add ("/nc/halo_mass_summary/diemer15/slope", TestNcHaloMassSummary, NULL,
+              &test_nc_halo_mass_summary_new,
+              &test_nc_halo_mass_summary_diemer15_slope,
+              &test_nc_halo_mass_summary_free);
+  g_test_add ("/nc/halo_mass_summary/diemer15/slope/subprocess", TestNcHaloMassSummary, NULL,
+              &test_nc_halo_mass_summary_new,
+              &test_nc_halo_mass_summary_diemer15_slope_subprocess,
               &test_nc_halo_mass_summary_free);
 
   g_test_run ();
@@ -636,5 +646,23 @@ test_nc_halo_mass_summary_convert_invalid_subprocess (TestNcHaloMassSummary *tes
 
   nc_halo_mass_summary_concentration_at_mass (hms, test->cosmo, 0.0, 0.5);
   nc_halo_density_profile_free (dp);
+}
+
+void
+test_nc_halo_mass_summary_diemer15_slope (TestNcHaloMassSummary *test, gconstpointer pdata)
+{
+  g_test_trap_subprocess ("/nc/halo_mass_summary/diemer15/slope/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*nc_halo_cm_diemer15: the slope n = *gives nu_min = *the relation needs n > -4.67*");
+}
+
+/* Diemer15 with n_s = -1.5: the slope of P (k) at k_R is below -4.67 at M = 10^12 */
+void
+test_nc_halo_mass_summary_diemer15_slope_subprocess (TestNcHaloMassSummary *test, gconstpointer pdata)
+{
+  NcHaloMassSummary *hms = g_ptr_array_index (test->hms_array, TEST_NC_HALO_MASS_SUMMARY_CM_DIEMER15);
+
+  ncm_model_param_set_by_name (NCM_MODEL (nc_hicosmo_peek_prim (test->cosmo)), "n_SA", -1.5, NULL);
+  nc_halo_mass_summary_concentration_at_mass (hms, test->cosmo, 1.0e12, 0.0);
 }
 

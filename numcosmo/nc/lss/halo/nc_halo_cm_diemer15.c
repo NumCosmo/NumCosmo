@@ -32,6 +32,11 @@
  * definition the concentration is converted from it, see
  * nc_halo_mass_summary_concentration_at_mass().
  *
+ * It is an error when the logarithmic slope $n$ of the linear matter power spectrum at
+ * $k_R = 2\pi/R$, with $R$ the Lagrangian radius of the halo mass, is at most
+ * $-7.28/1.56 \approx -4.67$; there the parameter $\nu_\mathrm{min} = 7.28 + 1.56\,n$ of
+ * the relation is not positive.
+ *
  */
 
 #ifdef HAVE_CONFIG_H
@@ -230,15 +235,19 @@ _nc_halo_cm_diemer15_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *
   nc_halo_mass_function_prepare_if_needed (self->mfp, cosmo);
   ncm_powspec_prepare_if_needed (self->powspec, NCM_MODEL (cosmo));
 
-  const gdouble lnM       = log (M);
-  const gdouble sigma     = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
-  const gdouble R         = exp (nc_halo_mass_function_lnM_to_lnR (self->mfp, cosmo, lnM));
-  const gdouble kappa     = 1.0; /* TODO: colossus uses kappa = 1.0 but paper uses kappa = 0.69 (original parameters) */
-  const gdouble k_R       = 2.0 * M_PI * kappa / R;
-  const gdouble dlnk_dlnk = _dlnpk_dlnk (hms, cosmo, z, k_R);
-  const gdouble cmin      = 6.58 + 1.27 * dlnk_dlnk;
-  const gdouble nmin      = 7.28 + 1.56 * dlnk_dlnk;
-  const gdouble nu        = 1.686 / sigma;
+  const gdouble lnM   = log (M);
+  const gdouble sigma = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
+  const gdouble R     = exp (nc_halo_mass_function_lnM_to_lnR (self->mfp, cosmo, lnM));
+  const gdouble kappa = 1.0; /* TODO: colossus uses kappa = 1.0 but paper uses kappa = 0.69 (original parameters) */
+  const gdouble k_R   = 2.0 * M_PI * kappa / R;
+  const gdouble n     = _dlnpk_dlnk (hms, cosmo, z, k_R);
+  const gdouble cmin  = 6.58 + 1.27 * n;
+  const gdouble nmin  = 7.28 + 1.56 * n;
+  const gdouble nu    = 1.686 / sigma;
+
+  if (!(nmin > 0.0))
+    g_error ("nc_halo_cm_diemer15: the slope n = %g of P(k) at k_R = %g / Mpc gives nu_min = %g <= 0 "
+             "for M = %g and z = %g; the relation needs n > -4.67.", n, k_R, nmin, M, z);
 
   return cmin * 0.5 * (pow ((nmin / nu), 1.08) + pow (nu / nmin, 1.77));
 }
