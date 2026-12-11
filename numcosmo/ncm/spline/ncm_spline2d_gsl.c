@@ -223,31 +223,18 @@ _ncm_spline2d_gsl_free (NcmSpline2dGsl *s2dgsl)
   g_free (s2dgsl->s_hor);
   s2dgsl->s_hor = NULL;
   g_free (s2dgsl->s_dzdy);
-  s2dgsl->s_dzdy = NULL;
+  s2dgsl->s_dzdy    = NULL;
+  s2dgsl->s_hor_len = 0;
 }
 
+/* The internal splines reference the knots and the matrix of the last set: rebuild them at every set */
 static void
 _ncm_spline2d_gsl_reset (NcmSpline2d *s2d)
 {
   NcmSpline2dGsl *s2dgsl = NCM_SPLINE2D_GSL (s2d);
-  NcmMatrix *zm          = ncm_spline2d_peek_zm (s2d);
-  gboolean init          = ncm_spline2d_is_init (s2d);
 
-  if (init)
-  {
-    NcmVector *s_hor0_xv = ncm_spline_peek_xv (s2dgsl->s_hor[0]);
-
-    if ((ncm_matrix_nrows (zm) != ncm_vector_len (s2dgsl->vertv)) ||
-        (ncm_matrix_ncols (zm) != ncm_vector_len (s_hor0_xv)))
-    {
-      _ncm_spline2d_gsl_free (s2dgsl);
-      _ncm_spline2d_gsl_alloc (s2dgsl);
-    }
-  }
-  else
-  {
-    _ncm_spline2d_gsl_alloc (s2dgsl);
-  }
+  _ncm_spline2d_gsl_free (s2dgsl);
+  _ncm_spline2d_gsl_alloc (s2dgsl);
 }
 
 static void

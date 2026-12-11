@@ -67,6 +67,7 @@ void test_ncm_spline2d_eval_integ_x_y_xy_spline (TestNcmSpline2d *test, gconstpo
 void test_ncm_spline2d_free_empty (TestNcmSpline2d *test, gconstpointer pdata);
 
 void test_ncm_spline2d_reproduce (gconstpointer pdata);
+void test_ncm_spline2d_set_again (gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -223,6 +224,9 @@ main (gint argc, gchar *argv[])
   g_test_add_data_func ("/ncm/spline2d_bicubic/notaknot/reproduce", GINT_TO_POINTER (0), &test_ncm_spline2d_reproduce);
   g_test_add_data_func ("/ncm/spline2d_spline/notaknot/reproduce", GINT_TO_POINTER (1), &test_ncm_spline2d_reproduce);
   g_test_add_data_func ("/ncm/spline2d_gsl/cspline/reproduce", GINT_TO_POINTER (2), &test_ncm_spline2d_reproduce);
+  g_test_add_data_func ("/ncm/spline2d_bicubic/notaknot/set_again", GINT_TO_POINTER (0), &test_ncm_spline2d_set_again);
+  g_test_add_data_func ("/ncm/spline2d_spline/notaknot/set_again", GINT_TO_POINTER (1), &test_ncm_spline2d_set_again);
+  g_test_add_data_func ("/ncm/spline2d_gsl/cspline/set_again", GINT_TO_POINTER (2), &test_ncm_spline2d_set_again);
 
   g_test_run ();
 }
@@ -1653,5 +1657,101 @@ test_ncm_spline2d_reproduce (gconstpointer pdata)
   ncm_vector_free (xv);
   ncm_vector_free (yv);
   ncm_matrix_free (zm);
+}
+
+static NcmSpline2d *
+_test_ncm_spline2d_set_again_new (const gint t)
+{
+  if (t == 0)
+  {
+    return ncm_spline2d_bicubic_notaknot_new ();
+  }
+  else if (t == 1)
+  {
+    NcmSpline *s     = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
+    NcmSpline2d *s2d = ncm_spline2d_spline_new (s);
+
+    ncm_spline_free (s);
+
+    return s2d;
+  }
+  else
+  {
+    return ncm_spline2d_gsl_natural_new ();
+  }
+}
+
+/* The knots x in [x0, x0 + dx], y in [y0, y0 + dy] and the values sin (x) cos (y / 2) + x y / 10 */
+static void
+_test_ncm_spline2d_set_again_table (const gdouble x0, const gdouble dx, const gdouble y0, const gdouble dy, NcmVector **xv, NcmVector **yv, NcmMatrix **zm)
+{
+  guint i, j;
+
+  *xv = ncm_vector_new (20);
+  *yv = ncm_vector_new (15);
+  *zm = ncm_matrix_new (15, 20);
+
+  for (j = 0; j < 20; j++)
+    ncm_vector_set (*xv, j, x0 + dx * j / 19.0);
+
+  for (i = 0; i < 15; i++)
+    ncm_vector_set (*yv, i, y0 + dy * i / 14.0);
+
+  for (i = 0; i < 15; i++)
+  {
+    for (j = 0; j < 20; j++)
+    {
+      const gdouble x = ncm_vector_get (*xv, j);
+      const gdouble y = ncm_vector_get (*yv, i);
+
+      ncm_matrix_set (*zm, i, j, sin (x) * cos (0.5 * y) + 0.1 * x * y);
+    }
+  }
+}
+
+/*
+ * A second set with other knots and values of the same sizes gives the spline of an
+ * object set once with them; two sets without a prepare between them leak nothing
+ * (checked under valgrind).
+ */
+void
+test_ncm_spline2d_set_again (gconstpointer pdata)
+{
+  const gint t        = GPOINTER_TO_INT (pdata);
+  NcmSpline2d *s2d    = _test_ncm_spline2d_set_again_new (t);
+  NcmSpline2d *s2d_fr = _test_ncm_spline2d_set_again_new (t);
+  NcmVector *xa, *ya, *xb, *yb;
+  NcmMatrix *za, *zb;
+  guint i, j;
+
+  _test_ncm_spline2d_set_again_table (0.0, 2.0, 0.0, 1.0, &xa, &ya, &za);
+  _test_ncm_spline2d_set_again_table (1.0, 4.0, -1.0, 4.0, &xb, &yb, &zb);
+
+  ncm_spline2d_set (s2d, xa, ya, za, FALSE);
+  ncm_spline2d_set (s2d, xa, ya, za, TRUE);
+  g_assert_true (gsl_finite (ncm_spline2d_eval (s2d, 1.1, 0.4)));
+
+  ncm_spline2d_set (s2d, xb, yb, zb, TRUE);
+  ncm_spline2d_set (s2d_fr, xb, yb, zb, TRUE);
+
+  for (i = 0; i < 4; i++)
+  {
+    for (j = 0; j < 4; j++)
+    {
+      const gdouble x = 1.0 + 4.0 * (i + 0.37) / 4.0;
+      const gdouble y = -1.0 + 4.0 * (j + 0.61) / 4.0;
+
+      g_assert_cmpfloat (ncm_spline2d_eval (s2d, x, y), ==, ncm_spline2d_eval (s2d_fr, x, y));
+    }
+  }
+
+  ncm_vector_free (xa);
+  ncm_vector_free (ya);
+  ncm_matrix_free (za);
+  ncm_vector_free (xb);
+  ncm_vector_free (yb);
+  ncm_matrix_free (zb);
+  ncm_spline2d_free (s2d);
+  ncm_spline2d_free (s2d_fr);
 }
 
