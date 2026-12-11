@@ -110,6 +110,8 @@ void test_nc_halo_cm_param_basic (void);
 void test_nc_halo_cm_klypin11_basic (void);
 void test_nc_halo_cm_duffy08_basic (void);
 void test_nc_halo_cm_bhattacharya13_basic (void);
+void test_nc_halo_cm_ludlow16_basic (void);
+void test_nc_halo_model_integrator_basic (void);
 void test_nc_halo_cm_diemer15_basic (void);
 void test_nc_halo_cm_prada12_basic (void);
 void test_nc_halo_cm_dutton14_basic (void);
@@ -228,6 +230,8 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/halo_cm_klypin11/basic", test_nc_halo_cm_klypin11_basic);
   g_test_add_func ("/nc/halo_cm_duffy08/basic", test_nc_halo_cm_duffy08_basic);
   g_test_add_func ("/nc/halo_cm_bhattacharya13/basic", test_nc_halo_cm_bhattacharya13_basic);
+  g_test_add_func ("/nc/halo_cm_ludlow16/basic", test_nc_halo_cm_ludlow16_basic);
+  g_test_add_func ("/nc/halo_model_integrator/basic", test_nc_halo_model_integrator_basic);
   g_test_add_func ("/nc/halo_cm_diemer15/basic", test_nc_halo_cm_diemer15_basic);
   g_test_add_func ("/nc/halo_cm_prada12/basic", test_nc_halo_cm_prada12_basic);
   g_test_add_func ("/nc/halo_cm_dutton14/basic", test_nc_halo_cm_dutton14_basic);
@@ -1535,6 +1539,72 @@ test_nc_halo_cm_bhattacharya13_basic (void)
   nc_growth_func_clear (&gf);
 
   NCM_TEST_FREE (nc_halo_cm_bhattacharya13_free, hcmb);
+}
+
+void
+test_nc_halo_cm_ludlow16_basic (void)
+{
+  NcDistance *dist        = nc_distance_new (1100.0);
+  NcTransferFunc *tf      = nc_transfer_func_eh_new ();
+  NcPowspecML *ps_ml      = NC_POWSPEC_ML (nc_powspec_ml_transfer_new (tf));
+  NcmPowspecFilter *psf   = ncm_powspec_filter_new (NCM_POWSPEC (ps_ml), NCM_POWSPEC_FILTER_TYPE_TOPHAT);
+  NcMultiplicityFunc *mf  = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_CRITICAL, 200.0));
+  NcHaloMassFunction *hmf = nc_halo_mass_function_new (dist, psf, mf);
+  NcGrowthFunc *gf        = nc_growth_func_new ();
+  NcHaloCMLudlow16 *hcml  = nc_halo_cm_ludlow16_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0, hmf, gf);
+  NcHaloCMLudlow16 *hcml2;
+
+  g_assert_true (hcml != NULL);
+  g_assert_true (NC_IS_HALO_CM_LUDLOW16 (hcml));
+
+  hcml2 = nc_halo_cm_ludlow16_ref (hcml);
+  nc_halo_cm_ludlow16_clear (&hcml2);
+  g_assert_true (hcml2 == NULL);
+
+  g_assert_true (NC_IS_HALO_CM_LUDLOW16 (hcml));
+
+  nc_distance_clear (&dist);
+  nc_transfer_func_clear (&tf);
+  nc_powspec_ml_clear (&ps_ml);
+  ncm_powspec_filter_clear (&psf);
+  nc_multiplicity_func_clear (&mf);
+  nc_halo_mass_function_clear (&hmf);
+  nc_growth_func_clear (&gf);
+
+  NCM_TEST_FREE (nc_halo_cm_ludlow16_free, hcml);
+}
+
+void
+test_nc_halo_model_integrator_basic (void)
+{
+  NcDistance *dist           = nc_distance_new (1100.0);
+  NcTransferFunc *tf         = nc_transfer_func_eh_new ();
+  NcPowspecML *ps_ml         = NC_POWSPEC_ML (nc_powspec_ml_transfer_new (tf));
+  NcmPowspecFilter *psf      = ncm_powspec_filter_new (NCM_POWSPEC (ps_ml), NCM_POWSPEC_FILTER_TYPE_TOPHAT);
+  NcMultiplicityFunc *mf     = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new ());
+  NcHaloMassFunction *hmf    = nc_halo_mass_function_new (dist, psf, mf);
+  NcHaloBias *bias           = NC_HALO_BIAS (nc_halo_bias_tinker_new (hmf));
+  NcHaloModelIntegrator *hmi = nc_halo_model_integrator_new (bias);
+  NcHaloModelIntegrator *hmi2;
+
+  g_assert_true (hmi != NULL);
+  g_assert_true (NC_IS_HALO_MODEL_INTEGRATOR (hmi));
+
+  hmi2 = nc_halo_model_integrator_ref (hmi);
+  nc_halo_model_integrator_clear (&hmi2);
+  g_assert_true (hmi2 == NULL);
+
+  g_assert_true (NC_IS_HALO_MODEL_INTEGRATOR (hmi));
+
+  nc_distance_clear (&dist);
+  nc_transfer_func_clear (&tf);
+  nc_powspec_ml_clear (&ps_ml);
+  ncm_powspec_filter_clear (&psf);
+  nc_multiplicity_func_clear (&mf);
+  nc_halo_mass_function_clear (&hmf);
+  nc_halo_bias_clear (&bias);
+
+  NCM_TEST_FREE (nc_halo_model_integrator_free, hmi);
 }
 
 void

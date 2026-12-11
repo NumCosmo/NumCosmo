@@ -1,0 +1,121 @@
+---
+title: Halo Concentration from the Collapsed Mass History
+---
+
+The concentration of a dark matter halo, the ratio of its virial radius to the scale
+radius of its density profile, depends on when the halo assembled its mass. This page
+describes the relation of @Ludlow2016, which computes the mean concentration of halos of
+mass $M$ at redshift $z$ from the linear matter power spectrum alone. It applies to
+spectra with and without a small-scale cut, and [[numcosmo|NcHaloCMLudlow16]] implements
+it as a [[numcosmo|NcHaloMassSummary]], the class that provides the mass and the
+concentration of a [density profile](halo_density_profile.qmd).
+
+## Definitions
+
+The halo mass is $M \equiv M_{200c}$, the mass inside the radius $r_{200}$ where the mean
+density is $200$ times the critical density $\rho_\mathrm{crit} (z)$ at the redshift $z$ of
+the halo. The scale radius $r_{-2}$ is the radius where the logarithmic slope of the
+density profile is $-2$, and the concentration is
+$$
+c \equiv \frac{r_{200}}{r_{-2}} .
+$$
+The mass inside the scale radius is $M_{-2}$, and the mean density inside it is
+$$
+\langle\rho_{-2}\rangle \equiv \frac{M_{-2}}{(4\pi/3)\, r_{-2}^3}
+= 200\, c^3\, \frac{M_{-2}}{M}\, \rho_\mathrm{crit} (z) .
+\tag{1}
+$$
+The ratio $M_{-2} / M$ is a function of $c$ fixed by the shape of the profile. The
+relation uses the Einasto profile with shape parameter $\alpha = 0.18$, for which
+$$
+\frac{M_{-2}}{M} = \frac{m (1)}{m (c)}, \qquad
+m (x) \equiv \gamma\!\left(\frac{3}{\alpha}, \frac{2 x^\alpha}{\alpha}\right),
+\tag{2}
+$$
+where $\gamma$ is the lower incomplete gamma function and $m (x)$ is proportional to the
+mass inside $x\, r_{-2}$.
+
+## The Two Conditions
+
+The first condition relates the mean density inside the scale radius to the critical
+density at a collapse redshift $z_{-2} \geq z$,
+$$
+\langle\rho_{-2}\rangle = C\, \rho_\mathrm{crit} (z_{-2}),
+\tag{3}
+$$
+where $C$ is a constant. With Eq. (1) and $\rho_\mathrm{crit} \propto E^2$, where
+$E (z) \equiv H (z) / H_0$ is the normalized Hubble function, it reads
+$$
+E^2 (z_{-2}) = E^2 (z)\, \frac{200\, c^3}{C}\, \frac{M_{-2}}{M} .
+\tag{4}
+$$
+The second condition defines $z_{-2}$ as the redshift at which the mass $M_{-2}$ was first
+contained in progenitors more massive than a fraction $f$ of $M$. In the extended
+Press--Schechter theory the mass in those progenitors at redshift $z'$, the collapsed
+mass history, is $M$ times a complementary error function, so that
+$$
+\frac{M_{-2}}{M} = \mathrm{erfc} \left[
+\frac{\delta_\mathrm{sc} (z_{-2}) - \delta_\mathrm{sc} (z)}
+{\sqrt{2 \left[\sigma^2 (f M) - \sigma^2 (M)\right]}} \right],
+\qquad
+\delta_\mathrm{sc} (z) \equiv \frac{1.686}{D (z)},
+\tag{5}
+$$
+where $\sigma (M)$ is the root mean square of the linear density field at $z = 0$,
+smoothed with a top-hat filter in real space that encloses the mass $M$, and $D (z)$ is
+the linear growth function normalized to $D (0) = 1$. The power spectrum enters only
+through $\sigma^2 (f M) - \sigma^2 (M)$, the variance contributed by the scales between
+the progenitor threshold and the halo.
+
+The parameters are $f = 0.02$ and $C = 650$. @Ludlow2016 calibrate them on simulations
+of cold dark matter and of spectra truncated as in thermal warm dark matter, and use the
+same values for both.
+
+## Solution
+
+Equations (4) and (5) have the two unknowns $c$ and $z_{-2}$. For a trial $c$, Eq. (2)
+gives $M_{-2} / M$, Eq. (4) gives $E^2 (z_{-2})$ and, by inversion of $E^2$, the collapse
+redshift. The concentration is the root in $\ln c$ of the residual of Eq. (5),
+$$
+R (c) \equiv \frac{M_{-2}}{M} - \mathrm{erfc} \left[
+\frac{\delta_\mathrm{sc} (z_{-2}) - \delta_\mathrm{sc} (z)}
+{\sqrt{2 \left[\sigma^2 (f M) - \sigma^2 (M)\right]}} \right] .
+\tag{6}
+$$
+Two cases complete the definition of $R$:
+
+- When Eq. (4) gives $E^2 (z_{-2}) \leq E^2 (z)$ the collapse redshift would be below
+  $z$, where the collapsed mass is the whole halo, and $R = M_{-2} / M - 1 < 0$. This
+  happens for $c$ below the smallest concentration $c_\mathrm{min}$, the root of
+  $200\, c^3 M_{-2} / M = C$, which is $c_\mathrm{min} = 1.88$ for $C = 650$.
+- When $\sigma^2 (f M) \leq \sigma^2 (M)$ and $z_{-2} > z$ the collapsed mass is zero and
+  $R = M_{-2} / M > 0$.
+
+The root is bracketed from $c = (C / 200)^{1/3}$, where $R < 0$, by doubling $c$ until
+$R > 0$. For a spectrum with a small-scale cut $\sigma (M)$ tends to a constant at low
+mass, the variance difference in Eq. (5) tends to zero, and the concentration tends to
+$c_\mathrm{min}$. At high mass the concentration decreases with mass as for cold dark
+matter, so the relation has a maximum at a mass set by the scale of the cut.
+
+The internal `_nc_halo_cm_ludlow16_concentration_native()` implements the search in
+$\ln c$, `_nc_halo_cm_ludlow16_residual()` implements $R$, and
+`_nc_halo_cm_ludlow16_collapse_redshift()` inverts $E^2$. The variance comes from the
+[[numcosmo|NcHaloMassFunction]] and the growth function from the
+[[numcosmo|NcGrowthFunc]] the object is built with. A bracket that reaches
+$c = 10^4$ or $1 + z_{-2} = 10^6$ and a search that does not converge are errors. At a mass
+definition other than $200$ times critical the concentration is converted from this one,
+with the mass function of the density profile the object is attached to, as described in
+[Halo Density Profiles](halo_density_profile.qmd#conversion-between-mass-definitions).
+
+## Parameters and Assumptions
+
+The parameters $f$ and $C$ are model parameters of [[numcosmo|NcHaloCMLudlow16]], with
+$C > 200$ so that $c_\mathrm{min} > 1$. Two choices of @Ludlow2016 are fixed: the
+collapse threshold $1.686$ and the Einasto profile with $\alpha = 0.18$ in Eq. (2). The
+variance is that of the filter of the [[numcosmo|NcHaloMassFunction]]: @Ludlow2016 use the
+top-hat filter, and the class does not check the filter. The concentration is then used with any profile; they find
+that the predicted concentrations depend weakly on the profile assumed in Eq. (2).
+
+The relation assumes that the extended Press--Schechter collapsed mass history holds for
+the spectrum in use. The calibration covers cold dark matter and thermal warm dark
+matter truncations; a cut of another shape relies on that assumption.

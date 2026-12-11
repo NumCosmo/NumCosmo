@@ -1,0 +1,81 @@
+/***************************************************************************
+ *            nc_halo_model_integrator.h
+ *
+ *  Thu Dec 10 12:10:00 2026
+ *  Copyright  2026  Sandro Dias Pinto Vitenti
+ *  <vitenti@uel.br>
+ ****************************************************************************/
+/*
+ * nc_halo_model_integrator.h
+ * Copyright (C) 2026 Sandro Dias Pinto Vitenti <vitenti@uel.br>
+ *
+ * numcosmo is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * numcosmo is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef _NC_HALO_MODEL_INTEGRATOR_H_
+#define _NC_HALO_MODEL_INTEGRATOR_H_
+
+#include <glib.h>
+#include <glib-object.h>
+#include <numcosmo/build_cfg.h>
+#include <numcosmo/nc/background/nc_hicosmo.h>
+#include <numcosmo/nc/lss/halo/nc_halo_bias.h>
+#include <numcosmo/nc/lss/halo/nc_halo_mass_function.h>
+#include <numcosmo/nc/lss/halo/nc_halo_density_profile.h>
+
+G_BEGIN_DECLS
+
+#define NC_TYPE_HALO_MODEL_INTEGRATOR (nc_halo_model_integrator_get_type ())
+
+G_DECLARE_FINAL_TYPE (NcHaloModelIntegrator, nc_halo_model_integrator, NC, HALO_MODEL_INTEGRATOR, GObject)
+
+NcHaloModelIntegrator *nc_halo_model_integrator_new (NcHaloBias * bias);
+NcHaloModelIntegrator *nc_halo_model_integrator_ref (NcHaloModelIntegrator *hmi);
+
+void nc_halo_model_integrator_free (NcHaloModelIntegrator *hmi);
+void nc_halo_model_integrator_clear (NcHaloModelIntegrator **hmi);
+
+void nc_halo_model_integrator_set_reltol (NcHaloModelIntegrator *hmi, const gdouble reltol);
+gdouble nc_halo_model_integrator_get_reltol (NcHaloModelIntegrator *hmi);
+
+void nc_halo_model_integrator_set_zi (NcHaloModelIntegrator *hmi, const gdouble zi);
+void nc_halo_model_integrator_set_zf (NcHaloModelIntegrator *hmi, const gdouble zf);
+void nc_halo_model_integrator_set_kmin (NcHaloModelIntegrator *hmi, const gdouble kmin);
+void nc_halo_model_integrator_set_kmax (NcHaloModelIntegrator *hmi, const gdouble kmax);
+gdouble nc_halo_model_integrator_get_zi (NcHaloModelIntegrator *hmi);
+gdouble nc_halo_model_integrator_get_zf (NcHaloModelIntegrator *hmi);
+gdouble nc_halo_model_integrator_get_kmin (NcHaloModelIntegrator *hmi);
+gdouble nc_halo_model_integrator_get_kmax (NcHaloModelIntegrator *hmi);
+
+NcHaloBias *nc_halo_model_integrator_peek_bias (NcHaloModelIntegrator *hmi);
+
+void nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b);
+
+void nc_halo_model_integrator_prepare (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp);
+void nc_halo_model_integrator_prepare_if_needed (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp);
+
+gdouble nc_halo_model_integrator_eval_I_1_1 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k);
+gdouble nc_halo_model_integrator_eval_I_2_0 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k);
+void nc_halo_model_integrator_eval_array (NcHaloModelIntegrator *hmi, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0);
+
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL (1.0e-8)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZI (0.0)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZF (1.0)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMIN (1.0e-5)
+#define NC_HALO_MODEL_INTEGRATOR_DEFAULT_KMAX (1.0)
+
+G_END_DECLS
+
+#endif /* _NC_HALO_MODEL_INTEGRATOR_H_ */
+

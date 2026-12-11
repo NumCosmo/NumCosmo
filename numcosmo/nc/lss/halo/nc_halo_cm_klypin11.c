@@ -29,6 +29,10 @@
  * Class defining the Klypin et al. (2011) concentration-mass relation
  * [Klypin et al. (2011)](https://arxiv.org/abs/1002.3660).
  *
+ * The relation is a fit to virial masses, and virial is its native mass definition. For
+ * another definition the concentration is that of the same halo, converted from the native
+ * one, see <a href="../../theory/nc/lss/halo/halo_density_profile.html">Halo Density
+ * Profiles</a>.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -81,7 +85,8 @@ _nc_halo_cm_klypin11_finalize (GObject *object)
 }
 
 static gdouble _nc_halo_cm_klypin11_mass (NcHaloMassSummary *hms);
-static gdouble _nc_halo_cm_klypin11_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z);
+static void _nc_halo_cm_klypin11_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native);
+static gdouble _nc_halo_cm_klypin11_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z);
 
 static void
 nc_halo_cm_klypin11_class_init (NcHaloCMKlypin11Class *klass)
@@ -121,8 +126,9 @@ nc_halo_cm_klypin11_class_init (NcHaloCMKlypin11Class *klass)
   /* Check for errors in parameters initialization */
   ncm_model_class_check_params_info (model_class);
 
-  hms_class->mass                  = &_nc_halo_cm_klypin11_mass;
-  hms_class->concentration_at_mass = &_nc_halo_cm_klypin11_concentration_at_mass;
+  hms_class->mass                 = &_nc_halo_cm_klypin11_mass;
+  hms_class->native_def           = &_nc_halo_cm_klypin11_native_def;
+  hms_class->concentration_native = &_nc_halo_cm_klypin11_concentration_native;
 }
 
 static gdouble
@@ -133,8 +139,16 @@ _nc_halo_cm_klypin11_mass (NcHaloMassSummary *hms)
   return exp10 (LOG10M_DELTA);
 }
 
+/* Native definition: virial */
+static void
+_nc_halo_cm_klypin11_native_def (NcHaloMassSummary *hms, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, NcHaloMassSummaryMassDef *mdef_native, gdouble *Delta_native)
+{
+  *mdef_native  = NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL;
+  *Delta_native = Delta;
+}
+
 static gdouble
-_nc_halo_cm_klypin11_concentration_at_mass (NcHaloMassSummary *hms, NcHICosmo *cosmo, const gdouble M, const gdouble z)
+_nc_halo_cm_klypin11_concentration_native (NcHaloMassSummary *hms, NcHICosmo *cosmo, const NcHaloMassSummaryMassDef mdef, const gdouble Delta, const gdouble M, const gdouble z)
 {
   gdouble h = nc_hicosmo_h (cosmo);
 
