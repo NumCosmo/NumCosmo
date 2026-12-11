@@ -926,6 +926,46 @@ ncm_powspec_filter_require_zf (NcmPowspecFilter *psf, gdouble zf)
 }
 
 /**
+ * ncm_powspec_filter_require_kmin:
+ * @psf: a #NcmPowspecFilter
+ * @kmin: lowest wavenumber $k_\mathrm{min}$ in $\mathrm{Mpc}^{-1}$
+ *
+ * Lowers NcmPowspec:kmin of the power spectrum to @kmin if @kmin is below it (see
+ * ncm_powspec_require_kmin()); the next prepare recalibrates. A filter does not see a
+ * change of the range of its power spectrum made on the power spectrum itself, so a
+ * spectrum used by a filter is extended through this function.
+ */
+void
+ncm_powspec_filter_require_kmin (NcmPowspecFilter *psf, gdouble kmin)
+{
+  if (ncm_powspec_get_kmin (psf->ps) > kmin)
+  {
+    ncm_powspec_require_kmin (psf->ps, kmin);
+    ncm_model_ctrl_force_update (psf->ctrl);
+  }
+}
+
+/**
+ * ncm_powspec_filter_require_kmax:
+ * @psf: a #NcmPowspecFilter
+ * @kmax: highest wavenumber $k_\mathrm{max}$ in $\mathrm{Mpc}^{-1}$
+ *
+ * Raises NcmPowspec:kmax of the power spectrum to @kmax if @kmax is above it (see
+ * ncm_powspec_require_kmax()); the next prepare recalibrates. A filter does not see a
+ * change of the range of its power spectrum made on the power spectrum itself, so a
+ * spectrum used by a filter is extended through this function.
+ */
+void
+ncm_powspec_filter_require_kmax (NcmPowspecFilter *psf, gdouble kmax)
+{
+  if (ncm_powspec_get_kmax (psf->ps) < kmax)
+  {
+    ncm_powspec_require_kmax (psf->ps, kmax);
+    ncm_model_ctrl_force_update (psf->ctrl);
+  }
+}
+
+/**
  * ncm_powspec_filter_set_nderivs:
  * @psf: a #NcmPowspecFilter
  * @nderivs: the highest derivative order $n$
