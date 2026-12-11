@@ -45,8 +45,10 @@
  * so that neighboring spacings differ by at most 10%. The value and the derivative in $k$
  * are read from that table: inside an interval $\ln P$ is continuous together with six
  * derivatives, and at a break point, where the B-splines on its two sides interpolate the
- * spectrum, it is continuous. It is an error when the spectrum is zero or not finite at a
- * point of the table.
+ * spectrum, it is continuous. Outside the table $\ln P$ continues linearly in $\ln k$,
+ * with the value and the slope of the table at that end: the spectrum is a power law of
+ * $k$ there, positive, and continuous with its first derivative at the end of the table.
+ * It is an error when the spectrum is zero or not finite at a point of the table.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -81,6 +83,13 @@ struct _NcPowspecMLTransfer
   GPtrArray *lnPk;
   /* gdouble: break points of the primordial model inside the table, increasing */
   GArray *breaks;
+  /* The two ends of the table in ln k, and ln P and its slope in ln k at each of them */
+  gdouble lnk_lb;
+  gdouble lnk_ub;
+  gdouble lnPk_lb;
+  gdouble lnPk_ub;
+  gdouble dlnPk_lb;
+  gdouble dlnPk_ub;
   /* Expands ln P on an interval to place its knots */
   NcmSpectralPanelsBuilder *builder;
   NcmSpectralPanels *panels;
@@ -108,6 +117,12 @@ nc_powspec_ml_transfer_init (NcPowspecMLTransfer *ps_mlt)
   ps_mlt->Pm_k2Pzeta = 0.0;
   ps_mlt->lnPk       = NULL;
   ps_mlt->breaks     = NULL;
+  ps_mlt->lnk_lb     = 0.0;
+  ps_mlt->lnk_ub     = 0.0;
+  ps_mlt->lnPk_lb    = 0.0;
+  ps_mlt->lnPk_ub    = 0.0;
+  ps_mlt->dlnPk_lb   = 0.0;
+  ps_mlt->dlnPk_ub   = 0.0;
   ps_mlt->builder    = NULL;
   ps_mlt->panels     = NULL;
   ps_mlt->segs       = NULL;
@@ -368,6 +383,18 @@ _nc_powspec_ml_transfer_prepare (NcmPowspec *powspec, NcmModel *model)
     }
 
     g_ptr_array_set_size (ps_mlt->lnPk, n_breaks + 1);
+
+    {
+      NcmSpline *first = NCM_SPLINE (g_ptr_array_index (ps_mlt->lnPk, 0));
+      NcmSpline *last  = NCM_SPLINE (g_ptr_array_index (ps_mlt->lnPk, n_breaks));
+
+      ps_mlt->lnk_lb   = lnk_lb;
+      ps_mlt->lnk_ub   = lnk_ub;
+      ps_mlt->lnPk_lb  = ncm_spline_eval (first, lnk_lb);
+      ps_mlt->lnPk_ub  = ncm_spline_eval (last, lnk_ub);
+      ps_mlt->dlnPk_lb = ncm_spline_eval_deriv (first, lnk_lb);
+      ps_mlt->dlnPk_ub = ncm_spline_eval_deriv (last, lnk_ub);
+    }
   }
 }
 
@@ -544,7 +571,7 @@ _nc_powspec_ml_transfer_place_knots (NcPowspecMLTransfer *ps_mlt, const gdouble 
   g_array_append_val (knots, b);
 }
 
-/* The B-spline of the interval between break points that contains lnk */
+/* The B-spline of the interval between break points that contains lnk, a point of the table */
 static inline NcmSpline *
 _nc_powspec_ml_transfer_peek_lnpk (NcPowspecMLTransfer *ps_mlt, const gdouble lnk)
 {
@@ -557,14 +584,40 @@ _nc_powspec_ml_transfer_peek_lnpk (NcPowspecMLTransfer *ps_mlt, const gdouble ln
   return NCM_SPLINE (g_ptr_array_index (ps_mlt->lnPk, i));
 }
 
+/*
+ * ln P at z = 0 and the wavenumber exp (lnk): from the table, and outside it on the line
+ * through the end of the table with the slope of the table there.
+ */
+static inline gdouble
+_nc_powspec_ml_transfer_lnpk0 (NcPowspecMLTransfer *ps_mlt, const gdouble lnk)
+{
+  if (G_UNLIKELY (lnk < ps_mlt->lnk_lb))
+    return ps_mlt->lnPk_lb + ps_mlt->dlnPk_lb * (lnk - ps_mlt->lnk_lb);
+  else if (G_UNLIKELY (lnk > ps_mlt->lnk_ub))
+    return ps_mlt->lnPk_ub + ps_mlt->dlnPk_ub * (lnk - ps_mlt->lnk_ub);
+
+  return ncm_spline_eval (_nc_powspec_ml_transfer_peek_lnpk (ps_mlt, lnk), lnk);
+}
+
+/* The slope of ln P in ln k at z = 0, constant outside the table */
+static inline gdouble
+_nc_powspec_ml_transfer_dlnpk0 (NcPowspecMLTransfer *ps_mlt, const gdouble lnk)
+{
+  if (G_UNLIKELY (lnk < ps_mlt->lnk_lb))
+    return ps_mlt->dlnPk_lb;
+  else if (G_UNLIKELY (lnk > ps_mlt->lnk_ub))
+    return ps_mlt->dlnPk_ub;
+
+  return ncm_spline_eval_deriv (_nc_powspec_ml_transfer_peek_lnpk (ps_mlt, lnk), lnk);
+}
+
 static gdouble
 _nc_powspec_ml_transfer_eval (NcmPowspec *powspec, NcmModel *model, const gdouble z, const gdouble k)
 {
   NcHICosmo *cosmo            = NC_HICOSMO (model);
   NcPowspecMLTransfer *ps_mlt = NC_POWSPEC_ML_TRANSFER (powspec);
   const gdouble growth        = nc_growth_func_eval (ps_mlt->gf, cosmo, z);
-  const gdouble lnk           = log (k);
-  const gdouble pk            = exp (ncm_spline_eval (_nc_powspec_ml_transfer_peek_lnpk (ps_mlt, lnk), lnk));
+  const gdouble pk            = exp (_nc_powspec_ml_transfer_lnpk0 (ps_mlt, log (k)));
 
   return growth * growth * pk;
 }
@@ -581,8 +634,7 @@ _nc_powspec_ml_transfer_eval_vec (NcmPowspec *powspec, NcmModel *model, const gd
 
   for (i = 0; i < len; i++)
   {
-    const gdouble lnk = log (ncm_vector_get (k, i));
-    const gdouble pk  = exp (ncm_spline_eval (_nc_powspec_ml_transfer_peek_lnpk (ps_mlt, lnk), lnk));
+    const gdouble pk = exp (_nc_powspec_ml_transfer_lnpk0 (ps_mlt, log (ncm_vector_get (k, i))));
 
     ncm_vector_set (Pk, i, pk * gf2);
   }
@@ -595,8 +647,7 @@ _nc_powspec_ml_transfer_deriv_z (NcmPowspec *powspec, NcmModel *model, const gdo
   NcPowspecMLTransfer *ps_mlt = NC_POWSPEC_ML_TRANSFER (powspec);
   const gdouble growth        = nc_growth_func_eval (ps_mlt->gf, cosmo, z);
   const gdouble deriv_growth  = nc_growth_func_eval_deriv (ps_mlt->gf, cosmo, z);
-  const gdouble lnk           = log (k);
-  const gdouble pk            = exp (ncm_spline_eval (_nc_powspec_ml_transfer_peek_lnpk (ps_mlt, lnk), lnk));
+  const gdouble pk            = exp (_nc_powspec_ml_transfer_lnpk0 (ps_mlt, log (k)));
 
   return pk * 2.0 * growth * deriv_growth;
 }
@@ -609,8 +660,7 @@ _nc_powspec_ml_transfer_deriv_k (NcmPowspec *powspec, NcmModel *model, const gdo
   const gdouble growth        = nc_growth_func_eval (ps_mlt->gf, cosmo, z);
   const gdouble gf2           = gsl_pow_2 (growth);
   const gdouble lnk           = log (k);
-  NcmSpline *lnPk             = _nc_powspec_ml_transfer_peek_lnpk (ps_mlt, lnk);
-  const gdouble dpk_dlnk      = exp (ncm_spline_eval (lnPk, lnk)) * ncm_spline_eval_deriv (lnPk, lnk);
+  const gdouble dpk_dlnk      = exp (_nc_powspec_ml_transfer_lnpk0 (ps_mlt, lnk)) * _nc_powspec_ml_transfer_dlnpk0 (ps_mlt, lnk);
 
   return gf2 * dpk_dlnk / k;
 }

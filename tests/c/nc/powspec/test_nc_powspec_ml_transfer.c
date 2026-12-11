@@ -73,6 +73,26 @@ G_DEFINE_TYPE (TestHIPrimBreaks, test_hiprim_breaks, NC_TYPE_HIPRIM_POWER_LAW)
 #define TEST_BREAK_LOW (-4.0)
 #define TEST_BREAK_HIGH (1.5)
 
+/* A power law defined for k from 1e-4 to 1e2 / Mpc only */
+#define TEST_TYPE_HIPRIM_RANGE (test_hiprim_range_get_type ())
+
+typedef struct _TestHIPrimRange
+{
+  NcHIPrimPowerLaw parent_instance;
+} TestHIPrimRange;
+
+typedef struct _TestHIPrimRangeClass
+{
+  NcHIPrimPowerLawClass parent_class;
+} TestHIPrimRangeClass;
+
+GType test_hiprim_range_get_type (void) G_GNUC_CONST;
+
+G_DEFINE_TYPE (TestHIPrimRange, test_hiprim_range, NC_TYPE_HIPRIM_POWER_LAW)
+
+#define TEST_RANGE_LNK_MIN (-4.0 * M_LN10)
+#define TEST_RANGE_LNK_MAX (2.0 * M_LN10)
+
 /*
  * The measured errors are printed by the table test with --verbose.
  * Value: the bound of the smooth spectra is the tolerance of the table, 1e-9; they measure
@@ -94,6 +114,12 @@ static TestNcPowspecMLTransferCase cases[] = {
   {"eh_no_baryon/break_list", "NcTransferFuncEHNoBaryon", "TestHIPrimBreaks", 1.0e-9, 2.0e-8},
 };
 
+/* The two cases of the continuation outside the table: the whole table, and a table cut by the primordial model */
+static TestNcPowspecMLTransferCase outside_cases[] = {
+  {"outside/full",  "NcTransferFuncEHNoBaryon", "NcHIPrimPowerLaw", 0.0, 0.0},
+  {"outside/range", "NcTransferFuncEHNoBaryon", "TestHIPrimRange",  0.0, 0.0},
+};
+
 static gdouble _test_lnp_src (TestNcPowspecMLTransfer *test, const gdouble lnk);
 static gdouble _test_slope_src (TestNcPowspecMLTransfer *test, const gdouble lnk);
 static gdouble _test_value_error (TestNcPowspecMLTransfer *test);
@@ -106,6 +132,7 @@ static void test_nc_powspec_ml_transfer_table (TestNcPowspecMLTransfer *test, gc
 static void test_nc_powspec_ml_transfer_reads (TestNcPowspecMLTransfer *test, gconstpointer pdata);
 static void test_nc_powspec_ml_transfer_break_bpl (TestNcPowspecMLTransfer *test, gconstpointer pdata);
 static void test_nc_powspec_ml_transfer_break_list (TestNcPowspecMLTransfer *test, gconstpointer pdata);
+static void test_nc_powspec_ml_transfer_outside (TestNcPowspecMLTransfer *test, gconstpointer pdata);
 static void test_nc_powspec_ml_transfer_zero_traps (void);
 static void test_nc_powspec_ml_transfer_zero_subprocess (void);
 
@@ -119,6 +146,7 @@ main (gint argc, gchar *argv[])
   ncm_cfg_enable_gsl_err_handler ();
 
   g_type_ensure (TEST_TYPE_HIPRIM_BREAKS);
+  g_type_ensure (TEST_TYPE_HIPRIM_RANGE);
 
   for (i = 0; i < G_N_ELEMENTS (cases); i++)
   {
@@ -135,6 +163,15 @@ main (gint argc, gchar *argv[])
               &test_nc_powspec_ml_transfer_break_bpl, &test_nc_powspec_ml_transfer_free);
   g_test_add ("/nc/powspec/ml/transfer/break/list", TestNcPowspecMLTransfer, &cases[7], &test_nc_powspec_ml_transfer_new,
               &test_nc_powspec_ml_transfer_break_list, &test_nc_powspec_ml_transfer_free);
+
+  for (i = 0; i < G_N_ELEMENTS (outside_cases); i++)
+  {
+    gchar *path = g_strdup_printf ("/nc/powspec/ml/transfer/%s", outside_cases[i].name);
+
+    g_test_add (path, TestNcPowspecMLTransfer, &outside_cases[i], &test_nc_powspec_ml_transfer_new,
+                &test_nc_powspec_ml_transfer_outside, &test_nc_powspec_ml_transfer_free);
+    g_free (path);
+  }
 
   g_test_add_func ("/nc/powspec/ml/transfer/zero/traps", &test_nc_powspec_ml_transfer_zero_traps);
   g_test_add_func ("/nc/powspec/ml/transfer/zero/subprocess", &test_nc_powspec_ml_transfer_zero_subprocess);
@@ -169,6 +206,30 @@ test_hiprim_breaks_class_init (TestHIPrimBreaksClass *klass)
   ncm_model_class_check_params_info (model_class);
 
   NC_HIPRIM_CLASS (klass)->lnk_breaks = &_test_hiprim_breaks_lnk_breaks;
+}
+
+static void
+_test_hiprim_range_lnk_range (NcHIPrim *prim, gdouble *lnk_min, gdouble *lnk_max)
+{
+  *lnk_min = TEST_RANGE_LNK_MIN;
+  *lnk_max = TEST_RANGE_LNK_MAX;
+}
+
+static void
+test_hiprim_range_init (TestHIPrimRange *prim)
+{
+}
+
+static void
+test_hiprim_range_class_init (TestHIPrimRangeClass *klass)
+{
+  NcmModelClass *model_class = NCM_MODEL_CLASS (klass);
+
+  ncm_model_class_set_name_nick (model_class, "Power law defined on a range of wavenumbers", "TestHIPrimRange");
+  ncm_model_class_add_params (model_class, 0, 0, 1);
+  ncm_model_class_check_params_info (model_class);
+
+  NC_HIPRIM_CLASS (klass)->lnk_range = &_test_hiprim_range_lnk_range;
 }
 
 /* ln P at z = 0 from the functions the table is made of */
@@ -463,6 +524,77 @@ test_nc_powspec_ml_transfer_break_list (TestNcPowspecMLTransfer *test, gconstpoi
   ncm_model_free (NCM_MODEL (cosmo_pl));
   ncm_model_free (NCM_MODEL (prim_pl));
   ncm_model_free (NCM_MODEL (reion));
+}
+
+/*
+ * Outside the table ln P is a line in ln k: positive spectrum, value and slope continuous at
+ * each end of the table, the same slope at every point outside, and deriv_z, eval_vec and
+ * eval in agreement there. The ends are those of the primordial model when it has a range,
+ * and 1e-8 and 1e8 / Mpc otherwise.
+ */
+static void
+test_nc_powspec_ml_transfer_outside (TestNcPowspecMLTransfer *test, gconstpointer pdata)
+{
+  NcmModel *model = NCM_MODEL (test->cosmo);
+  NcmVector *kv   = ncm_vector_new (2);
+  NcmVector *Pkv  = ncm_vector_new (2);
+  gdouble lnk_end[2];
+  guint e;
+
+  nc_hiprim_get_lnk_range (test->prim, &lnk_end[0], &lnk_end[1]);
+  lnk_end[0] = MAX (lnk_end[0], -8.0 * M_LN10);
+  lnk_end[1] = MIN (lnk_end[1], +8.0 * M_LN10);
+
+  ncm_powspec_prepare (test->ps, model);
+
+  for (e = 0; e < 2; e++)
+  {
+    const gdouble out     = (e == 0) ? -1.0 : 1.0;
+    const gdouble k_in    = exp (lnk_end[e] - out * 1.0e-9);
+    const gdouble k_out   = exp (lnk_end[e] + out * 1.0e-9);
+    const gdouble k_1     = exp (lnk_end[e] + out * 2.0);
+    const gdouble k_2     = exp (lnk_end[e] + out * 9.0);
+    const gdouble P_in    = ncm_powspec_eval (test->ps, model, 0.0, k_in);
+    const gdouble P_out   = ncm_powspec_eval (test->ps, model, 0.0, k_out);
+    const gdouble P_1     = ncm_powspec_eval (test->ps, model, 0.0, k_1);
+    const gdouble P_2     = ncm_powspec_eval (test->ps, model, 0.0, k_2);
+    const gdouble s_in    = ncm_powspec_deriv_k (test->ps, model, 0.0, k_in) * k_in / P_in;
+    const gdouble s_out   = ncm_powspec_deriv_k (test->ps, model, 0.0, k_out) * k_out / P_out;
+    const gdouble s_1     = ncm_powspec_deriv_k (test->ps, model, 0.0, k_1) * k_1 / P_1;
+    const gdouble s_2     = ncm_powspec_deriv_k (test->ps, model, 0.0, k_2) * k_2 / P_2;
+    const gdouble s_chord = log (P_2 / P_1) / log (k_2 / k_1);
+    const gdouble z       = 0.7;
+    const gdouble dz      = 1.0e-3;
+    const gdouble fd_z    = (8.0 * (ncm_powspec_eval (test->ps, model, z + dz, k_2) - ncm_powspec_eval (test->ps, model, z - dz, k_2)) -
+                             (ncm_powspec_eval (test->ps, model, z + 2.0 * dz, k_2) - ncm_powspec_eval (test->ps, model, z - 2.0 * dz, k_2))) / (12.0 * dz);
+
+    g_test_message ("end %u: ln P_out - ln P_in %.2e, s_out - s_in %.2e, slope %.6f", e, log (P_out / P_in), s_out - s_in, s_out);
+
+    g_assert_true (gsl_finite (P_1) && gsl_finite (P_2));
+    g_assert_cmpfloat (P_1, >, 0.0);
+    g_assert_cmpfloat (P_2, >, 0.0);
+
+    /* Across the end, 2e-9 apart in ln k: P changes by the slope times that distance */
+    ncm_assert_cmpdouble_e (log (P_out / P_in), ==, out * 2.0e-9 * s_out, 0.0, 1.0e-13);
+    /* The slope is continuous at the end: measured differences up to 3.7e-11 */
+    ncm_assert_cmpdouble_e (s_in, ==, s_out, 0.0, 1.0e-8);
+
+    ncm_assert_cmpdouble_e (s_1, ==, s_out, 1.0e-13, 0.0);
+    ncm_assert_cmpdouble_e (s_2, ==, s_out, 1.0e-13, 0.0);
+    ncm_assert_cmpdouble_e (s_chord, ==, s_out, 1.0e-12, 0.0);
+
+    ncm_assert_cmpdouble_e (ncm_powspec_deriv_z (test->ps, model, z, k_2), ==, fd_z, 1.0e-7, 0.0);
+
+    ncm_vector_set (kv, 0, k_1);
+    ncm_vector_set (kv, 1, k_2);
+    ncm_powspec_eval_vec (test->ps, model, 0.0, kv, Pkv);
+
+    g_assert_cmpfloat (ncm_vector_get (Pkv, 0), ==, P_1);
+    g_assert_cmpfloat (ncm_vector_get (Pkv, 1), ==, P_2);
+  }
+
+  ncm_vector_free (kv);
+  ncm_vector_free (Pkv);
 }
 
 /* A primordial spectrum that is zero in double precision inside the table stops the prepare */
