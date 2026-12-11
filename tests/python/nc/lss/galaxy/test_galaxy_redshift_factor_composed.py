@@ -34,7 +34,9 @@ legacy (``NcGalaxySDObsRedshiftGauss``/``NcGalaxySDTrueRedshiftLSSTSRD``)
 construction was removed so these tests no longer depend on legacy at
 runtime -- legacy is slated for deletion in a follow-up PR. Each frozen
 assertion keeps the tolerance (``rtol``/``atol``) that the original live
-comparison used. The integrand sequences are stored as an ``Ncm.Matrix``
+comparison used, except the ln p rows of ``test_integrand_parity``, whose
+relative tolerance is applied as an absolute one on ln p (ln p crosses zero).
+The integrand sequences are stored as an ``Ncm.Matrix``
 binfile (``data/truth_tables/wl/``) rather than inline literals; see
 ``_load_truth_table``.
 """
@@ -136,7 +138,13 @@ def test_integrand_parity(variant, zp, sigma0, zp_min, zp_max, use_lnp):
     new_vals = np.array([new_integ.eval(z, new_data) for z in zs])
     case_idx = _CASES.index((variant, zp, sigma0, zp_min, zp_max))
     frozen = _INTEGRAND_FROZEN[case_idx, int(use_lnp)]
-    assert_allclose(new_vals, frozen, rtol=1.0e-12, atol=0.0)
+    # Both rows hold p to the relative precision 1e-12. ln p crosses zero inside the
+    # grid, so its row uses the absolute tolerance 1e-12, which is that relative
+    # precision of p. Largest difference measured: 4.0e-15 in both rows.
+    if use_lnp:
+        assert_allclose(new_vals, frozen, rtol=0.0, atol=1.0e-12)
+    else:
+        assert_allclose(new_vals, frozen, rtol=1.0e-12, atol=0.0)
 
 
 # Frozen legacy integration limits, keyed by (variant, zp, sigma0, zp_min, zp_max).
