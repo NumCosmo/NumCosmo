@@ -7,8 +7,8 @@ nonlinear matter power spectrum is then the sum of two terms: one from pairs of 
 two different halos and one from pairs of points in the same halo. Both terms are
 integrals over the halo mass function. This page describes those two integrals as
 [[numcosmo|NcHaloModelIntegrator]] computes them: their definition, the treatment of the
-mass that is not in the halos of the integrated range, the choice of the mass limits, and
-the quadrature.
+mass that is not in the halos of the integrated range, the choice of the mass limits, the
+quadrature, and the tables of the two integrals in wavenumber and redshift.
 
 ## The Two Integrals
 
@@ -188,6 +188,37 @@ tolerance below the numerical accuracy of the variance, of the mass function or 
 concentration relation makes the panels split down to their smallest width. The call then
 takes much longer, and it is an error when a panel of that width does not converge.
 
+## Tables
+
+The integrals $I_1^1 (k, z)$ and $I_2^0 (k, z)$ of a cosmology and a profile can be
+tabulated once on a rectangle $k_\mathrm{i} \le k \le k_\mathrm{f}$,
+$z_\mathrm{i} \le z \le z_\mathrm{f}$ and then read at any of its points without a new
+quadrature. Two functions of $(\ln k, z)$ are expanded in Chebyshev panels, as described in
+[Tensor-Product Chebyshev Tables](../../../ncm/algebra/spectral_tensor.qmd): $I_1^1$, with
+the relative tolerance $\epsilon$, and $\ln I_2^0$, with the absolute tolerance
+$\epsilon$. The logarithm is tabulated because the relative tolerance of a panel refers to
+the largest value on the panel, while an absolute tolerance of $\ln I_2^0$ is a relative
+tolerance of $I_2^0$ at every point. A table is built from the values of its function on
+products of a set of wavenumbers and a set of redshifts. For each redshift of such a set,
+the two integrals are computed at all the wavenumbers by the quadrature of the previous
+section, and the values are kept until both tables are built, so the table of
+$\ln I_2^0$ takes from them the lines of fixed redshift that the table of $I_1^1$ already
+required. Those lines are computed with the tolerance $\epsilon / 10$: a node of a table
+is refined when its series does not pass the test of that page at $\epsilon$, and values
+with errors of the size of $\epsilon$ do not pass it. Each panel stores the leading block
+of its coefficients, with the fraction $f = 0.9$ of that page, so the estimated error of
+a table is at most $1.9\, \epsilon$. A read outside the rectangle extrapolates the series
+of the nearest panel, without an error and outside the tolerance.
+
+The function `nc_halo_model_integrator_prepare()` implements the construction, on the
+rectangle of the properties `kmin`, `kmax`, `zi` and `zf`, and
+`nc_halo_model_integrator_prepare_if_needed()` repeats it only after a change of the
+cosmology, of the profile or its mass summary, of the rectangle or of the tolerance. The
+functions `nc_halo_model_integrator_eval_I_1_1()` and
+`nc_halo_model_integrator_eval_I_2_0()` implement the read of one integral at one point,
+and `nc_halo_model_integrator_eval_array()` the read of both at several wavenumbers of one
+redshift.
+
 ## Errors and Assumptions
 
 A call is an error in the following cases, in addition to those of the mass limits and of
@@ -202,9 +233,16 @@ the tolerance:
   consistent with the mean density.
 - An integral is not finite.
 
-The integrator keeps no result between calls, so a change of the cosmology, of the
-profile or of its mass summary needs no notification. It keeps a workspace, and one call
-runs at a time on one object.
+The construction of the tables is an error in the same cases, and also when the rectangle
+is empty or $k_\mathrm{i}$ is zero, and when a node of a table does not pass its test at
+the largest depth of the table builder.
+
+A call of the quadrature keeps no result, so a change of the cosmology, of the profile or
+of its mass summary needs no notification there. The tables are those of the cosmology and
+of the profile of their construction, and a read takes neither as an argument: after such
+a change the construction is repeated before the next read. The integrator keeps a
+workspace: one quadrature, one construction or one read at several wavenumbers runs at a
+time on one object, while reads of one point may run concurrently.
 
 The model rests on these assumptions:
 
@@ -225,4 +263,8 @@ The model rests on these assumptions:
 ## API Reference
 
 See [[numcosmo|NcHaloModelIntegrator]] for the class reference; the integrals are computed
-by [[numcosmo|nc_halo_model_integrator_eval]].
+by [[numcosmo|nc_halo_model_integrator_eval]], tabulated by
+[[numcosmo|nc_halo_model_integrator_prepare]], and read from the tables by
+[[numcosmo|nc_halo_model_integrator_eval_I_1_1]],
+[[numcosmo|nc_halo_model_integrator_eval_I_2_0]] and
+[[numcosmo|nc_halo_model_integrator_eval_array]].
