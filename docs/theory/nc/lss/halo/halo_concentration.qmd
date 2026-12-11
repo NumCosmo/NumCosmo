@@ -119,3 +119,41 @@ that the predicted concentrations depend weakly on the profile assumed in Eq. (2
 The relation assumes that the extended Press--Schechter collapsed mass history holds for
 the spectrum in use. The calibration covers cold dark matter and thermal warm dark
 matter truncations; a cut of another shape relies on that assumption.
+
+## The Relation of Diemer and Kravtsov
+
+The relation of @Diemer2015 gives the median concentration of halos of mass $M$ at
+redshift $z$ from their peak height and from the local slope of the linear power
+spectrum, and [[numcosmo|NcHaloCMDiemer15]] implements it. Its parameters are the updated
+median values of @Diemer2019 [Appendix A], which replace those of @Diemer2015 after the
+correction of a numerical error in its simulation data. The concentration is
+$$
+c = \frac{c_\mathrm{min}}{2} \left[\left(\frac{\nu}{\nu_\mathrm{min}}\right)^{-\alpha}
++ \left(\frac{\nu}{\nu_\mathrm{min}}\right)^{\beta}\right],
+\qquad c_\mathrm{min} = \phi_0 + \phi_1\, n, \qquad \nu_\mathrm{min} = \eta_0 + \eta_1\, n,
+\tag{7}
+$$
+where $\nu \equiv 1.686 / \sigma (M, z)$ is the peak height, $\sigma (M, z)$ is the standard
+deviation of the linear density field in the filter of the
+[[numcosmo|NcHaloMassFunction]] for the mass $M$, and $n$ is the logarithmic slope
+$\mathrm{d} \ln P / \mathrm{d} \ln k$ of the linear power spectrum at
+$k_R \equiv 2\pi\kappa / R$. The radius $R$ is that of the filter containing the mass $M$
+at the mean matter density today, the Lagrangian radius for the top-hat filter. The
+parameters are $\kappa = 1$, $\phi_0 = 6.58$, $\phi_1 = 1.27$, $\eta_0 = 7.28$,
+$\eta_1 = 1.56$, $\alpha = 1.08$ and $\beta = 1.77$.
+
+The slope $n$ is computed from the approximation of @Eisenstein1998 without baryon
+acoustic oscillations, its
+[zero-baryon variant](../../powspec/transfer_func_eh.qmd#zero-baryon-no-wiggle-variant), as in
+@Diemer2015, because the oscillations make $n$ oscillate at
+the largest masses. This spectrum is built inside the class with the primordial spectrum
+of the cosmology and does not depend on the spectrum of the mass function; the variance
+$\sigma$ is that of the mass function given to the class. The native mass definition is
+$200$ times the critical density, and other definitions are converted from it as
+described in [Halo Density Profiles](halo_density_profile.qmd#conversion-between-mass-definitions).
+
+The relation is calibrated on self-similar spectra with $n$ from $-1$ to $-2.5$ and on four
+cold dark matter cosmologies [@Diemer2015]. Equation (7) needs $\nu_\mathrm{min} > 0$, that
+is $n > -\eta_0 / \eta_1 \approx -4.67$, and a smaller slope is an error. Between that bound
+and the calibrated range the relation is an extrapolation, and $c$ grows without bound as
+$n$ approaches $-4.67$.
