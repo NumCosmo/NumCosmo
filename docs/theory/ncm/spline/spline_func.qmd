@@ -90,11 +90,11 @@ evaluations everywhere.
 
 ## An aliased run
 
-The library met an aliased run in one of its own splines. `NcPowspecMLTransfer` builds the
-linear matter power spectrum from the Eisenstein-Hu transfer function and interpolates
-$\ln P(k)$ in $\ln k$ with `ncm_spline_set_func()`. The transfer function is a fitting
-formula with a term proportional to $\sin(k\tilde{s})/(k\tilde{s})$, where $\tilde{s}$ is a
-length set by the cosmological parameters (see the [Eisenstein--Hu Transfer
+The linear matter power spectrum built from the Eisenstein-Hu transfer function gives an
+aliased run when $\ln P(k)$ is interpolated in $\ln k$ with `ncm_spline_set_func()`. The
+transfer function is a fitting formula with a term proportional to
+$\sin(k\tilde{s})/(k\tilde{s})$, where $\tilde{s}$ is a length set by the cosmological
+parameters (see the [Eisenstein--Hu Transfer
 Function](../../nc/powspec/transfer_func_eh.qmd)). So $\ln P(k)$ is a smooth function plus
 an oscillation of period $2\pi/\tilde{s}$ in $k$ whose amplitude decreases with $k$ as a
 power law and never vanishes: $1.4 \times 10^{-10}$ of $|\ln P|$ at
@@ -114,9 +114,9 @@ tolerance.
 
 This is the run the spread along equal widths is for. The width comparison flags the two
 ends of the run, where the mesh changes; their midpoints fail, the failure flags the run,
-and the next round tests all of it. The request is now $\delta = 10^{-9}$, where the
-oscillation is below the tolerance over the whole range, since the fitting formula is not
-accurate to $10^{-13}$ in the first place.
+and the next round tests all of it. A request of $\delta = 10^{-9}$ leaves the oscillation
+below the tolerance above $k = 10$, and the fitting formula is not accurate to $10^{-13}$ in
+the first place.
 
 ```{python}
 #| label: fig-eh-alias
