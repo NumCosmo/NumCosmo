@@ -44,6 +44,7 @@ static void test_ncm_powspec_filter_settings (void);
 static void test_ncm_powspec_filter_r_range (void);
 static void test_ncm_powspec_filter_zi (void);
 static void test_ncm_powspec_filter_require_k (void);
+static void test_ncm_powspec_filter_require_k_center (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -63,6 +64,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/powspec_filter/r_range", &test_ncm_powspec_filter_r_range);
   g_test_add_func ("/ncm/powspec_filter/zi", &test_ncm_powspec_filter_zi);
   g_test_add_func ("/ncm/powspec_filter/require_k", &test_ncm_powspec_filter_require_k);
+  g_test_add_func ("/ncm/powspec_filter/require_k/center", &test_ncm_powspec_filter_require_k_center);
 
   g_test_run ();
 }
@@ -436,9 +438,9 @@ test_ncm_powspec_filter_zi (void)
 /*
  * A filter prepared for a model, whose power spectrum is then extended to k in
  * [1e-8, 1e5] through the filter: prepare_if_needed with the same model rebuilds the
- * grid, which equals that of a filter built on a spectrum with that range to rounding
- * (the first keeps ln r0 of the old range, 1 ulp away; largest relative difference
- * measured 2.1e-15). A wavenumber inside the range changes nothing.
+ * grid, which equals that of a filter built on a spectrum with that range (equal ends;
+ * largest relative difference of the variance measured 2.1e-15). A wavenumber inside the
+ * range changes nothing.
  */
 static void
 test_ncm_powspec_filter_require_k (void)
@@ -490,5 +492,54 @@ test_ncm_powspec_filter_require_k (void)
   ncm_powspec_free (ps);
   ncm_powspec_free (ps_wide);
   ncm_model_free (model);
+}
+
+/*
+ * A filter whose power spectrum is extended on one side only, from k in [1e-6, 1e3] to
+ * [1e-6, 1e5]: the output center at k0 r0 = 1 moves with the range, and the grid equals
+ * that of a filter built on a spectrum with that range (equal ends; largest relative
+ * difference of the variance measured 3.2e-15). A center set to another value stays.
+ */
+static void
+test_ncm_powspec_filter_require_k_center (void)
+{
+  NcmPowspec *ps          = _test_power_law_new (-1.5, 0.0);
+  NcmPowspec *ps_wide     = _test_power_law_new (-1.5, 0.0);
+  NcmPowspecFilter *psf   = _test_filter_new (ps, NCM_POWSPEC_FILTER_TYPE_TOPHAT, 1, 1.0e-6);
+  NcmPowspecFilter *psf_w = NULL;
+  gdouble lnr0, lnr0_w;
+  guint i;
+
+  ncm_powspec_filter_require_kmax (psf, 1.0e5);
+  ncm_powspec_filter_prepare (psf, NULL);
+
+  ncm_powspec_set_kmax (ps_wide, 1.0e5);
+  psf_w = _test_filter_new (ps_wide, NCM_POWSPEC_FILTER_TYPE_TOPHAT, 1, 1.0e-6);
+
+  g_object_get (psf, "lnr0", &lnr0, NULL);
+  g_object_get (psf_w, "lnr0", &lnr0_w, NULL);
+  g_assert_cmpfloat (lnr0, ==, lnr0_w);
+
+  ncm_assert_cmpdouble_e (ncm_powspec_filter_get_r_min (psf), ==, ncm_powspec_filter_get_r_min (psf_w), 1.0e-13, 0.0);
+  ncm_assert_cmpdouble_e (ncm_powspec_filter_get_r_max (psf), ==, ncm_powspec_filter_get_r_max (psf_w), 1.0e-13, 0.0);
+
+  for (i = 0; i < 5; i++)
+  {
+    const gdouble lnr = log (1.0e-4) + log (1.0e8) * i / 4.0;
+
+    ncm_assert_cmpdouble_e (ncm_powspec_filter_eval_var_lnr (psf, 0.5, lnr), ==, ncm_powspec_filter_eval_var_lnr (psf_w, 0.5, lnr), 1.0e-13, 0.0);
+  }
+
+  ncm_powspec_filter_set_lnr0 (psf, lnr0 + log (10.0));
+  ncm_powspec_filter_require_kmax (psf, 1.0e6);
+  ncm_powspec_filter_prepare (psf, NULL);
+
+  g_object_get (psf, "lnr0", &lnr0, NULL);
+  g_assert_cmpfloat (lnr0, ==, lnr0_w + log (10.0));
+
+  ncm_powspec_filter_free (psf);
+  ncm_powspec_filter_free (psf_w);
+  ncm_powspec_free (ps);
+  ncm_powspec_free (ps_wide);
 }
 
