@@ -38,10 +38,35 @@
 G_BEGIN_DECLS
 
 #define NC_TYPE_HALO_MODEL_INTEGRATOR (nc_halo_model_integrator_get_type ())
+#define NC_HALO_MODEL_INTEGRATOR_ERROR (nc_halo_model_integrator_error_quark ())
 
 G_DECLARE_FINAL_TYPE (NcHaloModelIntegrator, nc_halo_model_integrator, NC, HALO_MODEL_INTEGRATOR, GObject)
 
-NcHaloModelIntegrator *nc_halo_model_integrator_new (NcmPowspec * ps_lin, NcHaloMassFunction * mfp, NcHaloBias * bias);
+/**
+ * NcHaloModelIntegratorError:
+ * @NC_HALO_MODEL_INTEGRATOR_ERROR_RANGE: the ranges of the tables do not satisfy zi < zf and 0 < kmin < kmax
+ * @NC_HALO_MODEL_INTEGRATOR_ERROR_MASS_DEF: the mass function and the mass summary use different mass definitions, or the mass function uses the friends-of-friends one
+ * @NC_HALO_MODEL_INTEGRATOR_ERROR_MASS_LIMIT: a mass limit reached the range of the variance before the tolerance
+ * @NC_HALO_MODEL_INTEGRATOR_ERROR_WEIGHT: the mass function is not positive and finite at the edge of a block, or the mass function or the bias is negative in the mass range
+ * @NC_HALO_MODEL_INTEGRATOR_ERROR_FRACTION: the halos above the lower mass limit hold more than the total mass or bias-weighted mass
+ * @NC_HALO_MODEL_INTEGRATOR_ERROR_NOT_FINITE: an integral is not finite, or $I_2^0$ is not positive at a point of its table
+ *
+ * Errors of nc_halo_model_integrator_eval(), nc_halo_model_integrator_prepare() and
+ * nc_halo_model_integrator_prepare_if_needed().
+ */
+typedef enum _NcHaloModelIntegratorError /*< prefix=NC_HALO_MODEL_INTEGRATOR_ERROR >*/
+{
+  NC_HALO_MODEL_INTEGRATOR_ERROR_RANGE,
+  NC_HALO_MODEL_INTEGRATOR_ERROR_MASS_DEF,
+  NC_HALO_MODEL_INTEGRATOR_ERROR_MASS_LIMIT,
+  NC_HALO_MODEL_INTEGRATOR_ERROR_WEIGHT,
+  NC_HALO_MODEL_INTEGRATOR_ERROR_FRACTION,
+  NC_HALO_MODEL_INTEGRATOR_ERROR_NOT_FINITE,
+} NcHaloModelIntegratorError;
+
+GQuark nc_halo_model_integrator_error_quark (void);
+
+NcHaloModelIntegrator *nc_halo_model_integrator_new (NcmPowspec *ps_lin, NcHaloMassFunction *mfp, NcHaloBias *bias);
 NcHaloModelIntegrator *nc_halo_model_integrator_ref (NcHaloModelIntegrator *hmi);
 
 void nc_halo_model_integrator_free (NcHaloModelIntegrator *hmi);
@@ -63,10 +88,10 @@ NcmPowspec *nc_halo_model_integrator_peek_powspec (NcHaloModelIntegrator *hmi);
 NcHaloMassFunction *nc_halo_model_integrator_peek_mass_function (NcHaloModelIntegrator *hmi);
 NcHaloBias *nc_halo_model_integrator_peek_bias (NcHaloModelIntegrator *hmi);
 
-void nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b);
+void nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b, GError **error);
 
-void nc_halo_model_integrator_prepare (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp);
-void nc_halo_model_integrator_prepare_if_needed (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp);
+void nc_halo_model_integrator_prepare (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, GError **error);
+void nc_halo_model_integrator_prepare_if_needed (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, GError **error);
 
 gdouble nc_halo_model_integrator_eval_I_1_1 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k);
 gdouble nc_halo_model_integrator_eval_I_2_0 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k);

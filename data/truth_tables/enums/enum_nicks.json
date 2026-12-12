@@ -1987,6 +1987,30 @@
     "nick": "virial",
     "type": "Nc.HaloMassSummaryMassDef"
   },
+  "NC_HALO_MODEL_INTEGRATOR_ERROR_FRACTION": {
+    "nick": "fraction",
+    "type": "Nc.HaloModelIntegratorError"
+  },
+  "NC_HALO_MODEL_INTEGRATOR_ERROR_MASS_DEF": {
+    "nick": "mass-def",
+    "type": "Nc.HaloModelIntegratorError"
+  },
+  "NC_HALO_MODEL_INTEGRATOR_ERROR_MASS_LIMIT": {
+    "nick": "mass-limit",
+    "type": "Nc.HaloModelIntegratorError"
+  },
+  "NC_HALO_MODEL_INTEGRATOR_ERROR_NOT_FINITE": {
+    "nick": "not-finite",
+    "type": "Nc.HaloModelIntegratorError"
+  },
+  "NC_HALO_MODEL_INTEGRATOR_ERROR_RANGE": {
+    "nick": "range",
+    "type": "Nc.HaloModelIntegratorError"
+  },
+  "NC_HALO_MODEL_INTEGRATOR_ERROR_WEIGHT": {
+    "nick": "weight",
+    "type": "Nc.HaloModelIntegratorError"
+  },
   "NC_HALO_POSITION_DEC": {
     "nick": "dec",
     "type": "Nc.HaloPositionSParams"
