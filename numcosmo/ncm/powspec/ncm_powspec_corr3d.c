@@ -240,7 +240,9 @@ ncm_powspec_corr3d_class_init (NcmPowspecCorr3dClass *klass)
   /**
    * NcmPowspecCorr3d:lnr0:
    *
-   * Center $\ln r_0$ of the output grid, $r$ in Mpc.
+   * Center $\ln r_0$ of the output grid, $r$ in Mpc. At $k_0 r_0 = 1$, the value at
+   * construction and after ncm_powspec_corr3d_set_best_lnr0(), the center follows a change of
+   * the $k$ range of the power spectrum at the next prepare; another value stays.
    */
   g_object_class_install_property (object_class,
                                    PROP_LNR0,
@@ -480,9 +482,15 @@ ncm_powspec_corr3d_prepare (NcmPowspecCorr3d *psc, NcmModel *model)
 
   ncm_powspec_prepare_if_needed (psc->ps, model);
 
+  /*
+   * The transform follows a change of the k range of the power spectrum. An output center at
+   * k0 r0 = 1 moves with the range, so that the radii stay [1/k_max, 1/k_min]; another center
+   * stays.
+   */
   {
     const gdouble lnk_min = log (ncm_powspec_get_kmin (psc->ps));
     const gdouble lnk_max = log (ncm_powspec_get_kmax (psc->ps));
+    const gboolean best   = (psc->lnr0 == -ncm_fftlog_get_lnk0 (psc->fftlog));
 
     psc->lnk0 = 0.5 * (lnk_max + lnk_min);
     psc->Lk   = (lnk_max - lnk_min);
@@ -491,6 +499,13 @@ ncm_powspec_corr3d_prepare (NcmPowspecCorr3d *psc, NcmModel *model)
     {
       ncm_fftlog_set_lnk0 (psc->fftlog, psc->lnk0);
       ncm_fftlog_set_length (psc->fftlog, psc->Lk);
+
+      if (best)
+      {
+        psc->lnr0 = -psc->lnk0;
+        ncm_fftlog_set_lnr0 (psc->fftlog, psc->lnr0);
+      }
+
       psc->calibrated = FALSE;
     }
   }
@@ -595,7 +610,8 @@ ncm_powspec_corr3d_prepare_if_needed (NcmPowspecCorr3d *psc, NcmModel *model)
  * @lnr0: output center $\ln r_0$
  *
  * Sets the center of the output grid (see ncm_fftlog_set_lnr0()); the next prepare
- * recalibrates. Warns when $k_0 r_0 < 1$.
+ * recalibrates. Warns when $k_0 r_0 < 1$. A center other than $k_0 r_0 = 1$ stays when the
+ * $k$ range of the power spectrum changes.
  */
 void
 ncm_powspec_corr3d_set_lnr0 (NcmPowspecCorr3d *psc, gdouble lnr0)
@@ -627,7 +643,8 @@ ncm_powspec_corr3d_set_lnr0 (NcmPowspecCorr3d *psc, gdouble lnr0)
  *
  * Sets the transform over the $k$ range of the power spectrum with $k_0 r_0 = 1$, so the
  * output grid is $r \in [1/k_\mathrm{max}, 1/k_\mathrm{min}]$; for the monopole kernel
- * $j_0$ this is the choice of ncm_fftlog_sbessel_j_set_best_lnr0().
+ * $j_0$ this is the choice of ncm_fftlog_sbessel_j_set_best_lnr0(). The center then follows
+ * a change of that range at the next prepare.
  */
 void
 ncm_powspec_corr3d_set_best_lnr0 (NcmPowspecCorr3d *psc)
