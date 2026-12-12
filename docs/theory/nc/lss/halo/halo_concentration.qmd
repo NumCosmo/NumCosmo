@@ -2,13 +2,13 @@
 title: Halo Concentration from the Collapsed Mass History
 ---
 
-The concentration of a dark matter halo, the ratio of its virial radius to the scale
-radius of its density profile, depends on when the halo assembled its mass. This page
-describes the relation of @Ludlow2016, which computes the mean concentration of halos of
-mass $M$ at redshift $z$ from the linear matter power spectrum alone. It applies to
-spectra with and without a small-scale cut, and [[numcosmo|NcHaloCMLudlow16]] implements
-it as a [[numcosmo|NcHaloMassSummary]], the class that provides the mass and the
-concentration of a [density profile](halo_density_profile.qmd).
+The concentration of a dark matter halo, the ratio of the radius that defines its mass to
+the scale radius of its density profile, depends on when the halo assembled its mass. The
+relation of @Ludlow2016 computes the concentration of halos of mass $M$ at redshift $z$
+from the linear matter power spectrum alone. It applies to spectra with and without a
+small-scale cut, and [[numcosmo|NcHaloCMLudlow16]] implements it as a
+[[numcosmo|NcHaloMassSummary]], the class that provides the mass and the concentration of
+a [density profile](halo_density_profile.qmd).
 
 ## Definitions
 
@@ -75,7 +75,10 @@ same values for both.
 
 Equations (4) and (5) have the two unknowns $c$ and $z_{-2}$. For a trial $c$, Eq. (2)
 gives $M_{-2} / M$, Eq. (4) gives $E^2 (z_{-2})$ and, by inversion of $E^2$, the collapse
-redshift. The concentration is the root in $\ln c$ of the residual of Eq. (5),
+redshift. The inversion assumes that $E^2$ increases with the redshift above $z$, which
+holds when every term of $E^2$ is non-decreasing in the redshift: components with equation
+of state $w \geq -1$ and a curvature density $\Omega_k \geq 0$. The concentration is the
+root in $\ln c$ of the residual of Eq. (5),
 $$
 R (c) \equiv \frac{M_{-2}}{M} - \mathrm{erfc} \left[
 \frac{\delta_\mathrm{sc} (z_{-2}) - \delta_\mathrm{sc} (z)}
@@ -113,8 +116,9 @@ The parameters $f$ and $C$ are model parameters of [[numcosmo|NcHaloCMLudlow16]]
 $C > 200$ so that $c_\mathrm{min} > 1$. Two choices of @Ludlow2016 are fixed: the
 collapse threshold $1.686$ and the Einasto profile with $\alpha = 0.18$ in Eq. (2). The
 variance is that of the filter of the [[numcosmo|NcHaloMassFunction]]: @Ludlow2016 use the
-top-hat filter, and the class does not check the filter. The concentration is then used with any profile; they find
-that the predicted concentrations depend weakly on the profile assumed in Eq. (2).
+top-hat filter, and the class does not check the filter. The class uses the concentration
+with any profile; @Ludlow2016 find that the predicted concentrations depend weakly on the
+profile assumed in Eq. (2).
 
 The relation assumes that the extended Press--Schechter collapsed mass history holds for
 the spectrum in use. The calibration covers cold dark matter and thermal warm dark
@@ -144,13 +148,13 @@ $\eta_1 = 1.56$, $\alpha = 1.08$ and $\beta = 1.77$.
 
 The slope $n$ is computed from the approximation of @Eisenstein1998 without baryon
 acoustic oscillations, its
-[zero-baryon variant](../../powspec/transfer_func_eh.qmd#zero-baryon-no-wiggle-variant), as in
-@Diemer2015, because the oscillations make $n$ oscillate at
-the largest masses. This spectrum is built inside the class with the primordial spectrum
-of the cosmology and does not depend on the spectrum of the mass function; the variance
-$\sigma$ is that of the mass function given to the class. The native mass definition is
-$200$ times the critical density, and other definitions are converted from it as
-described in [Halo Density Profiles](halo_density_profile.qmd#conversion-between-mass-definitions).
+[zero-baryon variant](../../powspec/transfer_func_eh.qmd#zero-baryon-no-wiggle-variant),
+as in @Diemer2015, because the oscillations make $n$ oscillate at the largest masses. This
+spectrum is built inside the class with the primordial spectrum of the cosmology and does
+not depend on the spectrum of the mass function; the variance $\sigma$ is that of the mass
+function given to the class. The native mass definition is $200$ times the critical
+density, and other definitions are converted from it as described in
+[Halo Density Profiles](halo_density_profile.qmd#conversion-between-mass-definitions).
 
 The relation is calibrated on self-similar spectra with $n$ from $-1$ to $-2.5$ and on four
 cold dark matter cosmologies [@Diemer2015]. Equation (7) needs $\nu_\mathrm{min} > 0$, that

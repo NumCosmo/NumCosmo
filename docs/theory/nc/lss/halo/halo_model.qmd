@@ -5,10 +5,8 @@ title: Halo Model of the Matter Power Spectrum
 The halo model describes the matter density field as a sum of halos [@Cooray2002]. The
 nonlinear matter power spectrum is then the sum of two terms: one from pairs of points in
 two different halos and one from pairs of points in the same halo. Both terms are
-integrals over the halo mass function. This page describes those two integrals as
-[[numcosmo|NcHaloModelIntegrator]] computes them: their definition, the treatment of the
-mass that is not in the halos of the integrated range, the choice of the mass limits, the
-quadrature, and the tables of the two integrals in wavenumber and redshift.
+integrals over the halo mass function. The class [[numcosmo|NcHaloModelIntegrator]]
+computes the spectrum and its two integrals.
 
 ## The Two Integrals
 
@@ -98,9 +96,10 @@ I_2^0 = \int_{M_\mathrm{min}}^{M_\mathrm{max}} w_m\, \frac{M}{\rho_m}\, u^2\, \m
 $$
 Equation (7) gives $I_1^1 \to 1$ as $k \to 0$ for every mass function and bias, so the
 spectrum of Eq. (1) tends to the linear one on large scales. For a cold dark matter
-spectrum the tail is all or a large part of the missing fraction; where it is all of it,
-Eqs. (7) and (8) are the construction of @Schmidt2016. For a spectrum with a cut the tail
-is small and the remainder carries the mass outside halos.
+spectrum the share of the tail in the missing fraction depends on the mass function and on
+the redshift; where the tail is all of it, Eqs. (7) and (8) are the construction of
+@Schmidt2016. For a spectrum with a cut the tail is small and the remainder carries the
+mass outside halos.
 
 ## Mass Limits
 
@@ -133,11 +132,13 @@ $$
 relative to each integral, with the integral of the denominator of $B_2$ evaluated at
 $k_\mathrm{max}$. Blocks are added below $M_0$ until $B_1 \leq \epsilon$ and
 $B_2 \leq \epsilon$ at the lower edge of the last block, which is $M_\mathrm{min}$. The
-bounds are evaluated at $k_\mathrm{max}$, the wavenumber of the call at which $1 - u$ is
-largest and the two integrals are smallest. A lower limit on this grid is at most half a
-decade below the largest mass that satisfies the two conditions.
+bounds are evaluated at $k_\mathrm{max}$, the largest wavenumber of the call. This assumes
+that $1 - u (k | M_\mathrm{min}, z)$ is largest and the two integrals are smallest there,
+which holds when $u$ decreases with $k$ on the wavenumbers of the call; the transform of a
+truncated profile oscillates at large $k\, r_\Delta$. A lower limit on this grid is at
+most half a decade below the largest mass that satisfies the two conditions.
 
-For a cold dark matter spectrum the tails are a fraction of order $0.1$ of the mass, and
+For a cold dark matter spectrum the tails are not small against the mass, and
 $B_1 \leq \epsilon$ needs halos small enough for $1 - u$ to be of order $\epsilon$ at
 $k_\mathrm{max}$. For a spectrum with a cut the tails are small, and the lower limit stays
 near the mass where the mass function falls.
@@ -160,17 +161,18 @@ panels, as described in
 $w_m M / \rho_m$. The integrals of the first, second and fourth over the block give its
 contributions to $F_m$, $F_b$ and the upper-limit condition. The two integrands at
 $k_\mathrm{max}$ are expanded on the same block, with the factors read from its panels,
-and their integrals give the denominators of Eq. (9). The concentration is evaluated here, at
-the nodes of the blocks, and at the lower edge of each block added below the starting mass, which matters when it is itself the root of an equation,
-as in [Halo Concentration from the Collapsed Mass History](halo_concentration.qmd).
+and their integrals give the denominators of Eq. (9). The concentration is evaluated here,
+at the nodes of the blocks and at the lower edge of each block added below the starting
+mass, which matters when it is itself the root of an equation, as in
+[Halo Concentration from the Collapsed Mass History](halo_concentration.qmd).
 
 When the limits are found, the panels of the blocks are joined into one set that covers
 $[M_\mathrm{min}, M_\mathrm{max}]$. For each wavenumber of the call the two integrands
 $w_b\, u$ and $w_m\, (M / \rho_m)\, u^2$ are expanded in adaptive panels over that range.
 At each node the factors are read from the joined panels and $u$ is evaluated once, for
 both integrands. The integrals are the sums over the panels of the integrals of the
-Chebyshev series, and Eqs. (7) and (8) add the terms of the tails and of the mass in no
-halo.
+Chebyshev series, and Eqs. (7) and (8) add the terms of the tails and of the mass outside
+halos.
 
 A panel is accepted when its expansion has converged to the relative tolerance $\epsilon$
 or to the absolute tolerance $10^{-3} \epsilon$. The absolute tolerance has a meaning only
@@ -195,25 +197,25 @@ takes much longer, and it is an error when a panel of that width does not conver
 The integrals $I_1^1 (k, z)$ and $I_2^0 (k, z)$ of a cosmology and a profile can be
 tabulated once on a rectangle $k_\mathrm{i} \le k \le k_\mathrm{f}$,
 $z_\mathrm{i} \le z \le z_\mathrm{f}$ and then read at any of its points without a new
-quadrature. Two functions of $(\ln k, z)$ are expanded in Chebyshev panels, as described in
-[Tensor-Product Chebyshev Tables](../../../ncm/algebra/spectral_tensor.qmd): $I_1^1$, with
-the relative tolerance $\epsilon$, and $\ln I_2^0$, with the absolute tolerance
+quadrature. Two functions of $(\ln k, z)$ are expanded in Chebyshev panels, as described
+in [Tensor-Product Chebyshev Tables](../../../ncm/algebra/spectral_tensor.qmd): $I_1^1$,
+with the relative tolerance $\epsilon$, and $\ln I_2^0$, with the absolute tolerance
 $\epsilon$. The logarithm is tabulated because the relative tolerance of a panel refers to
 the largest value on the panel, while an absolute tolerance of $\ln I_2^0$ is a relative
 tolerance of $I_2^0$ at every point. A table is built from the values of its function on
 products of a set of wavenumbers and a set of redshifts. For each redshift of such a set,
 the two integrals are computed at all the wavenumbers by the quadrature of the previous
-section, and the values are kept until both tables are built, so the table of
-$\ln I_2^0$ takes from them the lines of fixed redshift that the table of $I_1^1$ already
-required. Those lines are computed with the tolerance $\epsilon / 10$: a node of a table
-is refined when its series does not pass the test of that page at $\epsilon$, and values
-with errors of the size of $\epsilon$ do not pass it. Each panel stores the leading block
-of its coefficients, with the fraction $f = 0.9$ of that page, so the estimated error of
-a table is at most $1.9\, \epsilon$. A read outside the rectangle extrapolates the series
-of the nearest panel, without an error and outside the tolerance. The rectangle lies
-within the ranges of the linear power spectrum $P_\mathrm{lin}$ and of the variance
-computed from it; when it does not, those ranges are extended to contain it before the
-construction.
+section, and the values are kept until both tables are built, so the table of $\ln I_2^0$
+takes from them the lines of fixed redshift that the table of $I_1^1$ already required.
+Those lines are computed with the tolerance $\epsilon / 10$, or the machine epsilon when
+that is larger: a node of a table is refined when its series does not pass the test of
+that page at $\epsilon$, and values with errors of the size of $\epsilon$ do not pass it.
+Each panel stores the leading block of its coefficients, with the fraction $f = 0.9$ of
+that page, so the estimated error of a table is at most $1.9\, \epsilon$. A read outside
+the rectangle extrapolates the series of the nearest panel, without an error and outside
+the tolerance. The rectangle lies within the ranges of the linear power spectrum
+$P_\mathrm{lin}$ and of the variance computed from it; when it does not, those ranges are
+extended to contain it before the construction.
 
 The spectrum $P (k, z)$ of Eq. (1) at a point of the rectangle is computed from one read of
 each table and one evaluation of $P_\mathrm{lin}$. To first order its relative error is
@@ -227,11 +229,14 @@ The function `nc_halo_model_integrator_prepare()` implements the construction, o
 rectangle of the properties `kmin`, `kmax`, `zi` and `zf`, and
 `nc_halo_model_integrator_prepare_if_needed()` repeats it only after a change of the
 cosmology, of the profile or its mass summary, of the rectangle or of the tolerance. The
-functions `nc_halo_model_integrator_eval_pk()` and `nc_halo_model_integrator_eval_pk_array()`
-implement the computation of $P$ at one point and at several wavenumbers of one redshift.
-The functions `nc_halo_model_integrator_eval_I_1_1()` and
-`nc_halo_model_integrator_eval_I_2_0()` implement the read of one integral at one point,
-and `nc_halo_model_integrator_eval_array()` the read of both at several wavenumbers of one
+bias, the multiplicity function and the settings of the variance have no such record, so
+after a change of one of them the construction is repeated by an explicit call of
+`nc_halo_model_integrator_prepare()`. The functions `nc_halo_model_integrator_eval_pk()`
+and `nc_halo_model_integrator_eval_pk_array()` implement the computation of $P$ at one
+point and at several wavenumbers of one redshift. The functions
+`nc_halo_model_integrator_eval_I_1_1()` and `nc_halo_model_integrator_eval_I_2_0()`
+implement the read of one integral at one point, and
+`nc_halo_model_integrator_eval_array()` the read of both at several wavenumbers of one
 redshift; they serve the uses that need the two terms of $P$ separately.
 
 ## Errors and Assumptions
@@ -274,6 +279,9 @@ The model rests on these assumptions:
   linear and halos may overlap. @Schneider2012 quote an error of up to 30% for this
   approximation at $k$ between $0.1$ and $1\, h\, \mathrm{Mpc}^{-1}$, where the two terms
   are comparable.
+- The transform $u (k | M_\mathrm{min}, z)$ decreases with $k$ up to the largest wavenumber
+  of a call, so the bounds of Eq. (9) at $k_\mathrm{max}$ hold for every wavenumber of the
+  call.
 - The halos below $M_\mathrm{min}$ continue the weights as a power law of the mass,
   Eq. (6).
 - Every halo has the same profile family, spherical and truncated at $r_\Delta$.

@@ -93,7 +93,11 @@ typedef struct _NcHaloModelIntegratorPrivate
   NcHaloMassFunction *mfp;
   NcHaloBias *bias;
   gdouble reltol;
-  /* One builder per number of rows: a builder reallocates its work space when that number changes */
+
+  /*
+   * One builder per number of rows: a builder reallocates its work space when that number
+   * changes
+   */
   NcmSpectralPanelsBuilder *factors_builder;
   NcmSpectralPanelsBuilder *products_builder;
   GPtrArray *blocks;
@@ -215,7 +219,11 @@ G_DEFINE_TYPE_WITH_PRIVATE (NcHaloModelIntegrator, nc_halo_model_integrator, G_T
 #define NC_HALO_MODEL_INTEGRATOR_BLOCK (0.5 * M_LN10)
 /* The mass, in solar masses, the block grid starts from */
 #define NC_HALO_MODEL_INTEGRATOR_LNM_START (13.0 * M_LN10)
-/* Absolute tolerance of a panel in units of reltol, for functions of order one per unit ln M */
+
+/*
+ * Absolute tolerance of a panel in units of reltol, for functions of order one per unit
+ * ln M
+ */
 #define NC_HALO_MODEL_INTEGRATOR_ABSTOL_FACTOR (1.0e-3)
 /* Tolerance of a line of fixed z of the tables in units of reltol */
 #define NC_HALO_MODEL_INTEGRATOR_LINE_FACTOR (0.1)
@@ -595,7 +603,6 @@ nc_halo_model_integrator_ref (NcHaloModelIntegrator *hmi)
  * @hmi: a #NcHaloModelIntegrator
  *
  * Decreases the reference count of @hmi by one.
- *
  */
 void
 nc_halo_model_integrator_free (NcHaloModelIntegrator *hmi)
@@ -607,8 +614,7 @@ nc_halo_model_integrator_free (NcHaloModelIntegrator *hmi)
  * nc_halo_model_integrator_clear:
  * @hmi: a #NcHaloModelIntegrator
  *
- * Decreases the reference count of *@hmi by one and sets the pointer *@hmi to NULL.
- *
+ * Decreases the reference count of *@hmi by one and sets the pointer *@hmi to %NULL.
  */
 void
 nc_halo_model_integrator_clear (NcHaloModelIntegrator **hmi)
@@ -623,7 +629,6 @@ nc_halo_model_integrator_clear (NcHaloModelIntegrator **hmi)
  *
  * Sets the relative tolerance of each integral. nc_halo_model_integrator_eval() uses it
  * at once; the tables are built to it at the next prepare.
- *
  */
 void
 nc_halo_model_integrator_set_reltol (NcHaloModelIntegrator *hmi, const gdouble reltol)
@@ -659,7 +664,6 @@ nc_halo_model_integrator_get_reltol (NcHaloModelIntegrator *hmi)
  * @zi: the smallest redshift of the tables
  *
  * Sets the smallest redshift of the tables. The change takes effect at the next prepare.
- *
  */
 void
 nc_halo_model_integrator_set_zi (NcHaloModelIntegrator *hmi, const gdouble zi)
@@ -693,7 +697,6 @@ nc_halo_model_integrator_get_zi (NcHaloModelIntegrator *hmi)
  * @zf: the largest redshift of the tables
  *
  * Sets the largest redshift of the tables. The change takes effect at the next prepare.
- *
  */
 void
 nc_halo_model_integrator_set_zf (NcHaloModelIntegrator *hmi, const gdouble zf)
@@ -727,7 +730,6 @@ nc_halo_model_integrator_get_zf (NcHaloModelIntegrator *hmi)
  * @kmin: the smallest wavenumber of the tables, in $\mathrm{Mpc}^{-1}$
  *
  * Sets the smallest wavenumber of the tables. The change takes effect at the next prepare.
- *
  */
 void
 nc_halo_model_integrator_set_kmin (NcHaloModelIntegrator *hmi, const gdouble kmin)
@@ -761,7 +763,6 @@ nc_halo_model_integrator_get_kmin (NcHaloModelIntegrator *hmi)
  * @kmax: the largest wavenumber of the tables, in $\mathrm{Mpc}^{-1}$
  *
  * Sets the largest wavenumber of the tables. The change takes effect at the next prepare.
- *
  */
 void
 nc_halo_model_integrator_set_kmax (NcHaloModelIntegrator *hmi, const gdouble kmax)
@@ -833,7 +834,7 @@ nc_halo_model_integrator_peek_bias (NcHaloModelIntegrator *hmi)
 
 static void _nc_halo_model_integrator_check_mass_def (NcHaloMassFunction *mfp, NcHaloMassSummary *hms);
 static void _nc_halo_model_integrator_add_block (NcHaloModelIntegratorEval *ev, const guint n_blocks, const gint j, NcHaloModelIntegratorSums *sums, NcHaloModelIntegratorSums *block_sums);
-static gdouble _nc_halo_model_integrator_tail (const gdouble w_a, const gdouble w_b, const gdouble dlnM, const gdouble missing);
+static gdouble _nc_halo_model_integrator_tail (const gdouble w_lo, const gdouble w_hi, const gdouble dlnM, const gdouble missing);
 static void _nc_halo_model_integrator_factors (gpointer user_data, guint i, gdouble lnM, NcmVector *fval);
 static void _nc_halo_model_integrator_products (gpointer user_data, guint i, gdouble lnM, NcmVector *fval);
 static gdouble _nc_halo_model_integrator_w_m_M (NcHaloModelIntegratorEval *ev, const gdouble lnM);
@@ -1215,7 +1216,7 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
    */
   do {
     if (NC_HALO_MODEL_INTEGRATOR_LNM_START + (n_up + 1) * block > lnM_top)
-      g_error ("nc_halo_model_integrator_eval: the upper mass limit reached the largest mass of the variance, %g solar masses, before the tolerance %g.",
+      g_error ("nc_halo_model_integrator: the upper mass limit reached the largest mass of the variance, %g solar masses, before the tolerance %g.",
                exp (lnM_top), reltol);
 
     _nc_halo_model_integrator_add_block (&ev, n_blocks++, n_up, &sums, &bs);
@@ -1238,12 +1239,12 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
     const gint j           = -((gint) n_down + 1);
     const gdouble lnM_b    = NC_HALO_MODEL_INTEGRATOR_LNM_START + (j + 1) * block;
     NcmSpectralPanels *bsp = NULL;
-    gdouble w_m_a, w_b_a, w_m_b, w_b_b, bound_1, bound_2;
+    gdouble w_m_lo, w_b_lo, w_m_hi, w_b_hi, bound_1, bound_2;
 
     lnM_min = NC_HALO_MODEL_INTEGRATOR_LNM_START + j * block;
 
     if (lnM_min < lnM_bottom)
-      g_error ("nc_halo_model_integrator_eval: the lower mass limit reached the smallest mass of the variance, %g solar masses, "
+      g_error ("nc_halo_model_integrator: the lower mass limit reached the smallest mass of the variance, %g solar masses, "
                "before the tolerance %g at k = %g / Mpc, z = %g; a larger kmax = %g / Mpc of the linear power spectrum `%s' "
                "extends the variance to smaller masses.",
                exp (lnM_bottom), reltol, ev.k, z, ncm_powspec_get_kmax (self->ps_lin), G_OBJECT_TYPE_NAME (self->ps_lin));
@@ -1254,15 +1255,15 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
     bsp = g_ptr_array_index (self->blocks, n_blocks - 1);
 
     ncm_spectral_panels_eval (bsp, lnM_min, self->fvec);
-    w_m_a = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_M);
-    w_b_a = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_B);
+    w_m_lo = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_M);
+    w_b_lo = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_B);
 
     ncm_spectral_panels_eval (bsp, lnM_b, self->fvec);
-    w_m_b = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_M);
-    w_b_b = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_B);
+    w_m_hi = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_M);
+    w_b_hi = ncm_vector_get (self->fvec, NC_HALO_MODEL_INTEGRATOR_ROW_W_B);
 
-    tail_m = _nc_halo_model_integrator_tail (w_m_a, w_m_b, block, 1.0 - sums.w_m);
-    tail_b = _nc_halo_model_integrator_tail (w_b_a, w_b_b, block, 1.0 - sums.w_b);
+    tail_m = _nc_halo_model_integrator_tail (w_m_lo, w_m_hi, block, 1.0 - sums.w_m);
+    tail_b = _nc_halo_model_integrator_tail (w_b_lo, w_b_hi, block, 1.0 - sums.w_b);
 
     c_min   = nc_halo_mass_summary_concentration_at_mass (hms, cosmo, exp (lnM_min), z);
     u_min   = _nc_halo_model_integrator_u (&ev, lnM_min, c_min);
@@ -1274,11 +1275,11 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
   }
 
   if (ev.negative)
-    g_error ("nc_halo_model_integrator_eval: the mass function or the bias is negative at %g solar masses, z = %g.",
+    g_error ("nc_halo_model_integrator: the mass function or the bias is negative at %g solar masses, z = %g.",
              exp (ev.lnM_negative), z);
 
   if ((sums.w_m > 1.0) || (sums.w_b > 1.0))
-    g_error ("nc_halo_model_integrator_eval: the halos above %g solar masses hold the fraction %.15g of the mass and %.15g of the bias-weighted mass at z = %g; "
+    g_error ("nc_halo_model_integrator: the halos above %g solar masses hold the fraction %.15g of the mass and %.15g of the bias-weighted mass at z = %g; "
              "a fraction above 1 means that the mass function and the bias are not consistent with the mean density.",
              exp (lnM_min), sums.w_m, sums.w_b, z);
 
@@ -1342,7 +1343,7 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
     g_array_index (*I_2_0, gdouble, i) = one_halo + tail_m * exp (lnM_min) / ev.rho_m * u_min * u_min;
 
     if (!gsl_finite (g_array_index (*I_1_1, gdouble, i)) || !gsl_finite (g_array_index (*I_2_0, gdouble, i)))
-      g_error ("nc_halo_model_integrator_eval: non-finite integral at k = %g, z = %g.", ev.k, z);
+      g_error ("nc_halo_model_integrator: non-finite integral at k = %g, z = %g.", ev.k, z);
   }
 
   if (M_min != NULL)
@@ -1374,10 +1375,10 @@ _nc_halo_model_integrator_check_mass_def (NcHaloMassFunction *mfp, NcHaloMassSum
   g_assert_cmpint (mdef_hms, <, NC_HALO_MASS_SUMMARY_MASS_DEF_LEN);
 
   if (mdef_mf == NC_MULTIPLICITY_FUNC_MASS_DEF_FOF)
-    g_error ("nc_halo_model_integrator_eval: the mass function uses the friends-of-friends mass definition, which has no radius r_Delta.");
+    g_error ("nc_halo_model_integrator: the mass function uses the friends-of-friends mass definition, which has no radius r_Delta.");
 
   if (same_as[mdef_mf] != mdef_hms)
-    g_error ("nc_halo_model_integrator_eval: the mass function uses the %s mass definition and the mass summary the %s one.",
+    g_error ("nc_halo_model_integrator: the mass function uses the %s mass definition and the mass summary the %s one.",
              names_mf[mdef_mf], names_hms[mdef_hms]);
 
   if (mdef_hms != NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL)
@@ -1386,7 +1387,7 @@ _nc_halo_model_integrator_check_mass_def (NcHaloMassFunction *mfp, NcHaloMassSum
     const gdouble Delta_hms = nc_halo_mass_summary_get_Delta (hms);
 
     if (Delta_mf != Delta_hms)
-      g_error ("nc_halo_model_integrator_eval: the mass function uses Delta = %g (%s) and the mass summary Delta = %g (%s).",
+      g_error ("nc_halo_model_integrator: the mass function uses Delta = %g (%s) and the mass summary Delta = %g (%s).",
                Delta_mf, names_mf[mdef_mf], Delta_hms, names_hms[mdef_hms]);
   }
 }
@@ -1422,7 +1423,7 @@ _nc_halo_model_integrator_add_block (NcHaloModelIntegratorEval *ev, const guint 
   ev->scale_max = GSL_MAX (ev->scale_max, _nc_halo_model_integrator_w_m_M (ev, lnMb));
 
   if (!(ev->scale_max > 0.0) || !gsl_finite (ev->scale_max))
-    g_error ("_nc_halo_model_integrator_add_block: the mass function is not positive and finite at %g and %g solar masses, z = %g.",
+    g_error ("nc_halo_model_integrator: the mass function is not positive and finite at %g and %g solar masses, z = %g.",
              exp (lnMa), exp (lnMb), ev->z);
 
   ev->in_scale  = ev->scale_max;
@@ -1448,16 +1449,16 @@ _nc_halo_model_integrator_add_block (NcHaloModelIntegratorEval *ev, const guint 
 }
 
 /*
- * The integral below the lower edge of a weight that is w_a at that edge and w_b at the
- * upper edge of a block of width dlnM, continued as a power law of the mass: w_a / gamma
- * with gamma = ln (w_b / w_a) / dlnM, at most the missing fraction. When the weight does
+ * The integral below the lower edge of a weight that is w_lo at that edge and w_hi at the
+ * upper edge of a block of width dlnM, continued as a power law of the mass: w_lo / gamma
+ * with gamma = ln (w_hi / w_lo) / dlnM, at most the missing fraction. When the weight does
  * not grow with the mass in the block the tail is the whole missing fraction.
  */
 static gdouble
-_nc_halo_model_integrator_tail (const gdouble w_a, const gdouble w_b, const gdouble dlnM, const gdouble missing)
+_nc_halo_model_integrator_tail (const gdouble w_lo, const gdouble w_hi, const gdouble dlnM, const gdouble missing)
 {
-  if ((w_a > 0.0) && (w_b > w_a))
-    return GSL_MIN (w_a * dlnM / log (w_b / w_a), missing);
+  if ((w_lo > 0.0) && (w_hi > w_lo))
+    return GSL_MIN (w_lo * dlnM / log (w_hi / w_lo), missing);
 
   return missing;
 }
