@@ -37,6 +37,7 @@ static void test_ncm_powspec_corr3d_calibration (void);
 static void test_ncm_powspec_corr3d_quadrature (void);
 static void test_ncm_powspec_corr3d_redshift (void);
 static void test_ncm_powspec_corr3d_reprepare (void);
+static void test_ncm_powspec_corr3d_k_range (void);
 static void test_ncm_powspec_corr3d_outside (void);
 static void test_ncm_powspec_corr3d_outside_subprocess (void);
 static void test_ncm_powspec_corr3d_unprepared (void);
@@ -55,6 +56,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/powspec_corr3d/quadrature", &test_ncm_powspec_corr3d_quadrature);
   g_test_add_func ("/ncm/powspec_corr3d/redshift", &test_ncm_powspec_corr3d_redshift);
   g_test_add_func ("/ncm/powspec_corr3d/reprepare", &test_ncm_powspec_corr3d_reprepare);
+  g_test_add_func ("/ncm/powspec_corr3d/k_range", &test_ncm_powspec_corr3d_k_range);
   g_test_add_func ("/ncm/powspec_corr3d/outside", &test_ncm_powspec_corr3d_outside);
   g_test_add_func ("/ncm/powspec_corr3d/outside/subprocess", &test_ncm_powspec_corr3d_outside_subprocess);
   g_test_add_func ("/ncm/powspec_corr3d/unprepared", &test_ncm_powspec_corr3d_unprepared);
@@ -203,6 +205,55 @@ test_ncm_powspec_corr3d_reprepare (void)
 
   ncm_powspec_corr3d_free (psc);
   ncm_powspec_free (ps);
+}
+
+/*
+ * The power spectrum extended on one side only, from k in [1e-6, 1e2] to [1e-6, 1e3], before
+ * a prepare: the output center at k0 r0 = 1 moves with the range, and the grid equals that of
+ * an object built on a spectrum with that range (the ends and the values of xi measured are
+ * identical; the comparison allows 1e-13). A center set to another value stays.
+ */
+static void
+test_ncm_powspec_corr3d_k_range (void)
+{
+  NcmPowspec *ps          = _test_powspec_new ();
+  NcmPowspec *ps_wide     = _test_powspec_new ();
+  NcmPowspecCorr3d *psc   = _test_corr3d_new (ps, 1.0e-5);
+  NcmPowspecCorr3d *psc_w = NULL;
+  gdouble lnr0, lnr0_w;
+  guint i;
+
+  ncm_powspec_set_kmax (ps, 1.0e3);
+  ncm_powspec_corr3d_prepare (psc, NULL);
+
+  ncm_powspec_set_kmax (ps_wide, 1.0e3);
+  psc_w = _test_corr3d_new (ps_wide, 1.0e-5);
+
+  g_object_get (psc, "lnr0", &lnr0, NULL);
+  g_object_get (psc_w, "lnr0", &lnr0_w, NULL);
+  g_assert_cmpfloat (lnr0, ==, lnr0_w);
+
+  ncm_assert_cmpdouble_e (ncm_powspec_corr3d_get_r_min (psc), ==, ncm_powspec_corr3d_get_r_min (psc_w), 1.0e-13, 0.0);
+  ncm_assert_cmpdouble_e (ncm_powspec_corr3d_get_r_max (psc), ==, ncm_powspec_corr3d_get_r_max (psc_w), 1.0e-13, 0.0);
+
+  for (i = 0; i < 5; i++)
+  {
+    const gdouble r = 1.0e-2 * pow (1.0e4, i / 4.0);
+
+    ncm_assert_cmpdouble_e (ncm_powspec_corr3d_eval_xi (psc, 0.5, r), ==, ncm_powspec_corr3d_eval_xi (psc_w, 0.5, r), 1.0e-13, 0.0);
+  }
+
+  ncm_powspec_corr3d_set_lnr0 (psc, lnr0 + log (10.0));
+  ncm_powspec_set_kmax (ps, 1.0e4);
+  ncm_powspec_corr3d_prepare (psc, NULL);
+
+  g_object_get (psc, "lnr0", &lnr0, NULL);
+  g_assert_cmpfloat (lnr0, ==, lnr0_w + log (10.0));
+
+  ncm_powspec_corr3d_free (psc);
+  ncm_powspec_corr3d_free (psc_w);
+  ncm_powspec_free (ps);
+  ncm_powspec_free (ps_wide);
 }
 
 static void
