@@ -26,34 +26,46 @@
 /**
  * NcHaloModelIntegrator:
  *
- * Mass integrals of the halo model of the matter power spectrum.
+ * Halo model of the matter power spectrum.
  *
- * Computes the two-halo and one-halo integrals $I_1^1 (k, z)$ and $I_2^0 (k, z)$ over the
- * halo mass function, between a lower and an upper mass limit chosen from the tolerance.
- * The fractions of the mass and of the bias-weighted mass missing from that range are
- * added back in two parts. The tail of the mass function below the lower limit, estimated
- * from the slope of the weight in the lowest half decade, is placed in halos at the lower
- * limit. The rest of the mass is outside halos: it enters $I_1^1$ with the profile
- * transform $u = 1$ and does not enter $I_2^0$, so that $I_1^1 \to 1$ as $k \to 0$.
+ * Computes the halo model matter power spectrum
+ * $P (k, z) = P_\mathrm{lin} (k, z) [I_1^1 (k, z)]^2 + I_2^0 (k, z)$, where $I_1^1$ and
+ * $I_2^0$ are the two-halo and one-halo integrals over the halo mass function. The integrals
+ * run between a lower and an upper mass limit chosen from the tolerance. The fractions of the
+ * mass and of the bias-weighted mass missing from that range are added back in two parts.
+ * The tail of the mass function below the lower limit, estimated from the slope of the
+ * weight in the lowest half decade, is placed in halos at the lower limit. The rest of the
+ * mass is outside halos: it enters $I_1^1$ with the profile transform $u = 1$ and does not
+ * enter $I_2^0$, so that $I_1^1 \to 1$ as $k \to 0$.
  *
  * The components are given at construction: the linear matter power spectrum
  * $P_\mathrm{lin}$, the mass function, whose variance uses $P_\mathrm{lin}$, and the bias,
- * which uses that mass function. The halo model spectrum is
- * $P = P_\mathrm{lin} (I_1^1)^2 + I_2^0$. The cosmology and the halo density profile are
- * arguments of the computation; no model is kept. A copy made with #NcmSerialize keeps these
- * links only with %NCM_SERIALIZE_OPT_KEEP_SHARED; with other options the copied components
- * are distinct objects and the construction aborts.
+ * which uses that mass function. The cosmology and the halo density profile are arguments
+ * of the computation; no model is kept. A copy made with #NcmSerialize keeps these links
+ * only with %NCM_SERIALIZE_OPT_KEEP_SHARED; with other options the copied components are
+ * distinct objects and the construction aborts.
  *
- * The integrals are available in two ways. nc_halo_model_integrator_eval() computes them
- * at given wavenumbers of one redshift. nc_halo_model_integrator_prepare() tabulates
- * $I_1^1$ and $\ln I_2^0$ in $(\ln k, z)$ on the ranges #NcHaloModelIntegrator:kmin to
- * #NcHaloModelIntegrator:kmax and #NcHaloModelIntegrator:zi to #NcHaloModelIntegrator:zf,
- * to the tolerance #NcHaloModelIntegrator:reltol (#NcmSpectralTensorBuilder, each line of
- * fixed redshift computed at a tenth of that tolerance), after which
- * nc_halo_model_integrator_eval_I_1_1(), nc_halo_model_integrator_eval_I_2_0() and
- * nc_halo_model_integrator_eval_array() read the tables. A change of a range or of the
- * tolerance takes effect at the next prepare. One computation, prepare or array read runs
- * at a time on one object; the two scalar reads may run concurrently.
+ * nc_halo_model_integrator_prepare() tabulates $I_1^1$ and $\ln I_2^0$ in $(\ln k, z)$ on
+ * the ranges #NcHaloModelIntegrator:kmin to #NcHaloModelIntegrator:kmax and
+ * #NcHaloModelIntegrator:zi to #NcHaloModelIntegrator:zf, to the tolerance
+ * #NcHaloModelIntegrator:reltol (#NcmSpectralTensorBuilder), each line of fixed redshift
+ * computed at a tenth of that tolerance. After the prepare,
+ * nc_halo_model_integrator_eval_pk() and nc_halo_model_integrator_eval_pk_array() compute
+ * $P$ from reads of the two tables and of $P_\mathrm{lin}$. The error of $P$ comes from
+ * the two tables only; its two-halo term carries twice the relative error of $I_1^1$.
+ *
+ * The integrals are public for the uses that need the two terms of $P$ separately, such as
+ * comparisons of the one-halo and two-halo terms with other codes and tests of each
+ * integral. nc_halo_model_integrator_eval() computes them at given wavenumbers of one
+ * redshift without tables, and also returns the lower mass limit and the fractions of the
+ * mass and of the bias-weighted mass above it. nc_halo_model_integrator_eval_I_1_1(),
+ * nc_halo_model_integrator_eval_I_2_0() and nc_halo_model_integrator_eval_array() read the
+ * integral tables of the last prepare.
+ *
+ * A change of a range or of the tolerance takes effect at the next prepare. One computation,
+ * prepare or array read runs at a time on one object. The scalar reads of the integrals may
+ * run concurrently; a scalar read of $P$ also evaluates #NcHaloModelIntegrator:powspec and
+ * may run concurrently when that evaluation may.
  * See <a href="../../theory/nc/lss/halo/halo_model.html">Halo Model of the Matter Power
  * Spectrum</a>.
  */
@@ -1020,6 +1032,65 @@ nc_halo_model_integrator_eval_array (NcHaloModelIntegrator *hmi, const gdouble z
 
   for (i = 0; i < k->len; i++)
     g_array_index (*I_2_0, gdouble, i) = exp (g_array_index (*I_2_0, gdouble, i));
+}
+
+/**
+ * nc_halo_model_integrator_eval_pk:
+ * @hmi: a #NcHaloModelIntegrator
+ * @cosmo: a #NcHICosmo
+ * @z: redshift $z$
+ * @k: comoving wavenumber $k\;\left[\mathrm{Mpc}^{-1}\right]$
+ *
+ * Computes the halo model spectrum $P (k, z) = P_\mathrm{lin} (I_1^1)^2 + I_2^0$ from the
+ * tables of the last prepare and #NcHaloModelIntegrator:powspec evaluated for @cosmo, which
+ * must be the cosmology of that prepare. Outside the ranges of that prepare the tables are
+ * extrapolated, without an error and outside their tolerance.
+ *
+ * Returns: $P (k, z)\;\left[\mathrm{Mpc}^3\right]$.
+ */
+gdouble
+nc_halo_model_integrator_eval_pk (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, const gdouble z, const gdouble k)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+  const gdouble x[2]                        = {log (k), z};
+  const gdouble I_1_1                       = ncm_spectral_tensor_eval (self->I_1_1_table, 2, x);
+  const gdouble I_2_0                       = exp (ncm_spectral_tensor_eval (self->lnI_2_0_table, 2, x));
+
+  return ncm_powspec_eval (self->ps_lin, NCM_MODEL (cosmo), z, k) * I_1_1 * I_1_1 + I_2_0;
+}
+
+/**
+ * nc_halo_model_integrator_eval_pk_array:
+ * @hmi: a #NcHaloModelIntegrator
+ * @cosmo: a #NcHICosmo
+ * @z: redshift $z$
+ * @k: (element-type gdouble): comoving wavenumbers $k\;\left[\mathrm{Mpc}^{-1}\right]$
+ * @pk: (out callee-allocates) (transfer full) (element-type gdouble): the spectrum $P (k, z)\;\left[\mathrm{Mpc}^3\right]$
+ *
+ * Computes the halo model spectrum at redshift @z for every wavenumber of @k, as
+ * nc_halo_model_integrator_eval_pk() does, to rounding. A C caller may pass in a @pk array
+ * to reuse, or a pointer to %NULL.
+ */
+void
+nc_halo_model_integrator_eval_pk_array (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, const gdouble z, GArray *k, GArray **pk)
+{
+  NcHaloModelIntegratorPrivate * const self = nc_halo_model_integrator_get_instance_private (hmi);
+  guint i;
+
+  nc_halo_model_integrator_eval_array (hmi, z, k, &self->line_I_1_1, &self->line_I_2_0);
+
+  if (*pk == NULL)
+    *pk = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), k->len);
+
+  g_array_set_size (*pk, k->len);
+
+  for (i = 0; i < k->len; i++)
+  {
+    const gdouble I_1_1 = g_array_index (self->line_I_1_1, gdouble, i);
+
+    g_array_index (*pk, gdouble, i) = ncm_powspec_eval (self->ps_lin, NCM_MODEL (cosmo), z, g_array_index (k, gdouble, i)) * I_1_1 * I_1_1 +
+                                      g_array_index (self->line_I_2_0, gdouble, i);
+  }
 }
 
 /*

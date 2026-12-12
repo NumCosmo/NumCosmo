@@ -232,11 +232,11 @@ _test_hmi_new (NcHaloMassFunction *mfp, NcHaloBias *bias)
 /*
  * The largest differences between the tables of test->hmi and the integrals computed by a
  * second integrator at the tolerance 1e-8, on 6 redshifts times 24 wavenumbers of the ranges
- * of the tables, their ends included: of I_1^1 and of I_2^0, both relative. The array read
- * agrees with the two scalar reads to rounding.
+ * of the tables, their ends included: of I_1^1, of I_2^0 and of P = P_lin (I_1^1)^2 + I_2^0,
+ * all relative. The array reads agree with the scalar reads to rounding.
  */
 static void
-_test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gdouble *err_1, gdouble *err_2)
+_test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gdouble *err_1, gdouble *err_2, gdouble *err_P)
 {
   NcHaloModelIntegrator *ref = _test_hmi_new (test->mfp, test->bias);
   const gdouble zi           = nc_halo_model_integrator_get_zi (test->hmi);
@@ -247,6 +247,7 @@ _test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gd
   const guint n_k            = 24;
   GArray *I_1_1              = NULL;
   GArray *I_2_0              = NULL;
+  GArray *pk                 = NULL;
   guint i, j;
 
   nc_halo_model_integrator_set_reltol (ref, 1.0e-8);
@@ -257,6 +258,7 @@ _test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gd
 
   *err_1 = 0.0;
   *err_2 = 0.0;
+  *err_P = 0.0;
 
   for (i = 0; i < n_z; i++)
   {
@@ -264,26 +266,35 @@ _test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gd
 
     nc_halo_model_integrator_eval (ref, test->cosmo, test->dp, z, test->k, &test->I_1_1, &test->I_2_0, NULL, NULL, NULL);
     nc_halo_model_integrator_eval_array (test->hmi, z, test->k, &I_1_1, &I_2_0);
+    nc_halo_model_integrator_eval_pk_array (test->hmi, test->cosmo, z, test->k, &pk);
 
     g_assert_cmpuint (I_1_1->len, ==, n_k);
     g_assert_cmpuint (I_2_0->len, ==, n_k);
+    g_assert_cmpuint (pk->len, ==, n_k);
 
     for (j = 0; j < n_k; j++)
     {
       const gdouble k     = g_array_index (test->k, gdouble, j);
       const gdouble tab_1 = nc_halo_model_integrator_eval_I_1_1 (test->hmi, z, k);
       const gdouble tab_2 = nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k);
+      const gdouble tab_P = nc_halo_model_integrator_eval_pk (test->hmi, test->cosmo, z, k);
+      const gdouble ref_1 = g_array_index (test->I_1_1, gdouble, j);
+      const gdouble ref_P = ncm_powspec_eval (nc_halo_model_integrator_peek_powspec (test->hmi), NCM_MODEL (test->cosmo), z, k) * ref_1 * ref_1 +
+                            g_array_index (test->I_2_0, gdouble, j);
 
       ncm_assert_cmpdouble_e (g_array_index (I_1_1, gdouble, j), ==, tab_1, 1.0e-12, 0.0);
       ncm_assert_cmpdouble_e (g_array_index (I_2_0, gdouble, j), ==, tab_2, 1.0e-12, 0.0);
+      ncm_assert_cmpdouble_e (g_array_index (pk, gdouble, j), ==, tab_P, 1.0e-12, 0.0);
 
-      *err_1 = MAX (*err_1, fabs (tab_1 / g_array_index (test->I_1_1, gdouble, j) - 1.0));
+      *err_1 = MAX (*err_1, fabs (tab_1 / ref_1 - 1.0));
       *err_2 = MAX (*err_2, fabs (tab_2 / g_array_index (test->I_2_0, gdouble, j) - 1.0));
+      *err_P = MAX (*err_P, fabs (tab_P / ref_P - 1.0));
     }
   }
 
   g_array_unref (I_1_1);
   g_array_unref (I_2_0);
+  g_array_unref (pk);
   nc_halo_model_integrator_free (ref);
 }
 
@@ -649,13 +660,13 @@ test_nc_halo_model_integrator_properties (TestNcHaloModelIntegrator *test, gcons
 }
 
 /*
- * The tables of a prepare against the direct computation: both integrals within the
+ * The tables of a prepare against the direct computation: both integrals and P within the
  * tolerance of the tables, 1e-5, for k from 0.01 to 2 / Mpc and z from 0 to 1.5.
  */
 void
 test_nc_halo_model_integrator_tables (TestNcHaloModelIntegrator *test, gconstpointer pdata)
 {
-  gdouble err_1, err_2;
+  gdouble err_1, err_2, err_P;
 
   nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-5);
   nc_halo_model_integrator_set_zi (test->hmi, 0.0);
@@ -664,12 +675,13 @@ test_nc_halo_model_integrator_tables (TestNcHaloModelIntegrator *test, gconstpoi
   nc_halo_model_integrator_set_kmax (test->hmi, 2.0);
 
   nc_halo_model_integrator_prepare (test->hmi, test->cosmo, test->dp);
-  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2, &err_P);
 
-  g_test_message ("table errors: I_1^1 %.2e, I_2^0 %.2e", err_1, err_2);
+  g_test_message ("table errors: I_1^1 %.2e, I_2^0 %.2e, P %.2e", err_1, err_2, err_P);
 
   g_assert_cmpfloat (err_1, <, 1.0e-5);
   g_assert_cmpfloat (err_2, <, 1.0e-5);
+  g_assert_cmpfloat (err_P, <, 1.0e-5);
 }
 
 /*
@@ -682,7 +694,7 @@ test_nc_halo_model_integrator_tables_if_needed (TestNcHaloModelIntegrator *test,
 {
   const gdouble z = 0.4;
   const gdouble k = 0.7;
-  gdouble err_1, err_2, I_1_1, I_2_0;
+  gdouble err_1, err_2, err_P, I_1_1, I_2_0;
 
   nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-4);
   nc_halo_model_integrator_set_zi (test->hmi, 0.0);
@@ -691,8 +703,8 @@ test_nc_halo_model_integrator_tables_if_needed (TestNcHaloModelIntegrator *test,
   nc_halo_model_integrator_set_kmax (test->hmi, 1.0);
 
   nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
-  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
-  g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2, &err_P);
+  g_assert_cmpfloat (MAX (MAX (err_1, err_2), err_P), <, 1.0e-4);
 
   I_1_1 = nc_halo_model_integrator_eval_I_1_1 (test->hmi, z, k);
   I_2_0 = nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k);
@@ -703,8 +715,8 @@ test_nc_halo_model_integrator_tables_if_needed (TestNcHaloModelIntegrator *test,
 
   ncm_model_param_set_by_name (NCM_MODEL (test->cosmo), "Omegac", 0.30, NULL);
   nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
-  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
-  g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2, &err_P);
+  g_assert_cmpfloat (MAX (MAX (err_1, err_2), err_P), <, 1.0e-4);
   g_assert_cmpfloat (fabs (nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k) / I_2_0 - 1.0), >, 1.0e-2);
 
   /* Another profile, with a mass summary of constant concentration, then a change of that concentration */
@@ -717,16 +729,16 @@ test_nc_halo_model_integrator_tables_if_needed (TestNcHaloModelIntegrator *test,
     test->dp = dpc;
 
     nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
-    _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
-    g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+    _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2, &err_P);
+    g_assert_cmpfloat (MAX (MAX (err_1, err_2), err_P), <, 1.0e-4);
 
     I_2_0 = nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k);
 
     ncm_model_orig_param_set (NCM_MODEL (hms_c), NC_HALO_CM_PARAM_C_DELTA, 7.0);
 
     nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
-    _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
-    g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-4);
+    _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2, &err_P);
+    g_assert_cmpfloat (MAX (MAX (err_1, err_2), err_P), <, 1.0e-4);
     g_assert_cmpfloat (fabs (nc_halo_model_integrator_eval_I_2_0 (test->hmi, z, k) / I_2_0 - 1.0), >, 1.0e-2);
 
     test->dp = dp;
@@ -740,8 +752,8 @@ test_nc_halo_model_integrator_tables_if_needed (TestNcHaloModelIntegrator *test,
   nc_halo_model_integrator_set_zf (test->hmi, 1.5);
   nc_halo_model_integrator_set_reltol (test->hmi, 1.0e-5);
   nc_halo_model_integrator_prepare_if_needed (test->hmi, test->cosmo, test->dp);
-  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2);
-  g_assert_cmpfloat (MAX (err_1, err_2), <, 1.0e-5);
+  _test_nc_halo_model_integrator_table_errors (test, &err_1, &err_2, &err_P);
+  g_assert_cmpfloat (MAX (MAX (err_1, err_2), err_P), <, 1.0e-5);
 }
 
 /*

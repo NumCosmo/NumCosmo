@@ -213,14 +213,24 @@ within the ranges of the linear power spectrum $P_\mathrm{lin}$ and of the varia
 computed from it; when it does not, those ranges are extended to contain it before the
 construction.
 
+The spectrum $P (k, z)$ of Eq. (1) at a point of the rectangle is computed from one read of
+each table and one evaluation of $P_\mathrm{lin}$. To first order its relative error is
+$$
+\frac{\delta P}{P} = 2 f_\mathrm{2h} \frac{\delta I_1^1}{I_1^1} + (1 - f_\mathrm{2h}) \frac{\delta I_2^0}{I_2^0},
+$$
+where $f_\mathrm{2h} \equiv P_\mathrm{lin} (I_1^1)^2 / P$ is the share of the two-halo term
+and $\delta I_1^1$ and $\delta I_2^0$ are the errors of the two reads.
+
 The function `nc_halo_model_integrator_prepare()` implements the construction, on the
 rectangle of the properties `kmin`, `kmax`, `zi` and `zf`, and
 `nc_halo_model_integrator_prepare_if_needed()` repeats it only after a change of the
 cosmology, of the profile or its mass summary, of the rectangle or of the tolerance. The
-functions `nc_halo_model_integrator_eval_I_1_1()` and
+functions `nc_halo_model_integrator_eval_pk()` and `nc_halo_model_integrator_eval_pk_array()`
+implement the computation of $P$ at one point and at several wavenumbers of one redshift.
+The functions `nc_halo_model_integrator_eval_I_1_1()` and
 `nc_halo_model_integrator_eval_I_2_0()` implement the read of one integral at one point,
 and `nc_halo_model_integrator_eval_array()` the read of both at several wavenumbers of one
-redshift.
+redshift; they serve the uses that need the two terms of $P$ separately.
 
 ## Errors and Assumptions
 
@@ -242,10 +252,13 @@ the largest depth of the table builder.
 
 A call of the quadrature keeps no result, so a change of the cosmology, of the profile or
 of its mass summary needs no notification there. The tables are those of the cosmology and
-of the profile of their construction, and a read takes neither as an argument: after such
-a change the construction is repeated before the next read. The integrator keeps a
-workspace: one quadrature, one construction or one read at several wavenumbers runs at a
-time on one object, while reads of one point may run concurrently.
+of the profile of their construction, and a read of an integral takes neither as an
+argument: after such a change the construction is repeated before the next read. A
+computation of $P$ takes the cosmology, for $P_\mathrm{lin}$, which must be that of the
+construction. The integrator keeps a workspace: one quadrature, one construction or one
+read at several wavenumbers runs at a time on one object. Reads of an integral at one point
+may run concurrently; a computation of $P$ at one point also evaluates $P_\mathrm{lin}$ and
+may run concurrently when that evaluation may.
 
 The model rests on these assumptions:
 
@@ -267,7 +280,9 @@ The model rests on these assumptions:
 
 See [[numcosmo|NcHaloModelIntegrator]] for the class reference; the integrals are computed
 by [[numcosmo|nc_halo_model_integrator_eval]], tabulated by
-[[numcosmo|nc_halo_model_integrator_prepare]], and read from the tables by
+[[numcosmo|nc_halo_model_integrator_prepare]]; the spectrum is computed from the tables by
+[[numcosmo|nc_halo_model_integrator_eval_pk]] and
+[[numcosmo|nc_halo_model_integrator_eval_pk_array]], and the integrals are read by
 [[numcosmo|nc_halo_model_integrator_eval_I_1_1]],
 [[numcosmo|nc_halo_model_integrator_eval_I_2_0]] and
 [[numcosmo|nc_halo_model_integrator_eval_array]].
