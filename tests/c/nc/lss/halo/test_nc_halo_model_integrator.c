@@ -37,6 +37,14 @@
 /* Width in ln M of the block whose edges give the slope of the weights at M_min */
 #define TEST_BLOCK (0.5 * M_LN10)
 
+/*
+ * Largest wavenumbers of the linear spectra, in 1 / Mpc. For the power-law spectrum the
+ * variance reaches down to 1.6e-7 solar masses, below the M_min of every call of the tests.
+ * For the two-fluid spectrum with the cut, the calibration of the filter fails at 1e5.
+ */
+#define TEST_KMAX_LIN (1.0e6)
+#define TEST_KMAX_LIN_CUT (1.0e3)
+
 typedef struct _TestNcHaloModelIntegrator
 {
   NcHICosmo *cosmo;
@@ -76,6 +84,7 @@ void test_nc_halo_model_integrator_new_mean_critical (TestNcHaloModelIntegrator 
 void test_nc_halo_model_integrator_new_Delta (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_new_fof (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_new_st_ellip (TestNcHaloModelIntegrator *test, gconstpointer pdata);
+void test_nc_halo_model_integrator_new_short (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 void test_nc_halo_model_integrator_free (TestNcHaloModelIntegrator *test, gconstpointer pdata);
 
 void test_nc_halo_model_integrator_reference (TestNcHaloModelIntegrator *test, gconstpointer pdata);
@@ -138,6 +147,9 @@ main (gint argc, gchar *argv[])
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("fraction", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
                                      "/nc/halo_model_integrator/fraction/subprocess:*a fraction above 1 means*");
   TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("fraction/subprocess", test_nc_halo_model_integrator_new_st_ellip, test_nc_halo_model_integrator_error_subprocess, NULL);
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("mass_range", test_nc_halo_model_integrator_new, test_nc_halo_model_integrator_error,
+                                     "/nc/halo_model_integrator/mass_range/subprocess:*the lower mass limit reached the smallest mass of the variance*");
+  TEST_NC_HALO_MODEL_INTEGRATOR_ADD ("mass_range/subprocess", test_nc_halo_model_integrator_new_short, test_nc_halo_model_integrator_error_subprocess, NULL);
 
   g_test_run ();
 
@@ -300,7 +312,7 @@ _test_nc_halo_model_integrator_table_errors (TestNcHaloModelIntegrator *test, gd
 
 /* Creates the calculators for the primordial model, the mass function and the mass summary */
 static void
-_test_nc_halo_model_integrator_build (TestNcHaloModelIntegrator *test, NcHIPrim *prim, const gdouble kmin, NcMultiplicityFunc *mulf, const gint cm, const NcHaloMassSummaryMassDef mdef, const gdouble Delta)
+_test_nc_halo_model_integrator_build (TestNcHaloModelIntegrator *test, NcHIPrim *prim, const gdouble kmin, const gdouble kmax, NcMultiplicityFunc *mulf, const gint cm, const NcHaloMassSummaryMassDef mdef, const gdouble Delta)
 {
   NcHIReion *reion      = NC_HIREION (nc_hireion_camb_new ());
   NcHICosmo *cosmo      = NC_HICOSMO (nc_hicosmo_de_xcdm_new_full (reion, prim, NULL));
@@ -310,7 +322,7 @@ _test_nc_halo_model_integrator_build (TestNcHaloModelIntegrator *test, NcHIPrim 
   NcmPowspecFilter *psf = ncm_powspec_filter_new (NCM_POWSPEC (ps_ml), NCM_POWSPEC_FILTER_TYPE_TOPHAT);
 
   ncm_powspec_set_kmin (NCM_POWSPEC (ps_ml), kmin);
-  ncm_powspec_set_kmax (NCM_POWSPEC (ps_ml), 1.0e3);
+  ncm_powspec_set_kmax (NCM_POWSPEC (ps_ml), kmax);
 
   nc_hicosmo_de_omega_x2omega_k (NC_HICOSMO_DE (cosmo), NULL);
   ncm_model_param_set_by_name (NCM_MODEL (cosmo), "Omegak", 0.0, NULL);
@@ -354,7 +366,7 @@ test_nc_halo_model_integrator_new (TestNcHaloModelIntegrator *test, gconstpointe
   NcHIPrim *prim           = NC_HIPRIM (nc_hiprim_power_law_new ());
   NcMultiplicityFunc *mulf = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_MEAN, 200.0));
 
-  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
+  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, TEST_KMAX_LIN, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
 
   ncm_model_free (NCM_MODEL (prim));
   nc_multiplicity_func_free (mulf);
@@ -374,7 +386,7 @@ test_nc_halo_model_integrator_new_cut (TestNcHaloModelIntegrator *test, gconstpo
   ncm_model_param_set_by_name (NCM_MODEL (prim), "lnw", log (1.0e-8), NULL);
   nc_hiprim_get_lnk_range (prim, &lnk_min, &lnk_max);
 
-  _test_nc_halo_model_integrator_build (test, prim, 1.01 * exp (lnk_min), mulf, 1, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0);
+  _test_nc_halo_model_integrator_build (test, prim, 1.01 * exp (lnk_min), TEST_KMAX_LIN_CUT, mulf, 1, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0);
 
   ncm_model_free (NCM_MODEL (prim));
   nc_multiplicity_func_free (mulf);
@@ -390,7 +402,7 @@ test_nc_halo_model_integrator_new_converted (TestNcHaloModelIntegrator *test, gc
   NcHIPrim *prim           = NC_HIPRIM (nc_hiprim_power_law_new ());
   NcMultiplicityFunc *mulf = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_MEAN, 200.0));
 
-  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, mulf, 1, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
+  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, TEST_KMAX_LIN, mulf, 1, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
 
   ncm_model_free (NCM_MODEL (prim));
   nc_multiplicity_func_free (mulf);
@@ -403,7 +415,7 @@ test_nc_halo_model_integrator_new_mean_critical (TestNcHaloModelIntegrator *test
   NcHIPrim *prim           = NC_HIPRIM (nc_hiprim_power_law_new ());
   NcMultiplicityFunc *mulf = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_MEAN, 200.0));
 
-  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0);
+  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, TEST_KMAX_LIN, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0);
 
   ncm_model_free (NCM_MODEL (prim));
   nc_multiplicity_func_free (mulf);
@@ -417,7 +429,7 @@ test_nc_halo_model_integrator_new_Delta (TestNcHaloModelIntegrator *test, gconst
   NcMultiplicityFunc *mulf = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_MEAN, 200.0));
   NcHaloMassSummary *hms;
 
-  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
+  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, TEST_KMAX_LIN, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
 
   hms = NC_HALO_MASS_SUMMARY (nc_halo_cm_param_new (NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 500.0));
 
@@ -440,7 +452,7 @@ test_nc_halo_model_integrator_new_fof (TestNcHaloModelIntegrator *test, gconstpo
 
   g_assert_cmpint (nc_multiplicity_func_get_mdef (mulf), ==, NC_MULTIPLICITY_FUNC_MASS_DEF_FOF);
 
-  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
+  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, TEST_KMAX_LIN, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
 
   ncm_model_free (NCM_MODEL (prim));
   nc_multiplicity_func_free (mulf);
@@ -464,6 +476,24 @@ test_nc_halo_model_integrator_new_st_ellip (TestNcHaloModelIntegrator *test, gco
   test->k_error = 1.0e3;
 }
 
+/*
+ * The power-law spectrum to k = 1e3 / Mpc, whose variance reaches down to 158 solar masses,
+ * above the M_min of 31.6 solar masses that reltol 1e-8 gives for k = 10 / Mpc
+ */
+void
+test_nc_halo_model_integrator_new_short (TestNcHaloModelIntegrator *test, gconstpointer pdata)
+{
+  NcHIPrim *prim           = NC_HIPRIM (nc_hiprim_power_law_new ());
+  NcMultiplicityFunc *mulf = NC_MULTIPLICITY_FUNC (nc_multiplicity_func_tinker_new_full (NC_MULTIPLICITY_FUNC_MASS_DEF_MEAN, 200.0));
+
+  _test_nc_halo_model_integrator_build (test, prim, 1.0e-6, 1.0e3, mulf, 0, NC_HALO_MASS_SUMMARY_MASS_DEF_MEAN, 200.0);
+
+  test->k_error = 10.0;
+
+  ncm_model_free (NCM_MODEL (prim));
+  nc_multiplicity_func_free (mulf);
+}
+
 void
 test_nc_halo_model_integrator_free (TestNcHaloModelIntegrator *test, gconstpointer pdata)
 {
@@ -485,17 +515,21 @@ test_nc_halo_model_integrator_free (TestNcHaloModelIntegrator *test, gconstpoint
  * from the M_min of the call to the largest mass of the variance, with the correction
  * terms written from their definitions: the tails of the two weights below M_min placed at
  * M_min, and the remainder of the bias-weighted mass with u = 1. The largest relative
- * difference measured is 5.3e-11, for either spectrum.
+ * difference measured is 4.4e-11, for the spectrum with the cut.
  */
 void
 test_nc_halo_model_integrator_reference (TestNcHaloModelIntegrator *test, gconstpointer pdata)
 {
-  const gdouble ks[]    = {1.0e-2, 0.3, 2.0, 10.0};
-  const gdouble zs[]    = {0.0, 1.0};
-  const gdouble rho_m   = nc_hicosmo_Omega_m0h2 (test->cosmo) * ncm_c_crit_mass_density_h2_solar_mass_Mpc3 ();
-  const gdouble lnM_top = nc_halo_mass_function_lnR_to_lnM (test->mfp, test->cosmo, log (ncm_powspec_filter_get_r_max (nc_halo_mass_function_peek_psf (test->mfp))));
-  gdouble max_diff      = 0.0;
+  const gdouble ks[]  = {1.0e-2, 0.3, 2.0, 10.0};
+  const gdouble zs[]  = {0.0, 1.0};
+  const gdouble rho_m = nc_hicosmo_Omega_m0h2 (test->cosmo) * ncm_c_crit_mass_density_h2_solar_mass_Mpc3 ();
+  gdouble max_diff    = 0.0;
+  gdouble lnM_top;
   guint i, j;
+
+  /* The range of the variance is that of its grid only after a prepare */
+  nc_halo_mass_function_prepare_if_needed (test->mfp, test->cosmo);
+  lnM_top = nc_halo_mass_function_lnR_to_lnM (test->mfp, test->cosmo, log (ncm_powspec_filter_get_r_max (nc_halo_mass_function_peek_psf (test->mfp))));
 
   g_array_append_vals (test->k, ks, G_N_ELEMENTS (ks));
 

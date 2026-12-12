@@ -215,8 +215,6 @@ G_DEFINE_TYPE_WITH_PRIVATE (NcHaloModelIntegrator, nc_halo_model_integrator, G_T
 #define NC_HALO_MODEL_INTEGRATOR_BLOCK (0.5 * M_LN10)
 /* The mass, in solar masses, the block grid starts from */
 #define NC_HALO_MODEL_INTEGRATOR_LNM_START (13.0 * M_LN10)
-/* Smallest lower mass limit, in solar masses, of the search */
-#define NC_HALO_MODEL_INTEGRATOR_LNM_LOWEST (-12.0 * M_LN10)
 /* Absolute tolerance of a panel in units of reltol, for functions of order one per unit ln M */
 #define NC_HALO_MODEL_INTEGRATOR_ABSTOL_FACTOR (1.0e-3)
 /* Tolerance of a line of fixed z of the tables in units of reltol */
@@ -866,7 +864,8 @@ static void _nc_halo_model_integrator_table_f (guint n_vars, const guint *n, con
  * definitions or the friends-of-friends one, when the mass function or the bias is
  * negative in the mass range, when the halos above @M_min hold more than the total mass
  * or bias-weighted mass, and when the mass limits leave the range of the variance of
- * the mass function before the tolerance is reached.
+ * the mass function before the tolerance is reached. The smallest mass of that range
+ * follows from the largest wavenumber of #NcHaloModelIntegrator:powspec.
  */
 void
 nc_halo_model_integrator_eval (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, NcHaloDensityProfile *dp, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0, gdouble *M_min, gdouble *F_m, gdouble *F_b)
@@ -1175,7 +1174,7 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
   NcHaloModelIntegratorSums sums            = {0.0, 0.0, 0.0, 0.0, 0.0};
   NcHaloModelIntegratorSums bs;
   NcHaloModelIntegratorEval ev;
-  gdouble lnM_top, lnM_min, lnM_max, u_min, c_min, tail_m, tail_b;
+  gdouble lnM_top, lnM_bottom, lnM_min, lnM_max, u_min, c_min, tail_m, tail_b;
   guint n_up = 0, n_down = 0, n_blocks = 0;
   guint i;
 
@@ -1207,7 +1206,8 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
 
   g_array_set_size (self->scales, 0);
 
-  lnM_top = nc_halo_mass_function_lnR_to_lnM (mfp, cosmo, log (ncm_powspec_filter_get_r_max (nc_halo_mass_function_peek_psf (mfp))));
+  lnM_top    = nc_halo_mass_function_lnR_to_lnM (mfp, cosmo, log (ncm_powspec_filter_get_r_max (nc_halo_mass_function_peek_psf (mfp))));
+  lnM_bottom = nc_halo_mass_function_lnR_to_lnM (mfp, cosmo, log (ncm_powspec_filter_get_r_min (nc_halo_mass_function_peek_psf (mfp))));
 
   /*
    * Upper limit: blocks are added above the starting mass until one block holds less
@@ -1242,9 +1242,11 @@ _nc_halo_model_integrator_integrate (NcHaloModelIntegrator *hmi, NcHICosmo *cosm
 
     lnM_min = NC_HALO_MODEL_INTEGRATOR_LNM_START + j * block;
 
-    if (lnM_min < NC_HALO_MODEL_INTEGRATOR_LNM_LOWEST)
-      g_error ("nc_halo_model_integrator_eval: the lower mass limit reached %g solar masses before the tolerance %g.",
-               exp (NC_HALO_MODEL_INTEGRATOR_LNM_LOWEST), reltol);
+    if (lnM_min < lnM_bottom)
+      g_error ("nc_halo_model_integrator_eval: the lower mass limit reached the smallest mass of the variance, %g solar masses, "
+               "before the tolerance %g at k = %g / Mpc, z = %g; a larger kmax = %g / Mpc of the linear power spectrum `%s' "
+               "extends the variance to smaller masses.",
+               exp (lnM_bottom), reltol, ev.k, z, ncm_powspec_get_kmax (self->ps_lin), G_OBJECT_TYPE_NAME (self->ps_lin));
 
     _nc_halo_model_integrator_add_block (&ev, n_blocks++, j, &sums, &bs);
     n_down++;
