@@ -142,9 +142,11 @@ $B_1 \leq \epsilon$ needs halos small enough for $1 - u$ to be of order $\epsilo
 $k_\mathrm{max}$. For a spectrum with a cut the tails are small, and the lower limit stays
 near the mass where the mass function falls.
 
-It is an error when a block would pass the largest mass for which the variance of the
-density field is available, and when the lower limit would pass $10^{-12}\, M_\odot$,
-before the conditions are satisfied.
+It is an error when a block would pass the largest or the smallest mass for which the
+variance of the density field is available, before the conditions are satisfied. The
+smallest mass is that of the smallest radius of the variance, which is about the inverse
+of the largest wavenumber of $P_\mathrm{lin}$; a larger such wavenumber extends the
+variance to smaller masses.
 
 ## Quadrature
 
