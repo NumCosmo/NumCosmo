@@ -72,6 +72,9 @@ gdouble nc_halo_model_integrator_eval_I_1_1 (NcHaloModelIntegrator *hmi, const g
 gdouble nc_halo_model_integrator_eval_I_2_0 (NcHaloModelIntegrator *hmi, const gdouble z, const gdouble k);
 void nc_halo_model_integrator_eval_array (NcHaloModelIntegrator *hmi, const gdouble z, GArray *k, GArray **I_1_1, GArray **I_2_0);
 
+gdouble nc_halo_model_integrator_eval_pk (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, const gdouble z, const gdouble k);
+void nc_halo_model_integrator_eval_pk_array (NcHaloModelIntegrator *hmi, NcHICosmo *cosmo, const gdouble z, GArray *k, GArray **pk);
+
 #define NC_HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL (1.0e-8)
 #define NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZI (0.0)
 #define NC_HALO_MODEL_INTEGRATOR_DEFAULT_ZF (1.0)
