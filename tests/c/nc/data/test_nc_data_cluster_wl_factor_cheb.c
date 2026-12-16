@@ -81,6 +81,7 @@ void test_nc_data_cluster_wl_factor_cheb_free (TestNcDataClusterWLFactorCheb *te
 void test_nc_data_cluster_wl_factor_cheb_properties (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_cheb_converged (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_cheb_unconverged (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_cheb_fallback (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_cheb_switch (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_cheb_share (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_private_copy_types (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
@@ -113,6 +114,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/data_cluster_wl_factor/cheb/unconverged", TestNcDataClusterWLFactorCheb, &test_catalog_center,
               &test_nc_data_cluster_wl_factor_cheb_new,
               &test_nc_data_cluster_wl_factor_cheb_unconverged,
+              &test_nc_data_cluster_wl_factor_cheb_free);
+  g_test_add ("/nc/data_cluster_wl_factor/cheb/fallback", TestNcDataClusterWLFactorCheb, &test_catalog_center,
+              &test_nc_data_cluster_wl_factor_cheb_new,
+              &test_nc_data_cluster_wl_factor_cheb_fallback,
               &test_nc_data_cluster_wl_factor_cheb_free);
   g_test_add ("/nc/data_cluster_wl_factor/cheb/switch", TestNcDataClusterWLFactorCheb, &test_catalog_default,
               &test_nc_data_cluster_wl_factor_cheb_new,
@@ -183,6 +188,19 @@ _test_eval (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcDataClusterWLIntegMet
   nc_data_cluster_wl_factor_eval_m2lnP_gal (dcwlf, mset, v);
 
   return v;
+}
+
+/* The largest |a_i - b_i| over the galaxies */
+static gdouble
+_test_max_abs_diff (NcmVector *a, NcmVector *b)
+{
+  gdouble d = 0.0;
+  guint i;
+
+  for (i = 0; i < TEST_NROWS; i++)
+    d = MAX (d, fabs (ncm_vector_get (a, i) - ncm_vector_get (b, i)));
+
+  return d;
 }
 
 static void
@@ -358,10 +376,54 @@ test_nc_data_cluster_wl_factor_cheb_unconverged (TestNcDataClusterWLFactorCheb *
   v = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS);
   g_assert_cmpuint (nc_data_cluster_wl_factor_get_cheb_unconverged_count (test->dcwlf), >, 0);
   g_assert_cmpfloat (nc_data_cluster_wl_factor_get_cheb_worst_relerr (test->dcwlf), >, 1.0e-3);
+  g_assert_cmpuint (nc_data_cluster_wl_factor_get_cheb_fallback_count (test->dcwlf), ==,
+                    nc_data_cluster_wl_factor_get_cheb_unconverged_count (test->dcwlf));
 
   for (i = 0; i < TEST_NROWS; i++)
     g_assert_true (gsl_finite (ncm_vector_get (v, i)));
 
+  /* The unconverged galaxies take the positive weights: 7.1e-4 from the CUBATURE method, bar 1e-2 */
+  {
+    NcmVector *cub = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CUBATURE);
+
+    g_assert_cmpfloat (_test_max_abs_diff (v, cub), <, 1.0e-2);
+    ncm_vector_free (cub);
+  }
+
+  ncm_vector_free (v);
+}
+
+/*
+ * The central catalog at log10M 15.5 and the smallest cheb-tol: the levels of the galaxies
+ * behind the lens differ by 1e-5 and more, far above rounding, so they do not converge and
+ * take the positive weights on the nodes of level 7. Every value is finite and close to the
+ * one of the CUBATURE method: 6.4e-8, bar 1e-6. (At the default log10M 14.5 the levels agree
+ * to a few ulp, and whether they meet a tolerance of one ulp depends on the platform.)
+ */
+void
+test_nc_data_cluster_wl_factor_cheb_fallback (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata)
+{
+  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (ncm_mset_peek (test->mset, nc_halo_density_profile_id ()));
+  NcHaloMassSummary *hms   = nc_halo_density_profile_peek_mass_summary (dp);
+  NcmVector *cub, *v;
+  guint n_fallback, i;
+
+  ncm_model_param_set (NCM_MODEL (hms), NC_HALO_CM_PARAM_LOG10M_DELTA, 15.5);
+  cub = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CUBATURE);
+  nc_data_cluster_wl_factor_set_cheb_tol (test->dcwlf, GSL_DBL_EPSILON);
+  v          = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS);
+  n_fallback = nc_data_cluster_wl_factor_get_cheb_fallback_count (test->dcwlf);
+
+  g_assert_cmpuint (n_fallback, >, 0);
+  g_assert_cmpuint (n_fallback, ==, nc_data_cluster_wl_factor_get_cheb_unconverged_count (test->dcwlf));
+  g_assert_cmpuint (nc_data_cluster_wl_factor_get_low_prob_count (test->dcwlf), ==, 0);
+
+  for (i = 0; i < TEST_NROWS; i++)
+    g_assert_true (gsl_finite (ncm_vector_get (v, i)));
+
+  g_assert_cmpfloat (_test_max_abs_diff (v, cub), <, 1.0e-6);
+
+  ncm_vector_free (cub);
   ncm_vector_free (v);
 }
 
