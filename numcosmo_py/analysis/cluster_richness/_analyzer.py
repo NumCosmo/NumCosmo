@@ -96,6 +96,12 @@ class ClusterData:
         )
 
 
+#: ln-richness put in the model ``cut`` parameter when the likelihood should ignore
+#: the truncation: far enough below any cluster that the erfc normalization term is
+#: exactly 2 ln 2 and cancels, leaving a plain (untruncated) Gaussian likelihood.
+NO_TRUNCATION_CUT = -1.0e3
+
+
 def _get_default_console() -> Console:
     """Get or create the default console instance.
 
@@ -121,6 +127,7 @@ class CutAnalyzer:
         sample_desc: str = "Sample",
         verbose: bool = True,
         console: Console | None = None,
+        ignore_truncation: bool = False,
     ):
         """Initialize the analyzer.
 
@@ -137,6 +144,9 @@ class CutAnalyzer:
         :param sample_desc: Description of the sample for display (default: "Sample")
         :param verbose: Whether to print progress (default: True)
         :param console: Rich Console for output (default: creates new Console)
+        :param ignore_truncation: If True, clusters are still selected by the cut but
+            the likelihood ignores the truncation at the cut, i.e., it is a plain
+            Gaussian in ln richness (default: False)
         """
         self.data = data
         self.cuts = cuts
@@ -150,6 +160,7 @@ class CutAnalyzer:
         self.sample_desc = sample_desc
         self.verbose = verbose
         self.console = console if console is not None else _get_default_console()
+        self.ignore_truncation = ignore_truncation
         self.results: dict[float, CutAnalysisResult] = {}
 
         # Will be initialized in _initialize_model
@@ -196,7 +207,9 @@ class CutAnalyzer:
 
         # Apply cut
         data.apply_cut(cut)
-        cluster_m["cut"] = cut
+        # The data selection always uses the cut; the likelihood truncation uses it
+        # only when the truncation is not ignored.
+        cluster_m["cut"] = NO_TRUNCATION_CUT if self.ignore_truncation else cut
         n_clusters = int(np.sum(self.data.lnR >= cut))
 
         # Best-fit

@@ -26,6 +26,7 @@ import pytest
 
 from numcosmo_py import Nc, Ncm
 from numcosmo_py.analysis.cluster_richness import ClusterData, CutAnalyzer
+from numcosmo_py.analysis.cluster_richness._analyzer import NO_TRUNCATION_CUT
 
 Ncm.cfg_init()
 
@@ -248,6 +249,32 @@ class TestCutAnalyzer:
         assert result.n_clusters > 0
         assert result.bestfit is not None
         assert np.isfinite(result.m2lnL)
+
+    def test_analyze_ignore_truncation(
+        self,
+        mock_cluster_data: ClusterData,
+        cluster_mass_richness_model: Nc.ClusterMassRichness,
+    ) -> None:
+        """Test that ignore_truncation keeps the selection but drops the truncation."""
+        cut = np.log(10.0)
+        results = {
+            ignore: CutAnalyzer(
+                data=mock_cluster_data,
+                cuts=[cut],
+                verbose=False,
+                ignore_truncation=ignore,
+            ).analyze(cluster_mass_richness_model)[cut]
+            for ignore in (False, True)
+        }
+
+        # Same clusters selected by the cut in both cases
+        assert results[True].cut == cut
+        assert results[True].n_clusters == results[False].n_clusters
+        # Only the likelihood truncation changes
+        assert results[False].bestfit["cut"] == pytest.approx(cut)
+        assert results[True].bestfit["cut"] == NO_TRUNCATION_CUT
+        assert np.isfinite(results[True].m2lnL)
+        assert results[True].m2lnL != pytest.approx(results[False].m2lnL)
 
     def test_analyze_with_bootstrap(
         self,
