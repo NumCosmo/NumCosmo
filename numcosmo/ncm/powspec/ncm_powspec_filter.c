@@ -983,6 +983,23 @@ ncm_powspec_filter_require_kmax (NcmPowspecFilter *psf, gdouble kmax)
 }
 
 /**
+ * ncm_powspec_filter_require_reltol_z:
+ * @psf: a #NcmPowspecFilter
+ * @reltol_z: relative tolerance
+ *
+ * Lowers NcmPowspecFilter:reltol-z to @reltol_z if @reltol_z is below it; the next prepare
+ * recalibrates. A user of the variance that needs it smoother in $z$ than the current
+ * tolerance gives asks for it through this function, which never raises the tolerance
+ * another user required.
+ */
+void
+ncm_powspec_filter_require_reltol_z (NcmPowspecFilter *psf, const gdouble reltol_z)
+{
+  if (psf->reltol_z > reltol_z)
+    ncm_powspec_filter_set_reltol_z (psf, reltol_z);
+}
+
+/**
  * ncm_powspec_filter_set_nderivs:
  * @psf: a #NcmPowspecFilter
  * @nderivs: the highest derivative order $n$

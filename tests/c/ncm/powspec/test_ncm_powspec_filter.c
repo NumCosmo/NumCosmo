@@ -319,8 +319,9 @@ test_ncm_powspec_filter_nderivs (void)
 }
 
 /*
- * The setters read back; require_zi/zf only widen the range; a new reltol recalibrates
- * to the grid a fresh filter at that reltol has; no grid before the first prepare.
+ * The setters read back; require_zi/zf only widen the range and require_reltol_z only
+ * lowers the tolerance; a new reltol recalibrates to the grid a fresh filter at that
+ * reltol has; no grid before the first prepare.
  */
 static void
 test_ncm_powspec_filter_settings (void)
@@ -345,6 +346,12 @@ test_ncm_powspec_filter_settings (void)
   ncm_powspec_filter_set_reltol (psf, 1.0e-8);
   ncm_powspec_filter_set_reltol_z (psf, 1.0e-7);
   g_assert_cmpfloat (ncm_powspec_filter_get_reltol (psf), ==, 1.0e-8);
+  g_assert_cmpfloat (ncm_powspec_filter_get_reltol_z (psf), ==, 1.0e-7);
+
+  ncm_powspec_filter_require_reltol_z (psf, 1.0e-5);
+  g_assert_cmpfloat (ncm_powspec_filter_get_reltol_z (psf), ==, 1.0e-7);
+  ncm_powspec_filter_set_reltol_z (psf, 1.0e-5);
+  ncm_powspec_filter_require_reltol_z (psf, 1.0e-7);
   g_assert_cmpfloat (ncm_powspec_filter_get_reltol_z (psf), ==, 1.0e-7);
 
   ncm_powspec_filter_set_zi (psf, 0.5);
