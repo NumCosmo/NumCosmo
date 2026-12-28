@@ -20126,6 +20126,16 @@ class HaloDensityProfile(NumCosmoMath.Model):
         Computation interval lower limit
       lnXf -> gdouble: lnXf
         Computation interval upper limit
+      fourier-reltol -> gdouble: fourier-reltol
+        Tolerance of the table of the Fourier transform
+      fourier-lnYi -> gdouble: fourier-lnYi
+        Lower limit of ln y in the table of the Fourier transform
+      fourier-lnYf -> gdouble: fourier-lnYf
+        Upper limit of ln y in the table of the Fourier transform
+      fourier-lnCi -> gdouble: fourier-lnCi
+        Lower limit of ln c in the table of the Fourier transform
+      fourier-lnCf -> gdouble: fourier-lnCf
+        Upper limit of ln c in the table of the Fourier transform
       mass-summary -> NcHaloMassSummary: mass-summary
         mass-summary
 
@@ -20154,6 +20164,11 @@ class HaloDensityProfile(NumCosmoMath.Model):
     """
 
     class Props:
+        fourier_lnCf: float
+        fourier_lnCi: float
+        fourier_lnYf: float
+        fourier_lnYi: float
+        fourier_reltol: float
         lnXf: float
         lnXi: float
         reltol: float
@@ -20172,6 +20187,11 @@ class HaloDensityProfile(NumCosmoMath.Model):
     parent_instance: NumCosmoMath.Model = ...
     def __init__(
         self,
+        fourier_lnCf: float = ...,
+        fourier_lnCi: float = ...,
+        fourier_lnYf: float = ...,
+        fourier_lnYi: float = ...,
+        fourier_reltol: float = ...,
         lnXf: float = ...,
         lnXi: float = ...,
         mass_summary: HaloMassSummary = ...,
@@ -20219,6 +20239,7 @@ class HaloDensityProfile(NumCosmoMath.Model):
     def eval_dl_cyl_mass(self, X: float) -> float: ...
     def eval_dl_density(self, x: float) -> float: ...
     def eval_dl_fourier(self, q: float, c: float) -> float: ...
+    def eval_dl_fourier_table(self, lny: float, lnc: float) -> float: ...
     def eval_dl_spher_mass(self, x: float) -> float: ...
     def eval_fourier(self, cosmo: HICosmo, k: float, z: float) -> float: ...
     def eval_numint_dl_2d_density(self, X: float) -> float: ...
@@ -20228,6 +20249,8 @@ class HaloDensityProfile(NumCosmoMath.Model):
     def eval_spher_mass(self, cosmo: HICosmo, r: float, z: float) -> float: ...
     def eval_spher_mass_delta(self, cosmo: HICosmo, z: float) -> float: ...
     def free(self) -> None: ...
+    def get_fourier_range(self) -> typing.Tuple[float, float, float, float]: ...
+    def get_fourier_reltol(self) -> float: ...
     def get_lnXf(self) -> float: ...
     def get_lnXi(self) -> float: ...
     def get_numint_splines(
@@ -20245,7 +20268,12 @@ class HaloDensityProfile(NumCosmoMath.Model):
     def r_s(self, cosmo: HICosmo, z: float) -> float: ...
     def r_s_rho_s(self, cosmo: HICosmo, z: float) -> typing.Tuple[float, float]: ...
     def ref(self) -> HaloDensityProfile: ...
+    def require_fourier_reltol(self, reltol: float) -> None: ...
     def rho_s(self, cosmo: HICosmo, z: float) -> float: ...
+    def set_fourier_range(
+        self, lnYi: float, lnYf: float, lnCi: float, lnCf: float
+    ) -> None: ...
+    def set_fourier_reltol(self, reltol: float) -> None: ...
     def set_lnXf(self, lnXf: float) -> None: ...
     def set_lnXi(self, lnXi: float) -> None: ...
     def set_reltol(self, reltol: float) -> None: ...
@@ -20296,6 +20324,16 @@ class HaloDensityProfileDK14(HaloDensityProfile):
         Computation interval lower limit
       lnXf -> gdouble: lnXf
         Computation interval upper limit
+      fourier-reltol -> gdouble: fourier-reltol
+        Tolerance of the table of the Fourier transform
+      fourier-lnYi -> gdouble: fourier-lnYi
+        Lower limit of ln y in the table of the Fourier transform
+      fourier-lnYf -> gdouble: fourier-lnYf
+        Upper limit of ln y in the table of the Fourier transform
+      fourier-lnCi -> gdouble: fourier-lnCi
+        Lower limit of ln c in the table of the Fourier transform
+      fourier-lnCf -> gdouble: fourier-lnCf
+        Upper limit of ln c in the table of the Fourier transform
       mass-summary -> NcHaloMassSummary: mass-summary
         mass-summary
 
@@ -20329,6 +20367,11 @@ class HaloDensityProfileDK14(HaloDensityProfile):
         beta_fit: bool
         rt: float
         rt_fit: bool
+        fourier_lnCf: float
+        fourier_lnCi: float
+        fourier_lnYf: float
+        fourier_lnYi: float
+        fourier_reltol: float
         lnXf: float
         lnXi: float
         reltol: float
@@ -20354,6 +20397,11 @@ class HaloDensityProfileDK14(HaloDensityProfile):
         beta_fit: bool = ...,
         rt: float = ...,
         rt_fit: bool = ...,
+        fourier_lnCf: float = ...,
+        fourier_lnCi: float = ...,
+        fourier_lnYf: float = ...,
+        fourier_lnYi: float = ...,
+        fourier_reltol: float = ...,
         lnXf: float = ...,
         lnXi: float = ...,
         mass_summary: HaloMassSummary = ...,
@@ -20400,6 +20448,16 @@ class HaloDensityProfileEinasto(HaloDensityProfile):
         Computation interval lower limit
       lnXf -> gdouble: lnXf
         Computation interval upper limit
+      fourier-reltol -> gdouble: fourier-reltol
+        Tolerance of the table of the Fourier transform
+      fourier-lnYi -> gdouble: fourier-lnYi
+        Lower limit of ln y in the table of the Fourier transform
+      fourier-lnYf -> gdouble: fourier-lnYf
+        Upper limit of ln y in the table of the Fourier transform
+      fourier-lnCi -> gdouble: fourier-lnCi
+        Lower limit of ln c in the table of the Fourier transform
+      fourier-lnCf -> gdouble: fourier-lnCf
+        Upper limit of ln c in the table of the Fourier transform
       mass-summary -> NcHaloMassSummary: mass-summary
         mass-summary
 
@@ -20430,6 +20488,11 @@ class HaloDensityProfileEinasto(HaloDensityProfile):
     class Props:
         alpha: float
         alpha_fit: bool
+        fourier_lnCf: float
+        fourier_lnCi: float
+        fourier_lnYf: float
+        fourier_lnYi: float
+        fourier_reltol: float
         lnXf: float
         lnXi: float
         reltol: float
@@ -20449,6 +20512,11 @@ class HaloDensityProfileEinasto(HaloDensityProfile):
         self,
         alpha: float = ...,
         alpha_fit: bool = ...,
+        fourier_lnCf: float = ...,
+        fourier_lnCi: float = ...,
+        fourier_lnYf: float = ...,
+        fourier_lnYi: float = ...,
+        fourier_reltol: float = ...,
         lnXf: float = ...,
         lnXi: float = ...,
         mass_summary: HaloMassSummary = ...,
@@ -20489,6 +20557,16 @@ class HaloDensityProfileHernquist(HaloDensityProfile):
         Computation interval lower limit
       lnXf -> gdouble: lnXf
         Computation interval upper limit
+      fourier-reltol -> gdouble: fourier-reltol
+        Tolerance of the table of the Fourier transform
+      fourier-lnYi -> gdouble: fourier-lnYi
+        Lower limit of ln y in the table of the Fourier transform
+      fourier-lnYf -> gdouble: fourier-lnYf
+        Upper limit of ln y in the table of the Fourier transform
+      fourier-lnCi -> gdouble: fourier-lnCi
+        Lower limit of ln c in the table of the Fourier transform
+      fourier-lnCf -> gdouble: fourier-lnCf
+        Upper limit of ln c in the table of the Fourier transform
       mass-summary -> NcHaloMassSummary: mass-summary
         mass-summary
 
@@ -20517,6 +20595,11 @@ class HaloDensityProfileHernquist(HaloDensityProfile):
     """
 
     class Props:
+        fourier_lnCf: float
+        fourier_lnCi: float
+        fourier_lnYf: float
+        fourier_lnYi: float
+        fourier_reltol: float
         lnXf: float
         lnXi: float
         reltol: float
@@ -20534,6 +20617,11 @@ class HaloDensityProfileHernquist(HaloDensityProfile):
     props: Props = ...
     def __init__(
         self,
+        fourier_lnCf: float = ...,
+        fourier_lnCi: float = ...,
+        fourier_lnYf: float = ...,
+        fourier_lnYi: float = ...,
+        fourier_reltol: float = ...,
         lnXf: float = ...,
         lnXi: float = ...,
         mass_summary: HaloMassSummary = ...,
@@ -20574,6 +20662,16 @@ class HaloDensityProfileNFW(HaloDensityProfile):
         Computation interval lower limit
       lnXf -> gdouble: lnXf
         Computation interval upper limit
+      fourier-reltol -> gdouble: fourier-reltol
+        Tolerance of the table of the Fourier transform
+      fourier-lnYi -> gdouble: fourier-lnYi
+        Lower limit of ln y in the table of the Fourier transform
+      fourier-lnYf -> gdouble: fourier-lnYf
+        Upper limit of ln y in the table of the Fourier transform
+      fourier-lnCi -> gdouble: fourier-lnCi
+        Lower limit of ln c in the table of the Fourier transform
+      fourier-lnCf -> gdouble: fourier-lnCf
+        Upper limit of ln c in the table of the Fourier transform
       mass-summary -> NcHaloMassSummary: mass-summary
         mass-summary
 
@@ -20602,6 +20700,11 @@ class HaloDensityProfileNFW(HaloDensityProfile):
     """
 
     class Props:
+        fourier_lnCf: float
+        fourier_lnCi: float
+        fourier_lnYf: float
+        fourier_lnYi: float
+        fourier_reltol: float
         lnXf: float
         lnXi: float
         reltol: float
@@ -20619,6 +20722,11 @@ class HaloDensityProfileNFW(HaloDensityProfile):
     props: Props = ...
     def __init__(
         self,
+        fourier_lnCf: float = ...,
+        fourier_lnCi: float = ...,
+        fourier_lnYf: float = ...,
+        fourier_lnYi: float = ...,
+        fourier_reltol: float = ...,
         lnXf: float = ...,
         lnXi: float = ...,
         mass_summary: HaloMassSummary = ...,

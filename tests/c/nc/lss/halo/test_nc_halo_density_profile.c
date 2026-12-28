@@ -188,6 +188,11 @@ void test_nc_halo_density_profile_eval_dl_fourier (TestNcHaloDensityProfile *tes
 void test_nc_halo_density_profile_eval_dl_fourier_truth (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_eval_fourier (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_einasto_eval_dl_fourier_bound (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_eval_dl_fourier_table (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_eval_dl_fourier_table_settings (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_einasto_eval_dl_fourier_table_alpha (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_eval_dl_fourier_table_range (TestNcHaloDensityProfile *test, gconstpointer pdata);
+void test_nc_halo_density_profile_eval_dl_fourier_table_range_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_convert_concentration (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_nfw_convert_concentration (TestNcHaloDensityProfile *test, gconstpointer pdata);
 void test_nc_halo_density_profile_convert_concentration_invalid (TestNcHaloDensityProfile *test, gconstpointer pdata);
@@ -294,6 +299,35 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/density_profile/einasto/eval_dl_fourier/bound", TestNcHaloDensityProfile, NULL,
               &test_nc_halo_density_profile_einasto_new,
               &test_nc_halo_density_profile_einasto_eval_dl_fourier_bound,
+              &test_nc_halo_density_profile_free);
+
+  g_test_add ("/nc/density_profile/nfw/eval_dl_fourier_table", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_eval_dl_fourier_table,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/hernquist/eval_dl_fourier_table", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_hernquist_new,
+              &test_nc_halo_density_profile_eval_dl_fourier_table,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/einasto/eval_dl_fourier_table", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_einasto_new,
+              &test_nc_halo_density_profile_eval_dl_fourier_table,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/eval_dl_fourier_table/settings", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_eval_dl_fourier_table_settings,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/einasto/eval_dl_fourier_table/alpha", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_einasto_new,
+              &test_nc_halo_density_profile_einasto_eval_dl_fourier_table_alpha,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/eval_dl_fourier_table/range", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_eval_dl_fourier_table_range,
+              &test_nc_halo_density_profile_free);
+  g_test_add ("/nc/density_profile/nfw/eval_dl_fourier_table/range/subprocess", TestNcHaloDensityProfile, NULL,
+              &test_nc_halo_density_profile_nfw_new,
+              &test_nc_halo_density_profile_eval_dl_fourier_table_range_subprocess,
               &test_nc_halo_density_profile_free);
 
   g_test_add ("/nc/density_profile/nfw/convert_concentration", TestNcHaloDensityProfile, NULL,
@@ -647,6 +681,167 @@ test_nc_halo_density_profile_einasto_eval_dl_fourier_bound (TestNcHaloDensityPro
     g_assert_cmpfloat (one_m_u, >=, -TEST_FOURIER_BOUND_ABSTOL);
     g_assert_cmpfloat (one_m_u, <=, y * y / 6.0 + TEST_FOURIER_BOUND_ABSTOL);
   }
+}
+
+/* Ranges of the table of the transform in the tests: y from 0.01 to 100, c from 2 to 20 */
+#define TEST_FOURIER_TABLE_LNYI (log (1.0e-2))
+#define TEST_FOURIER_TABLE_LNYF (log (1.0e2))
+#define TEST_FOURIER_TABLE_LNCI (log (2.0))
+#define TEST_FOURIER_TABLE_LNCF (log (20.0))
+
+/* The largest |table - transform| on n points of the test ranges, drawn at random */
+static gdouble
+_test_fourier_table_max_diff (NcHaloDensityProfile *dp, const guint n)
+{
+  gdouble max_diff = 0.0;
+  guint i;
+
+  for (i = 0; i < n; i++)
+  {
+    const gdouble lny = g_test_rand_double_range (TEST_FOURIER_TABLE_LNYI, TEST_FOURIER_TABLE_LNYF);
+    const gdouble lnc = g_test_rand_double_range (TEST_FOURIER_TABLE_LNCI, TEST_FOURIER_TABLE_LNCF);
+    const gdouble u   = nc_halo_density_profile_eval_dl_fourier (dp, exp (lny - lnc), exp (lnc));
+
+    max_diff = GSL_MAX (max_diff, fabs (nc_halo_density_profile_eval_dl_fourier_table (dp, lny, lnc) - u));
+  }
+
+  return max_diff;
+}
+
+/*
+ * The table of the transform against the transform. Inside the ranges of the table the
+ * two differ by at most the tolerance of the table (measured 0.27 to 0.43 of it for
+ * the three profiles, over 40 seeds); outside them, on each of the four sides, the read is
+ * the transform itself.
+ */
+void
+test_nc_halo_density_profile_eval_dl_fourier_table (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  NcHaloDensityProfile *dp = test->dp;
+  const gdouble reltol     = 1.0e-6;
+  const gdouble lny_mid    = 0.5 * (TEST_FOURIER_TABLE_LNYI + TEST_FOURIER_TABLE_LNYF);
+  const gdouble lnc_mid    = 0.5 * (TEST_FOURIER_TABLE_LNCI + TEST_FOURIER_TABLE_LNCF);
+  const gdouble out[4][2]  = {
+    {TEST_FOURIER_TABLE_LNYI - 1.0, lnc_mid}, {TEST_FOURIER_TABLE_LNYF + 1.0, lnc_mid},
+    {lny_mid, TEST_FOURIER_TABLE_LNCI - 0.5}, {lny_mid, TEST_FOURIER_TABLE_LNCF + 0.5}
+  };
+  gdouble max_diff;
+  guint i;
+
+  nc_halo_density_profile_set_fourier_reltol (dp, reltol);
+  nc_halo_density_profile_set_fourier_range (dp, TEST_FOURIER_TABLE_LNYI, TEST_FOURIER_TABLE_LNYF, TEST_FOURIER_TABLE_LNCI, TEST_FOURIER_TABLE_LNCF);
+
+  max_diff = _test_fourier_table_max_diff (dp, 1000);
+  g_test_message ("largest |table - transform|: %.1e", max_diff);
+  g_assert_cmpfloat (max_diff, <=, reltol);
+
+  for (i = 0; i < 4; i++)
+  {
+    const gdouble lny = out[i][0];
+    const gdouble lnc = out[i][1];
+
+    g_assert_cmpfloat (nc_halo_density_profile_eval_dl_fourier_table (dp, lny, lnc), ==,
+                       nc_halo_density_profile_eval_dl_fourier (dp, exp (lny - lnc), exp (lnc)));
+  }
+}
+
+/*
+ * The properties of the table have their defaults and read back; require_fourier_reltol
+ * only lowers the tolerance, and a lowered tolerance gives a table built again to it.
+ */
+void
+test_nc_halo_density_profile_eval_dl_fourier_table_settings (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  NcHaloDensityProfile *dp = test->dp;
+  gdouble reltol, lnYi, lnYf, lnCi, lnCf, max_diff;
+
+  g_object_get (dp, "fourier-reltol", &reltol, "fourier-lnYi", &lnYi, "fourier-lnYf", &lnYf, "fourier-lnCi", &lnCi, "fourier-lnCf", &lnCf, NULL);
+  g_assert_cmpfloat (reltol, ==, 1.0e-8);
+  g_assert_cmpfloat (lnYi, ==, log (1.0e-5));
+  g_assert_cmpfloat (lnYf, ==, log (1.0e3));
+  g_assert_cmpfloat (lnCi, ==, log (0.5));
+  g_assert_cmpfloat (lnCf, ==, log (500.0));
+
+  nc_halo_density_profile_set_fourier_range (dp, TEST_FOURIER_TABLE_LNYI, TEST_FOURIER_TABLE_LNYF, TEST_FOURIER_TABLE_LNCI, TEST_FOURIER_TABLE_LNCF);
+  nc_halo_density_profile_get_fourier_range (dp, &lnYi, &lnYf, &lnCi, &lnCf);
+  g_assert_cmpfloat (lnYi, ==, TEST_FOURIER_TABLE_LNYI);
+  g_assert_cmpfloat (lnYf, ==, TEST_FOURIER_TABLE_LNYF);
+  g_assert_cmpfloat (lnCi, ==, TEST_FOURIER_TABLE_LNCI);
+  g_assert_cmpfloat (lnCf, ==, TEST_FOURIER_TABLE_LNCF);
+
+  g_object_set (dp, "fourier-reltol", 1.0e-4, NULL);
+  g_assert_cmpfloat (nc_halo_density_profile_get_fourier_reltol (dp), ==, 1.0e-4);
+  nc_halo_density_profile_require_fourier_reltol (dp, 1.0e-2);
+  g_assert_cmpfloat (nc_halo_density_profile_get_fourier_reltol (dp), ==, 1.0e-4);
+
+  max_diff = _test_fourier_table_max_diff (dp, 1000);
+  g_test_message ("largest |table - transform| at 1e-4: %.1e", max_diff);
+  g_assert_cmpfloat (max_diff, <=, 1.0e-4);
+  g_assert_cmpfloat (max_diff, >, 1.0e-9);
+
+  nc_halo_density_profile_require_fourier_reltol (dp, 1.0e-9);
+  g_assert_cmpfloat (nc_halo_density_profile_get_fourier_reltol (dp), ==, 1.0e-9);
+
+  max_diff = _test_fourier_table_max_diff (dp, 1000);
+  g_test_message ("largest |table - transform| at 1e-9: %.1e", max_diff);
+  g_assert_cmpfloat (max_diff, <=, 1.0e-9);
+}
+
+/*
+ * A change of the shape parameter of the Einasto profile gives a table of the new profile.
+ * The tolerance of the table equals the default reltol of the profile, so the build runs
+ * the Levin integrator at a tenth of it.
+ */
+void
+test_nc_halo_density_profile_einasto_eval_dl_fourier_table_alpha (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  NcHaloDensityProfile *dp = test->dp;
+  const gdouble reltol     = 1.0e-7;
+  const gdouble lny        = log (3.0);
+  const gdouble lnc        = log (5.0);
+  gdouble u_a, u_b;
+
+  g_assert_cmpfloat (nc_halo_density_profile_get_reltol (dp), >, 0.1 * reltol);
+
+  nc_halo_density_profile_set_fourier_reltol (dp, reltol);
+  nc_halo_density_profile_set_fourier_range (dp, TEST_FOURIER_TABLE_LNYI, TEST_FOURIER_TABLE_LNYF, TEST_FOURIER_TABLE_LNCI, TEST_FOURIER_TABLE_LNCF);
+
+  ncm_model_param_set_by_name (NCM_MODEL (dp), "alpha", 0.15, NULL);
+  u_a = nc_halo_density_profile_eval_dl_fourier_table (dp, lny, lnc);
+  g_assert_cmpfloat (fabs (u_a - nc_halo_density_profile_eval_dl_fourier (dp, exp (lny - lnc), exp (lnc))), <=, reltol);
+
+  ncm_model_param_set_by_name (NCM_MODEL (dp), "alpha", 0.30, NULL);
+  u_b = nc_halo_density_profile_eval_dl_fourier_table (dp, lny, lnc);
+  g_assert_cmpfloat (fabs (u_b - nc_halo_density_profile_eval_dl_fourier (dp, exp (lny - lnc), exp (lnc))), <=, reltol);
+  g_assert_cmpfloat (fabs (u_b - u_a), >, 100.0 * reltol);
+}
+
+/*
+ * With a lower limit above the upper one no point is inside the ranges and a read is the
+ * transform itself; a range of zero width is an error at the read of its point.
+ */
+void
+test_nc_halo_density_profile_eval_dl_fourier_table_range (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  NcHaloDensityProfile *dp = test->dp;
+  const gdouble lny        = log (3.0);
+  const gdouble lnc        = log (5.0);
+
+  g_object_set (dp, "fourier-lnYi", log (10.0), "fourier-lnYf", log (1.0), NULL);
+  g_assert_cmpfloat (nc_halo_density_profile_eval_dl_fourier_table (dp, lny, lnc), ==,
+                     nc_halo_density_profile_eval_dl_fourier (dp, exp (lny - lnc), exp (lnc)));
+
+  g_test_trap_subprocess ("/nc/density_profile/nfw/eval_dl_fourier_table/range/subprocess", 0, 0);
+  g_test_trap_assert_failed ();
+  g_test_trap_assert_stderr ("*the ranges of the table must satisfy fourier-lnYi < fourier-lnYf*");
+}
+
+void
+test_nc_halo_density_profile_eval_dl_fourier_table_range_subprocess (TestNcHaloDensityProfile *test, gconstpointer pdata)
+{
+  g_object_set (test->dp, "fourier-lnYi", log (3.0), "fourier-lnYf", log (3.0), NULL);
+
+  nc_halo_density_profile_eval_dl_fourier_table (test->dp, log (3.0), log (5.0));
 }
 
 /*

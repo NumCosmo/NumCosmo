@@ -74,6 +74,12 @@ gdouble nc_halo_density_profile_get_reltol (NcHaloDensityProfile *dp);
 gdouble nc_halo_density_profile_get_lnXi (NcHaloDensityProfile *dp);
 gdouble nc_halo_density_profile_get_lnXf (NcHaloDensityProfile *dp);
 
+void nc_halo_density_profile_set_fourier_reltol (NcHaloDensityProfile *dp, const gdouble reltol);
+void nc_halo_density_profile_require_fourier_reltol (NcHaloDensityProfile *dp, const gdouble reltol);
+gdouble nc_halo_density_profile_get_fourier_reltol (NcHaloDensityProfile *dp);
+void nc_halo_density_profile_set_fourier_range (NcHaloDensityProfile *dp, const gdouble lnYi, const gdouble lnYf, const gdouble lnCi, const gdouble lnCf);
+void nc_halo_density_profile_get_fourier_range (NcHaloDensityProfile *dp, gdouble *lnYi, gdouble *lnYf, gdouble *lnCi, gdouble *lnCf);
+
 void nc_halo_density_profile_get_phys_limits (NcHaloDensityProfile *dp, NcHICosmo *cosmo, const gdouble z, gdouble *Ri, gdouble *Rf);
 NcHaloMassSummary *nc_halo_density_profile_peek_mass_summary (NcHaloDensityProfile *dp);
 
@@ -83,6 +89,7 @@ gdouble nc_halo_density_profile_convert_concentration (NcHaloDensityProfile *dp,
 gdouble nc_halo_density_profile_eval_dl_2d_density (NcHaloDensityProfile *dp, const gdouble X);
 gdouble nc_halo_density_profile_eval_dl_cyl_mass (NcHaloDensityProfile *dp, const gdouble X);
 gdouble nc_halo_density_profile_eval_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c);
+gdouble nc_halo_density_profile_eval_dl_fourier_table (NcHaloDensityProfile *dp, const gdouble lny, const gdouble lnc);
 
 gdouble nc_halo_density_profile_rho_s (NcHaloDensityProfile *dp, NcHICosmo *cosmo, const gdouble z);
 gdouble nc_halo_density_profile_r_s (NcHaloDensityProfile *dp, NcHICosmo *cosmo, const gdouble z);

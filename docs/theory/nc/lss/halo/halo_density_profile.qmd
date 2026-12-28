@@ -220,6 +220,40 @@ of `tests/c/nc/lss/halo/test_nc_halo_density_profile.c` compare both forms of ea
 closed form with 40-digit references, on both sides of $q = 50$, to a relative
 tolerance of $10^{-10}$.
 
+### Table of the Transform
+
+The transform of a profile family is a function of two variables, $\tilde u(q,\,c)$, that
+does not depend on the cosmology, on the redshift or on the mass. A computation that
+needs it at many points, such as the mass integrals of the
+[halo model](halo_model.qmd), reads a table of it instead of evaluating the closed form
+or the integral at each point. The table is a Chebyshev expansion in
+$(\ln y,\,\ln c)$, as described in
+[Tensor-Product Chebyshev Tables](../../../ncm/algebra/spectral_tensor.qmd), where
+$$
+y \equiv q\,c
+$$
+is the wavenumber times the truncation radius. In these variables the oscillation of
+the transform of a truncated profile, of phase $y\,(1 + 1/c)$ for the NFW profile, runs
+along $\ln y$ alone, and $1 - \tilde u \le y^2/6$ holds for every $c$.
+
+The table covers the rectangle `fourier-lnYi` $\le \ln y \le$ `fourier-lnYf`,
+`fourier-lnCi` $\le \ln c \le$ `fourier-lnCf`, by default $y$ from $10^{-5}$ to $10^3$
+and $c$ from $0.5$ to $500$, to the tolerance `fourier-reltol`, which is relative to the
+largest value of the transform on a panel and absolute, the transform being at most one.
+Its panels have at most 33 points per variable and keep the leading block of their
+coefficients with the fraction $f = 0.5$ of that page, so the estimated error is at most
+$1.5$ times the tolerance. A read outside the rectangle is the transform itself: the
+table is not extrapolated. The table is built at its first read and again after a change
+of a parameter of the profile, of `reltol` or of one of the five properties. A transform
+computed by the Levin method is integrated to a tenth of the tolerance of the table
+during the construction, when `reltol` is above that, since values with errors of the
+size of the tolerance do not pass the test of the table. A tolerance below the accuracy
+of the transform itself is an error for the same reason.
+
+[[numcosmo|nc_halo_density_profile_eval_dl_fourier_table]] implements the read, and
+[[numcosmo|nc_halo_density_profile_require_fourier_reltol]] lowers the tolerance for a
+caller that needs a tighter table than the current one.
+
 ## Profile Families
 
 ### Navarro--Frenk--White

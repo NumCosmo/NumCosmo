@@ -30,6 +30,8 @@
  *   nc_halo_density_profile_eval_numint_dl_fourier: the truncated Fourier transform.
  * - nc_halo_density_profile_convert_concentration: the conversion of a concentration between
  *   mass definitions, with its root solver.
+ * - nc_halo_density_profile_eval_dl_fourier_table: the table of the truncated Fourier
+ *   transform.
  */
 
 /**
@@ -54,7 +56,13 @@
  *
  * The halo model uses the Fourier transform of the profile truncated at $r_\Delta$ and
  * normalized by $M_\Delta$, nc_halo_density_profile_eval_dl_fourier(). It equals one at
- * $k = 0$.
+ * $k = 0$. A caller that needs it at many points reads a table of it,
+ * nc_halo_density_profile_eval_dl_fourier_table(): a function of $(\ln y, \ln c)$, with
+ * $y = q c$, tabulated on the ranges #NcHaloDensityProfile:fourier-lnYi to
+ * #NcHaloDensityProfile:fourier-lnYf and #NcHaloDensityProfile:fourier-lnCi to
+ * #NcHaloDensityProfile:fourier-lnCf to the tolerance #NcHaloDensityProfile:fourier-reltol.
+ * The table is built at its first read and again after a change of a parameter of the
+ * profile or of one of these properties.
  *
  * Distances are in $\mathrm{Mpc}$, masses in $\mathrm{M}_\odot$, densities in
  * $\mathrm{M}_\odot\,\mathrm{Mpc}^{-3}$, and surface mass densities in
@@ -80,6 +88,8 @@
 #include "ncm/spline/ncm_spline_cubic_notaknot.h"
 #include "ncm/spline/ncm_ode_spline.h"
 #include "ncm/specfunc/ncm_sbessel_integrator_levin.h"
+#include "ncm/algebra/ncm_spectral_tensor.h"
+#include "ncm/algebra/ncm_spectral_tensor_builder.h"
 #include "ncm/core/ncm_memory_pool.h"
 #include "nc/lss/halo/nc_halo_mass_summary.h"
 #include <gsl/gsl_errno.h>
@@ -98,6 +108,14 @@ typedef struct _NcHaloDensityProfilePrivate
   NcmSpline *dl_2d_density_s;
   NcmSpline *dl_cyl_mass_s;
   NcmSBesselIntegrator *fourier_sbi;
+  /* Table of the Fourier transform in (ln y, ln c): its tolerance, its ranges, the table */
+  gdouble fourier_reltol;
+  gdouble fourier_lnYi;
+  gdouble fourier_lnYf;
+  gdouble fourier_lnCi;
+  gdouble fourier_lnCf;
+  NcmSpectralTensor *dl_fourier_table;
+  NcmSpectralTensorBuilder *dl_fourier_builder;
   gsl_root_fsolver *convert_solver;
   gdouble rho_s0;
   gdouble r_s0;
@@ -109,6 +127,11 @@ enum
   PROP_RELTOL,
   PROP_LNXI,
   PROP_LNXF,
+  PROP_FOURIER_RELTOL,
+  PROP_FOURIER_LNYI,
+  PROP_FOURIER_LNYF,
+  PROP_FOURIER_LNCI,
+  PROP_FOURIER_LNCF,
   PROP_SIZE,
 };
 
@@ -119,6 +142,7 @@ G_DEFINE_TYPE_WITH_PRIVATE (NcHaloDensityProfile, nc_halo_density_profile, NCM_T
 /*#define C_DELTA      (ncm_model_orig_param_get (VECTOR, NC_HALO_DENSITY_PROFILE_C_DELTA)) */
 
 static gdouble _nc_halo_density_profile_prepare_dl_spher_mass_int (gdouble y, gdouble x, gpointer userdata);
+static void _nc_halo_density_profile_set_fourier_end (NcHaloDensityProfile *dp, gdouble *end, const gdouble value);
 
 static void
 nc_halo_density_profile_init (NcHaloDensityProfile *dp)
@@ -137,6 +161,13 @@ nc_halo_density_profile_init (NcHaloDensityProfile *dp)
   self->dl_2d_density_s     = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
   self->dl_cyl_mass_s       = NCM_SPLINE (ncm_spline_cubic_notaknot_new ());
   self->fourier_sbi         = NULL;
+  self->fourier_reltol      = 0.0;
+  self->fourier_lnYi        = 0.0;
+  self->fourier_lnYf        = 0.0;
+  self->fourier_lnCi        = 0.0;
+  self->fourier_lnCf        = 0.0;
+  self->dl_fourier_table    = NULL;
+  self->dl_fourier_builder  = NULL;
   self->convert_solver      = gsl_root_fsolver_alloc (gsl_root_fsolver_brent);
   self->rho_s0              = 0.0;
   self->r_s0                = 0.0;
@@ -147,7 +178,8 @@ nc_halo_density_profile_init (NcHaloDensityProfile *dp)
 static void
 _nc_halo_density_profile_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
 {
-  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (object);
+  NcHaloDensityProfile *dp                 = NC_HALO_DENSITY_PROFILE (object);
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
 
   g_return_if_fail (NC_IS_HALO_DENSITY_PROFILE (object));
 
@@ -162,6 +194,21 @@ _nc_halo_density_profile_set_property (GObject *object, guint prop_id, const GVa
     case PROP_LNXF:
       nc_halo_density_profile_set_lnXf (dp, g_value_get_double (value));
       break;
+    case PROP_FOURIER_RELTOL:
+      nc_halo_density_profile_set_fourier_reltol (dp, g_value_get_double (value));
+      break;
+    case PROP_FOURIER_LNYI:
+      _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnYi, g_value_get_double (value));
+      break;
+    case PROP_FOURIER_LNYF:
+      _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnYf, g_value_get_double (value));
+      break;
+    case PROP_FOURIER_LNCI:
+      _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnCi, g_value_get_double (value));
+      break;
+    case PROP_FOURIER_LNCF:
+      _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnCf, g_value_get_double (value));
+      break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
       break;                                                      /* LCOV_EXCL_LINE */
@@ -171,7 +218,8 @@ _nc_halo_density_profile_set_property (GObject *object, guint prop_id, const GVa
 static void
 _nc_halo_density_profile_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec *pspec)
 {
-  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (object);
+  NcHaloDensityProfile *dp                 = NC_HALO_DENSITY_PROFILE (object);
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
 
   g_return_if_fail (NC_IS_HALO_DENSITY_PROFILE (object));
 
@@ -185,6 +233,21 @@ _nc_halo_density_profile_get_property (GObject *object, guint prop_id, GValue *v
       break;
     case PROP_LNXF:
       g_value_set_double (value, nc_halo_density_profile_get_lnXf (dp));
+      break;
+    case PROP_FOURIER_RELTOL:
+      g_value_set_double (value, self->fourier_reltol);
+      break;
+    case PROP_FOURIER_LNYI:
+      g_value_set_double (value, self->fourier_lnYi);
+      break;
+    case PROP_FOURIER_LNYF:
+      g_value_set_double (value, self->fourier_lnYf);
+      break;
+    case PROP_FOURIER_LNCI:
+      g_value_set_double (value, self->fourier_lnCi);
+      break;
+    case PROP_FOURIER_LNCF:
+      g_value_set_double (value, self->fourier_lnCf);
       break;
     default:                                                      /* LCOV_EXCL_LINE */
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); /* LCOV_EXCL_LINE */
@@ -203,6 +266,8 @@ _nc_halo_density_profile_dispose (GObject *object)
   ncm_spline_clear (&self->dl_2d_density_s);
   ncm_spline_clear (&self->dl_cyl_mass_s);
   ncm_sbessel_integrator_clear (&self->fourier_sbi);
+  ncm_spectral_tensor_clear (&self->dl_fourier_table);
+  ncm_spectral_tensor_builder_clear (&self->dl_fourier_builder);
   ncm_model_ctrl_clear (&self->hms_ctrl);
 
   /* Chain up : end */
@@ -231,6 +296,8 @@ static void _nc_halo_density_profile_prepare_ctes (NcHaloDensityProfile *dp, NcH
 static void _nc_halo_density_profile_prepare_dl_spher_mass (NcHaloDensityProfile *dp);
 static void _nc_halo_density_profile_prepare_dl_2d_density (NcHaloDensityProfile *dp);
 static void _nc_halo_density_profile_prepare_dl_cyl_mass (NcHaloDensityProfile *dp);
+static void _nc_halo_density_profile_prepare_dl_fourier_table (NcHaloDensityProfile *dp);
+static void _nc_halo_density_profile_dl_fourier_table_f (guint n_vars, const guint *n, const gdouble * const *x, gdouble *fval, gpointer user_data);
 
 static void
 nc_halo_density_profile_class_init (NcHaloDensityProfileClass *klass)
@@ -300,6 +367,71 @@ nc_halo_density_profile_class_init (NcHaloDensityProfileClass *klass)
                                                         -G_MAXDOUBLE, +G_MAXDOUBLE, log (1.0e+4),
                                                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
+  /**
+   * NcHaloDensityProfile:fourier-reltol:
+   *
+   * Tolerance of the table of the Fourier transform, relative to the largest value of
+   * the transform on a panel of the table and absolute, the transform being at most one.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_FOURIER_RELTOL,
+                                   g_param_spec_double ("fourier-reltol",
+                                                        NULL,
+                                                        "Tolerance of the table of the Fourier transform",
+                                                        GSL_DBL_EPSILON, 1.0, 1.0e-8,
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloDensityProfile:fourier-lnYi:
+   *
+   * Logarithm of the lower limit of $y = q c$ in the table of the Fourier transform.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_FOURIER_LNYI,
+                                   g_param_spec_double ("fourier-lnYi",
+                                                        NULL,
+                                                        "Lower limit of ln y in the table of the Fourier transform",
+                                                        -G_MAXDOUBLE, +G_MAXDOUBLE, log (1.0e-5),
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloDensityProfile:fourier-lnYf:
+   *
+   * Logarithm of the upper limit of $y = q c$ in the table of the Fourier transform.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_FOURIER_LNYF,
+                                   g_param_spec_double ("fourier-lnYf",
+                                                        NULL,
+                                                        "Upper limit of ln y in the table of the Fourier transform",
+                                                        -G_MAXDOUBLE, +G_MAXDOUBLE, log (1.0e+3),
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloDensityProfile:fourier-lnCi:
+   *
+   * Logarithm of the lower limit of $c$ in the table of the Fourier transform.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_FOURIER_LNCI,
+                                   g_param_spec_double ("fourier-lnCi",
+                                                        NULL,
+                                                        "Lower limit of ln c in the table of the Fourier transform",
+                                                        -G_MAXDOUBLE, +G_MAXDOUBLE, log (0.5),
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
+
+  /**
+   * NcHaloDensityProfile:fourier-lnCf:
+   *
+   * Logarithm of the upper limit of $c$ in the table of the Fourier transform.
+   */
+  g_object_class_install_property (object_class,
+                                   PROP_FOURIER_LNCF,
+                                   g_param_spec_double ("fourier-lnCf",
+                                                        NULL,
+                                                        "Upper limit of ln c in the table of the Fourier transform",
+                                                        -G_MAXDOUBLE, +G_MAXDOUBLE, log (500.0),
+                                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_NAME | G_PARAM_STATIC_BLURB));
 
   model_class->add_submodel = &_nc_halo_density_profile_add_submodel;
 
@@ -347,6 +479,7 @@ enum
   PREPARE_DL_SPHER_MASS,
   PREPARE_DL_2D_DENSITY,
   PREPARE_DL_CYL_MASS,
+  PREPARE_DL_FOURIER_TABLE,
 };
 
 static void
@@ -722,6 +855,121 @@ nc_halo_density_profile_get_lnXf (NcHaloDensityProfile *dp)
 }
 
 /**
+ * nc_halo_density_profile_set_fourier_reltol:
+ * @dp: a #NcHaloDensityProfile
+ * @reltol: tolerance of the table of the Fourier transform
+ *
+ * Sets #NcHaloDensityProfile:fourier-reltol; a change makes the next read of the table
+ * build it again.
+ */
+void
+nc_halo_density_profile_set_fourier_reltol (NcHaloDensityProfile *dp, const gdouble reltol)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  g_assert_cmpfloat (reltol, >=, GSL_DBL_EPSILON);
+  g_assert_cmpfloat (reltol, <=, 1.0);
+
+  if (self->fourier_reltol != reltol)
+  {
+    self->fourier_reltol = reltol;
+    ncm_model_state_mark_outdated (NCM_MODEL (dp));
+  }
+}
+
+/**
+ * nc_halo_density_profile_require_fourier_reltol:
+ * @dp: a #NcHaloDensityProfile
+ * @reltol: tolerance of the table of the Fourier transform
+ *
+ * Lowers #NcHaloDensityProfile:fourier-reltol to @reltol if @reltol is below it; the next
+ * read of the table then builds it again. A user of the table asks for the tolerance it
+ * needs through this function, which never raises the tolerance another user required.
+ */
+void
+nc_halo_density_profile_require_fourier_reltol (NcHaloDensityProfile *dp, const gdouble reltol)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  if (self->fourier_reltol > reltol)
+    nc_halo_density_profile_set_fourier_reltol (dp, reltol);
+}
+
+/**
+ * nc_halo_density_profile_get_fourier_reltol:
+ * @dp: a #NcHaloDensityProfile
+ *
+ * Returns: #NcHaloDensityProfile:fourier-reltol.
+ */
+gdouble
+nc_halo_density_profile_get_fourier_reltol (NcHaloDensityProfile *dp)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  return self->fourier_reltol;
+}
+
+/**
+ * nc_halo_density_profile_set_fourier_range:
+ * @dp: a #NcHaloDensityProfile
+ * @lnYi: lower limit of $\ln y$
+ * @lnYf: upper limit of $\ln y$
+ * @lnCi: lower limit of $\ln c$
+ * @lnCf: upper limit of $\ln c$
+ *
+ * Sets the ranges of the table of the Fourier transform, the four properties
+ * #NcHaloDensityProfile:fourier-lnYi, #NcHaloDensityProfile:fourier-lnYf,
+ * #NcHaloDensityProfile:fourier-lnCi and #NcHaloDensityProfile:fourier-lnCf, with
+ * @lnYi < @lnYf and @lnCi < @lnCf; a change makes the next read of the table build it
+ * again.
+ */
+void
+nc_halo_density_profile_set_fourier_range (NcHaloDensityProfile *dp, const gdouble lnYi, const gdouble lnYf, const gdouble lnCi, const gdouble lnCf)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  g_assert_cmpfloat (lnYi, <, lnYf);
+  g_assert_cmpfloat (lnCi, <, lnCf);
+
+  _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnYi, lnYi);
+  _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnYf, lnYf);
+  _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnCi, lnCi);
+  _nc_halo_density_profile_set_fourier_end (dp, &self->fourier_lnCf, lnCf);
+}
+
+/**
+ * nc_halo_density_profile_get_fourier_range:
+ * @dp: a #NcHaloDensityProfile
+ * @lnYi: (out): lower limit of $\ln y$
+ * @lnYf: (out): upper limit of $\ln y$
+ * @lnCi: (out): lower limit of $\ln c$
+ * @lnCf: (out): upper limit of $\ln c$
+ *
+ * Gets the ranges of the table of the Fourier transform.
+ */
+void
+nc_halo_density_profile_get_fourier_range (NcHaloDensityProfile *dp, gdouble *lnYi, gdouble *lnYf, gdouble *lnCi, gdouble *lnCf)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  *lnYi = self->fourier_lnYi;
+  *lnYf = self->fourier_lnYf;
+  *lnCi = self->fourier_lnCi;
+  *lnCf = self->fourier_lnCf;
+}
+
+/* One end of a range of the table of the Fourier transform; a change outdates the table */
+static void
+_nc_halo_density_profile_set_fourier_end (NcHaloDensityProfile *dp, gdouble *end, const gdouble value)
+{
+  if (*end != value)
+  {
+    *end = value;
+    ncm_model_state_mark_outdated (NCM_MODEL (dp));
+  }
+}
+
+/**
  * nc_halo_density_profile_get_phys_limits:
  * @cosmo: a #NcHICosmo
  * @z: redshift $z$
@@ -973,6 +1221,51 @@ gdouble
 nc_halo_density_profile_eval_dl_fourier (NcHaloDensityProfile *dp, const gdouble q, const gdouble c)
 {
   return NC_HALO_DENSITY_PROFILE_GET_CLASS (dp)->eval_dl_fourier (dp, q, c);
+}
+
+/**
+ * nc_halo_density_profile_eval_dl_fourier_table:
+ * @dp: a #NcHaloDensityProfile
+ * @lny: logarithm of $y = q c$, the wavenumber times the truncation radius
+ * @lnc: logarithm of the truncation radius in units of $r_s$
+ *
+ * Reads $\tilde u (y / c, c)$ of nc_halo_density_profile_eval_dl_fourier() from its table
+ * in $(\ln y, \ln c)$, for a caller that evaluates the transform at many points. Inside
+ * the ranges of the table, #NcHaloDensityProfile:fourier-lnYi to
+ * #NcHaloDensityProfile:fourier-lnYf and #NcHaloDensityProfile:fourier-lnCi to
+ * #NcHaloDensityProfile:fourier-lnCf, the value differs from that function by the
+ * tolerance #NcHaloDensityProfile:fourier-reltol. Outside them it is the value of that
+ * function: the table is not extrapolated.
+ *
+ * The table is built by the first read inside the ranges, and again by the first such read
+ * after a change of a parameter of @dp, of its tolerance #NcHaloDensityProfile:reltol or of
+ * a property of the table. A transform computed by numerical integration is integrated to
+ * a tenth of the tolerance of the table during the build, when #NcHaloDensityProfile:reltol
+ * is above that. With a lower limit above its upper limit no point is inside the ranges,
+ * and every read is the value of that function. It is an error when a range has zero width
+ * and when the table does not reach its tolerance, which happens for a tolerance below the
+ * accuracy of the transform. A read that builds the table must not run concurrently with
+ * another read of @dp.
+ *
+ * Returns: the value of $\tilde u (y / c, c)$.
+ */
+gdouble
+nc_halo_density_profile_eval_dl_fourier_table (NcHaloDensityProfile *dp, const gdouble lny, const gdouble lnc)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  if ((lny >= self->fourier_lnYi) && (lny <= self->fourier_lnYf) && (lnc >= self->fourier_lnCi) && (lnc <= self->fourier_lnCf))
+  {
+    const gdouble x[2] = {lny, lnc};
+
+    _nc_halo_density_profile_prepare_dl_fourier_table (dp);
+
+    return ncm_spectral_tensor_eval (self->dl_fourier_table, 2, x);
+  }
+  else
+  {
+    return nc_halo_density_profile_eval_dl_fourier (dp, exp (lny - lnc), exp (lnc));
+  }
 }
 
 /**
@@ -1383,6 +1676,92 @@ _nc_halo_density_profile_fourier_kernel (gpointer user_data, gdouble x, gdouble 
     return 0.0;
 
   return x * x * nc_halo_density_profile_eval_dl_density (dp, x);
+}
+
+/*
+ * Largest level of a panel of the table of the Fourier transform, 33 points per variable,
+ * and fraction of the tolerance given to the coefficients a panel leaves out. With the
+ * defaults of the builder the panels are larger and a read is slower than the closed
+ * form of the NFW transform.
+ */
+#define NC_HALO_DENSITY_PROFILE_FOURIER_LEVEL_CAP (5)
+#define NC_HALO_DENSITY_PROFILE_FOURIER_TRIM_FRAC (0.5)
+
+/*
+ * Builds the table of the Fourier transform in (ln y, ln c) on the ranges and to the
+ * tolerance of the properties, when the state of the model changed since the last build.
+ * During the build the Levin integrator of the numerical transforms runs at a tenth of
+ * the tolerance of the table, if NcHaloDensityProfile:reltol is above it, so that the
+ * values carry less error than the table accepts. Aborts when a range has zero width,
+ * the only way a point is inside ranges that are not ordered, or the table does not reach
+ * its tolerance.
+ */
+static void
+_nc_halo_density_profile_prepare_dl_fourier_table (NcHaloDensityProfile *dp)
+{
+  NcHaloDensityProfilePrivate * const self = nc_halo_density_profile_get_instance_private (dp);
+
+  if (!ncm_model_lstate_is_update (NCM_MODEL (dp), PREPARE_DL_FOURIER_TABLE))
+  {
+    const gdouble lower[2]     = {self->fourier_lnYi, self->fourier_lnCi};
+    const gdouble upper[2]     = {self->fourier_lnYf, self->fourier_lnCf};
+    const gdouble levin_reltol = GSL_MIN (self->reltol, GSL_MAX (0.1 * self->fourier_reltol, GSL_DBL_EPSILON));
+    GError *error              = NULL;
+
+    if (!(self->fourier_lnYi < self->fourier_lnYf) || !(self->fourier_lnCi < self->fourier_lnCf))
+      g_error ("nc_halo_density_profile_eval_dl_fourier_table: the ranges of the table must satisfy fourier-lnYi < fourier-lnYf and "
+               "fourier-lnCi < fourier-lnCf, they are ln y from %g to %g and ln c from %g to %g.",
+               self->fourier_lnYi, self->fourier_lnYf, self->fourier_lnCi, self->fourier_lnCf);
+
+    if (self->dl_fourier_table == NULL)
+    {
+      self->dl_fourier_table   = ncm_spectral_tensor_new (2);
+      self->dl_fourier_builder = ncm_spectral_tensor_builder_new ();
+
+      ncm_spectral_tensor_builder_set_level_cap (self->dl_fourier_builder, NC_HALO_DENSITY_PROFILE_FOURIER_LEVEL_CAP);
+      ncm_spectral_tensor_builder_set_trim_frac (self->dl_fourier_builder, NC_HALO_DENSITY_PROFILE_FOURIER_TRIM_FRAC);
+    }
+
+    if (self->fourier_sbi == NULL)
+      self->fourier_sbi = NCM_SBESSEL_INTEGRATOR (ncm_sbessel_integrator_levin_new (0, 0));
+
+    ncm_sbessel_integrator_levin_set_reltol (NCM_SBESSEL_INTEGRATOR_LEVIN (self->fourier_sbi), levin_reltol);
+
+    ncm_spectral_tensor_set_domain (self->dl_fourier_table, 2, lower, 2, upper);
+    ncm_spectral_tensor_builder_build (self->dl_fourier_builder, &_nc_halo_density_profile_dl_fourier_table_f, self->dl_fourier_table, NULL, NULL,
+                                       self->fourier_reltol, self->fourier_reltol, dp, NULL, &error);
+
+    ncm_sbessel_integrator_levin_set_reltol (NCM_SBESSEL_INTEGRATOR_LEVIN (self->fourier_sbi), self->reltol);
+
+    if (error != NULL)
+      g_error ("nc_halo_density_profile_eval_dl_fourier_table: the table does not reach the tolerance %g (fourier-reltol): %s",
+               self->fourier_reltol, error->message);
+
+    ncm_model_lstate_set_update (NCM_MODEL (dp), PREPARE_DL_FOURIER_TABLE);
+  }
+}
+
+/*
+ * The transform on the product of n[0] values of ln y and n[1] values of ln c, ln c
+ * running fastest: the function the table builder expands.
+ */
+static void
+_nc_halo_density_profile_dl_fourier_table_f (guint n_vars, const guint *n, const gdouble * const *x, gdouble *fval, gpointer user_data)
+{
+  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (user_data);
+  guint i, j;
+
+  for (i = 0; i < n[0]; i++)
+  {
+    const gdouble y = exp (x[0][i]);
+
+    for (j = 0; j < n[1]; j++)
+    {
+      const gdouble c = exp (x[1][j]);
+
+      fval[i * n[1] + j] = nc_halo_density_profile_eval_dl_fourier (dp, y / c, c);
+    }
+  }
 }
 
 /**
