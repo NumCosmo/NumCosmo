@@ -131,13 +131,13 @@ struct _NcGalaxyShapeFactorClass
   /*
    * Per-galaxy precomputation, called once per galaxy by #NcDataClusterWLFactor
    * after the population update and the bound fields, and before any redshift
-   * quadrature evaluates the marginal of the galaxy. @z_max bounds the
-   * galaxy's redshift support. The default does nothing: a subclass needs
-   * this only when it caches something that depends on the galaxy and on
-   * the models in @mset, which neither eval_marginal (no mset) nor prepare
-   * (no data) can compute. What it builds must also be built lazily from
-   * eval_marginal, since nothing guarantees this ran. */
-  void (*data_prepare) (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max);
+   * quadrature evaluates the marginal of the galaxy. The default does nothing:
+   * a subclass needs this only when it caches something that depends on the
+   * galaxy and on the models in @mset, which neither eval_marginal (no mset)
+   * nor prepare (no data) can compute. What it builds must also be built
+   * lazily from eval_marginal, since nothing guarantees this ran.
+   */
+  void (*data_prepare) (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data);
 
   /* Prefetch hint for the subclass-owned per-galaxy state (@data->ldata and
    * what it points to), called by nc_galaxy_shape_factor_data_prefetch()
@@ -264,7 +264,7 @@ gchar *nc_galaxy_shape_factor_get_desc (NcGalaxyShapeFactor *gsf);
 
 void nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
 NcGalaxyShapeFactorIntegrand *nc_galaxy_shape_factor_integ (NcGalaxyShapeFactor *gsf, NcmMSet *mset);
-void nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max);
+void nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data);
 void nc_galaxy_shape_factor_data_prefetch (NcGalaxyShapeFactor *gsf, NcGalaxyShapeFactorData *data, const guint stage);
 guint64 nc_galaxy_shape_factor_get_model_hash (NcGalaxyShapeFactor *gsf);
 gboolean nc_galaxy_shape_factor_is_compatible (NcGalaxyShapeFactor *gsf, NcmModel *model);

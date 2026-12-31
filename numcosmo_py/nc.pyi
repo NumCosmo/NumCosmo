@@ -9830,7 +9830,7 @@ class GalaxyShapeFactor(GObject.Object):
     ) -> typing.Tuple[float, float, float, float, float, float]: ...
     def data_prefetch(self, data: GalaxyShapeFactorData, stage: int) -> None: ...
     def data_prepare(
-        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData, z_max: float
+        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData
     ) -> None: ...
     def data_set(
         self,
@@ -9848,7 +9848,7 @@ class GalaxyShapeFactor(GObject.Object):
     ) -> None: ...
     def do_data_prefetch(self, data: GalaxyShapeFactorData, stage: int) -> None: ...
     def do_data_prepare(
-        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData, z_max: float
+        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData
     ) -> None: ...
     def do_gen_shear(
         self,
@@ -9915,7 +9915,7 @@ class GalaxyShapeFactorClass(GObject.GPointer):
     prepare: typing.Callable[[GalaxyShapeFactor, NumCosmoMath.MSet], None] = ...
     get_desc: typing.Callable[[GalaxyShapeFactor], str] = ...
     data_prepare: typing.Callable[
-        [GalaxyShapeFactor, NumCosmoMath.MSet, GalaxyShapeFactorData, float], None
+        [GalaxyShapeFactor, NumCosmoMath.MSet, GalaxyShapeFactorData], None
     ] = ...
     data_prefetch: typing.Callable[
         [GalaxyShapeFactor, GalaxyShapeFactorData, int], None
@@ -10356,97 +10356,6 @@ class GalaxyShapeFactorMomentsGaussClass(GObject.GPointer):
     ::
 
         GalaxyShapeFactorMomentsGaussClass()
-    """
-
-    parent_class: GalaxyShapeFactorIntrinsicClass = ...
-
-class GalaxyShapeFactorMomentsTilt(GalaxyShapeFactorIntrinsic):
-    r"""
-    :Constructors:
-
-    ::
-
-        GalaxyShapeFactorMomentsTilt(**properties)
-        new(ellip_conv:NumCosmo.GalaxyWLObsEllipConv) -> NumCosmo.GalaxyShapeFactorMomentsTilt
-
-    Object NcGalaxyShapeFactorMomentsTilt
-
-    Properties from NcGalaxyShapeFactorMomentsTilt:
-      accuracy-gate -> gdouble: Accuracy gate
-        Target |ln Z| accuracy of the interpolant
-      max-degree -> guint: Maximum local degree
-        Largest Chebyshev degree a single panel may reach
-      newton-maxit -> guint: Maximum Newton iterations
-        Largest number of Newton iterations per solve pass at a table node
-      restrict-range -> gboolean: Restrict to the reachable range
-        Whether to build each table only over the reachable folded shear
-      strict-solve -> gboolean: Strict solve
-        Whether a Newton failure aborts instead of warning
-      tables -> NcmObjArray: Interpolation tables
-        Built interpolation tables, one NcmVector each
-      tables-stamp -> gchararray: Table provenance stamp
-        What the stored tables were built against
-
-    Properties from NcGalaxyShapeFactor:
-      ellip-conv -> NcGalaxyWLObsEllipConv: Ellipticity convention
-        Weak lensing observables ellipticity convention
-
-    Signals from GObject:
-      notify (GParam)
-    """
-
-    class Props:
-        accuracy_gate: float
-        max_degree: int
-        newton_maxit: int
-        restrict_range: bool
-        strict_solve: bool
-        tables: NumCosmoMath.ObjArray
-        tables_stamp: str
-        ellip_conv: GalaxyWLObsEllipConv
-
-    props: Props = ...
-    def __init__(
-        self,
-        accuracy_gate: float = ...,
-        max_degree: int = ...,
-        newton_maxit: int = ...,
-        restrict_range: bool = ...,
-        strict_solve: bool = ...,
-        tables: NumCosmoMath.ObjArray = ...,
-        tables_stamp: str = ...,
-        ellip_conv: GalaxyWLObsEllipConv = ...,
-    ) -> None: ...
-    @staticmethod
-    def clear(gsfmt: GalaxyShapeFactorMomentsTilt) -> None: ...
-    def eval_tilt(
-        self, pop: GalaxyShapePop, data: GalaxyShapeFactorData, g_1: float, g_2: float
-    ) -> typing.Tuple[float, float, float, float]: ...
-    def exact_moments(
-        self, pop: GalaxyShapePop, data: GalaxyShapeFactorData, ghat: float
-    ) -> typing.Tuple[float, float, float]: ...
-    def free(self) -> None: ...
-    def get_range_error_count(self) -> int: ...
-    def get_solve_error_count(self) -> int: ...
-    def get_table_build_count(self) -> int: ...
-    @classmethod
-    def new(cls, ellip_conv: GalaxyWLObsEllipConv) -> GalaxyShapeFactorMomentsTilt: ...
-    def peek_layout(
-        self, pop: GalaxyShapePop, data: GalaxyShapeFactorData
-    ) -> typing.Tuple[int, float, list[float]]: ...
-    def ref(self) -> GalaxyShapeFactorMomentsTilt: ...
-    def register_shared(self, ser: NumCosmoMath.Serialize) -> None: ...
-    def reset_range_error_count(self) -> None: ...
-    def reset_solve_error_count(self) -> None: ...
-    def reset_table_build_count(self) -> None: ...
-
-class GalaxyShapeFactorMomentsTiltClass(GObject.GPointer):
-    r"""
-    :Constructors:
-
-    ::
-
-        GalaxyShapeFactorMomentsTiltClass()
     """
 
     parent_class: GalaxyShapeFactorIntrinsicClass = ...

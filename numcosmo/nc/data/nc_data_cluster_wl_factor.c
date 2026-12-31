@@ -85,7 +85,6 @@
 #include "build_cfg.h"
 
 #include "nc/data/nc_data_cluster_wl_factor.h"
-#include "nc/lss/galaxy/nc_galaxy_shape_factor_moments_tilt.h"
 #include "nc/lss/galaxy/nc_galaxy_shape_factor_spectral.h"
 #include "nc_enum_types.h"
 #include "nc/background/nc_hicosmo.h"
@@ -562,7 +561,7 @@ _step_shape_data_prepare (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcD
   nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
 
   nc_galaxy_halo_wl_set_shape_bound (self->halo_wl, smd, cosmo, gal->h_data, z_hi, gal->s_data);
-  nc_galaxy_shape_factor_data_prepare (self->shape_factor, mset, gal->s_data, z_hi);
+  nc_galaxy_shape_factor_data_prepare (self->shape_factor, mset, gal->s_data);
 }
 
 /* Creates the parts of a galaxy with the factors of the dataset and the models of @mset */
@@ -2120,17 +2119,6 @@ _nc_data_cluster_wl_factor_register_shared (NcmData *data, NcmSerialize *ser)
     ncm_serialize_set (ser, self->obs, name, FALSE);
     g_free (name);
   }
-
-  /* Registers the tables of an #NcGalaxyShapeFactorMomentsTilt shape factor
-   * as shared, as @obs is above, so that every worker's clone references
-   * the built tables instead of serializing and rebuilding them (see
-   * nc_galaxy_shape_factor_moments_tilt_register_shared()). The tables are
-   * read-only, one Chebyshev table per distinct (population, shape
-   * dispersion, panel count), and do not depend on the model parameters an
-   * ESMCMC/MC worker samples. The other #NcGalaxyShapeFactor implementations
-   * have no such cache and are deep-copied per clone. */
-  if (NC_IS_GALAXY_SHAPE_FACTOR_MOMENTS_TILT (self->shape_factor))
-    nc_galaxy_shape_factor_moments_tilt_register_shared (NC_GALAXY_SHAPE_FACTOR_MOMENTS_TILT (self->shape_factor), ser);
 }
 
 static void
@@ -2701,9 +2689,7 @@ nc_data_cluster_wl_factor_get_low_prob_count (NcDataClusterWLFactor *dcwlf)
  * Runs every per-galaxy precomputation of this dataset, whether or not the
  * staleness checks of prepare() would run it: the CHEB_WEIGHTS redshift grid, when the
  * catalog stores none, and what the shape factor builds per galaxy through
- * nc_galaxy_shape_factor_data_prepare(). A shape factor may store its results in
- * properties, as #NcGalaxyShapeFactorMomentsTilt:tables does, so serializing it afterwards
- * carries them.
+ * nc_galaxy_shape_factor_data_prepare().
  *
  * Galaxies are prepared in parallel with OpenMP for every position,
  * redshift and shape factor, with the thread count taken from

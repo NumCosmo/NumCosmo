@@ -51,7 +51,6 @@ PARALLEL_THREADS = 4
 SHAPE_FACTORS = {
     "var-add": lambda: Nc.GalaxyShapeFactorVarAdd.new(ELLIP_CONV),
     "spectral": lambda: _spectral(),
-    "moments-tilt": lambda: Nc.GalaxyShapeFactorMomentsTilt.new(ELLIP_CONV),
     "moments-gauss": lambda: Nc.GalaxyShapeFactorMomentsGauss.new(ELLIP_CONV),
 }
 
@@ -269,10 +268,11 @@ def test_distance_zf_required_after_model_swap():
 
 
 def test_resample_skips_eager_precomputation():
-    """The prepare() that ncm_data_resample() runs only feeds gen(): no
-    MomentsTilt table is built for it, and the next prepare() rebuilds everything
-    from the resampled catalog."""
-    dcwlf, mset = _build("moments-tilt", "nfw", "composed")
+    """The prepare() that ncm_data_resample() runs only feeds gen(), which does
+    not evaluate the marginal: no MomentsGauss table is built for it. The next
+    prepare() rebuilds everything from the resampled catalog, and the first
+    evaluation builds the table."""
+    dcwlf, mset = _build("moments-gauss", "nfw", "composed")
     gsf = dcwlf.props.shape_factor
     rng = Ncm.RNG.seeded_new(None, 20260923)
 
@@ -280,12 +280,12 @@ def test_resample_skips_eager_precomputation():
     assert gsf.get_table_build_count() == 0
 
     dcwlf.data_prepare(mset)
-    assert gsf.get_table_build_count() > 0
     resampled = _m2lnP(dcwlf, mset)
+    assert gsf.get_table_build_count() > 0
     assert np.all(np.isfinite(resampled))
 
     # Same answer as a fresh dataset handed the resampled catalog.
-    fresh, mset2 = _build("moments-tilt", "nfw", "composed")
+    fresh, mset2 = _build("moments-gauss", "nfw", "composed")
     ser = Ncm.Serialize.new(Ncm.SerializeOpt.CLEAN_DUP)
     fresh.set_obs(ser.dup_obj(dcwlf.peek_obs()))
     fresh.data_prepare(mset2)
@@ -296,7 +296,7 @@ def test_underflowing_shape_likelihood_is_not_the_wall():
     """|epsilon_obs| = 1.7 with a noise of 0.013 is ~1450 nats below the
     support: the linear shape likelihood is exactly 0 at every node, its log
     is finite. CHEB_WEIGHTS must return that log, not NC_GALAXY_LOW_PROB."""
-    dcwlf, mset = _build("moments-tilt", "nfw", "composed", n_gal=5)
+    dcwlf, mset = _build("spectral", "nfw", "composed", n_gal=5)
     obs = dcwlf.peek_obs()
     obs.set("epsilon_obs_1", 4, -0.025)
     obs.set("epsilon_obs_2", 4, -1.697)
