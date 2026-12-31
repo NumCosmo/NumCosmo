@@ -46,6 +46,7 @@
 #include "ncm/core/ncm_cfg.h"
 #include "ncm/core/ncm_serialize_private.h"
 #include "ncm/core/ncm_rng.h"
+#include "ncm/core/ncm_stamp.h"
 #include "ncm/core/ncm_memory_pool.h"
 #include "ncm/algebra/ncm_complex.h"
 #include "ncm/mpi/ncm_mpi_job.h"
@@ -849,6 +850,7 @@ void
 ncm_cfg_register_objects (void)
 {
   ncm_cfg_register_obj (NCM_TYPE_RNG);
+  ncm_cfg_register_obj (NCM_TYPE_STAMP);
 
   ncm_cfg_register_obj (NCM_TYPE_VECTOR);
   ncm_cfg_register_obj (NCM_TYPE_MATRIX);

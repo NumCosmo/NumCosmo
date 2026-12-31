@@ -51,6 +51,7 @@ void test_ncm_mset_preset_basic (void);
 void test_ncm_sphere_nn (void);
 void test_ncm_sphere_xi (void);
 void test_ncm_timer_basic (void);
+void test_ncm_stamp_basic (void);
 void test_ncm_sbessel_ode_solver_basic (void);
 void test_ncm_sbessel_integrator_gl_basic (void);
 void test_ncm_sbessel_integrator_levin_basic (void);
@@ -170,6 +171,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/sphere/nn", test_ncm_sphere_nn);
   g_test_add_func ("/ncm/sphere/xi", test_ncm_sphere_xi);
   g_test_add_func ("/ncm/timer/basic", test_ncm_timer_basic);
+  g_test_add_func ("/ncm/stamp/basic", test_ncm_stamp_basic);
   g_test_add_func ("/ncm/sbessel_ode_solver/basic", test_ncm_sbessel_ode_solver_basic);
   g_test_add_func ("/ncm/sbessel_integrator_gl/basic", test_ncm_sbessel_integrator_gl_basic);
   g_test_add_func ("/ncm/sbessel_integrator_levin/basic", test_ncm_sbessel_integrator_levin_basic);
@@ -288,6 +290,24 @@ test_ncm_timer_basic (void)
   g_assert_true (NCM_IS_TIMER (nt));
 
   NCM_TEST_FREE (ncm_timer_free, nt);
+}
+
+void
+test_ncm_stamp_basic (void)
+{
+  NcmStamp *stamp = ncm_stamp_new ();
+  NcmStamp *stamp2;
+
+  g_assert_true (stamp != NULL);
+  g_assert_true (NCM_IS_STAMP (stamp));
+
+  stamp2 = ncm_stamp_ref (stamp);
+  ncm_stamp_clear (&stamp2);
+  g_assert_true (stamp2 == NULL);
+
+  g_assert_true (NCM_IS_STAMP (stamp));
+
+  NCM_TEST_FREE (ncm_stamp_free, stamp);
 }
 
 void

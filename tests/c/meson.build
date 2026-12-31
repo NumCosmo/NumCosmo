@@ -49,6 +49,10 @@ math_tests = [
         'sources': ['ncm/core/test_ncm_timer.c'],
     },
     {
+        'name': 'ncm_stamp',
+        'sources': ['ncm/core/test_ncm_stamp.c'],
+    },
+    {
         'name': 'ncm_rng',
         'sources': ['ncm/core/test_ncm_rng.c'],
     },
