@@ -156,6 +156,7 @@
 #include <numcosmo/ncm/core/ncm_iset.h>
 #include <numcosmo/ncm/integration/ncm_diff.h>
 #include <numcosmo/ncm/core/ncm_timer.h>
+#include <numcosmo/ncm/core/ncm_stamp.h>
 
 /* Likelihood object */
 #include <numcosmo/ncm/fit/ncm_fit.h>

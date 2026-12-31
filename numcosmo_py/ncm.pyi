@@ -13317,6 +13317,54 @@ class SplineVecClass(GObject.GPointer):
 
     parent_class: GObject.ObjectClass = ...
 
+class Stamp(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        Stamp(**properties)
+        new() -> NumCosmoMath.Stamp
+
+    Object NcmStamp
+
+    Properties from NcmStamp:
+      time -> gint64: time
+        Creation time in UTC, in microseconds since the Unix epoch
+      id -> gchararray: id
+        Random identifier
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        id: str
+        time: int
+
+    props: Props = ...
+    def __init__(self, id: str = ..., time: int = ...) -> None: ...
+    @staticmethod
+    def clear(stamp: Stamp) -> None: ...
+    def equal(self, b: Stamp) -> bool: ...
+    def free(self) -> None: ...
+    def get_time(self) -> int: ...
+    @classmethod
+    def new(cls) -> Stamp: ...
+    def peek_id(self) -> str: ...
+    def ref(self) -> Stamp: ...
+
+class StampClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        StampClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
+
 class StatsAcorr(GObject.Object):
     r"""
     :Constructors:
