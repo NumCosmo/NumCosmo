@@ -8438,6 +8438,7 @@ class GalaxyHaloWL(GObject.Object):
     def peek_lens(self) -> WLClusterLens: ...
     def prepare(self, mset: NumCosmoMath.MSet) -> None: ...
     def prepare_bound(self, mset: NumCosmoMath.MSet) -> None: ...
+    def projected_radius(self, theta: float) -> float: ...
     def ref(self) -> GalaxyHaloWL: ...
     def set_shape_bound(
         self,
@@ -10683,6 +10684,164 @@ class GalaxyShapeInterpClass(GObject.GPointer):
     """
 
     parent_class: GObject.ObjectClass = ...
+
+class GalaxyShapeInterpRange(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRange(**properties)
+
+    Object NcGalaxyShapeInterpRange
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    parent_instance: GObject.Object = ...
+    @staticmethod
+    def clear(range: GalaxyShapeInterpRange) -> None: ...
+    def do_eval(
+        self,
+        mset: NumCosmoMath.MSet,
+        hwl: GalaxyHaloWL,
+        zf: GalaxyRedshiftFactor,
+        pos_data: GalaxyPositionFactorData,
+        z_data: GalaxyRedshiftFactorData,
+        h_data: GalaxyHaloWLData,
+        s_data: GalaxyShapeFactorData,
+    ) -> float: ...
+    def do_prepare(self, mset: NumCosmoMath.MSet, hwl: GalaxyHaloWL) -> None: ...
+    def eval(
+        self,
+        mset: NumCosmoMath.MSet,
+        hwl: GalaxyHaloWL,
+        zf: GalaxyRedshiftFactor,
+        pos_data: GalaxyPositionFactorData,
+        z_data: GalaxyRedshiftFactorData,
+        h_data: GalaxyHaloWLData,
+        s_data: GalaxyShapeFactorData,
+    ) -> float: ...
+    def free(self) -> None: ...
+    def prepare(self, mset: NumCosmoMath.MSet, hwl: GalaxyHaloWL) -> None: ...
+    def ref(self) -> GalaxyShapeInterpRange: ...
+
+class GalaxyShapeInterpRangeClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
+    prepare: typing.Callable[
+        [GalaxyShapeInterpRange, NumCosmoMath.MSet, GalaxyHaloWL], None
+    ] = ...
+    eval: typing.Callable[
+        [
+            GalaxyShapeInterpRange,
+            NumCosmoMath.MSet,
+            GalaxyHaloWL,
+            GalaxyRedshiftFactor,
+            GalaxyPositionFactorData,
+            GalaxyRedshiftFactorData,
+            GalaxyHaloWLData,
+            GalaxyShapeFactorData,
+        ],
+        float,
+    ] = ...
+    padding: list[None] = ...
+
+class GalaxyShapeInterpRangeConst(GalaxyShapeInterpRange):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeConst(**properties)
+        new(g_max:float) -> NumCosmo.GalaxyShapeInterpRangeConst
+
+    Object NcGalaxyShapeInterpRangeConst
+
+    Properties from NcGalaxyShapeInterpRangeConst:
+      g-max -> gdouble: g max
+        Largest |g| the interpolant of every galaxy must cover
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        g_max: float
+
+    props: Props = ...
+    def __init__(self, g_max: float = ...) -> None: ...
+    @staticmethod
+    def clear(rconst: GalaxyShapeInterpRangeConst) -> None: ...
+    def free(self) -> None: ...
+    def get_g_max(self) -> float: ...
+    @classmethod
+    def new(cls, g_max: float) -> GalaxyShapeInterpRangeConst: ...
+    def ref(self) -> GalaxyShapeInterpRangeConst: ...
+    def set_g_max(self, g_max: float) -> None: ...
+
+class GalaxyShapeInterpRangeConstClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeConstClass()
+    """
+
+    parent_class: GalaxyShapeInterpRangeClass = ...
+
+class GalaxyShapeInterpRangeHalo(GalaxyShapeInterpRange):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeHalo(**properties)
+        new() -> NumCosmo.GalaxyShapeInterpRangeHalo
+
+    Object NcGalaxyShapeInterpRangeHalo
+
+    Properties from NcGalaxyShapeInterpRangeHalo:
+      n-cdelta -> guint: Number of cDelta values
+        Number of values of a free cDelta between its limits
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        n_cdelta: int
+
+    props: Props = ...
+    def __init__(self, n_cdelta: int = ...) -> None: ...
+    @staticmethod
+    def clear(rhalo: GalaxyShapeInterpRangeHalo) -> None: ...
+    def free(self) -> None: ...
+    def get_n_cdelta(self) -> int: ...
+    @classmethod
+    def new(cls) -> GalaxyShapeInterpRangeHalo: ...
+    def ref(self) -> GalaxyShapeInterpRangeHalo: ...
+    def set_n_cdelta(self, n_cdelta: int) -> None: ...
+
+class GalaxyShapeInterpRangeHaloClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeHaloClass()
+    """
+
+    parent_class: GalaxyShapeInterpRangeClass = ...
 
 class GalaxyShapePop(NumCosmoMath.Model):
     r"""

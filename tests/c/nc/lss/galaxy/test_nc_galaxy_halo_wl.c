@@ -220,7 +220,8 @@ test_nc_galaxy_halo_wl_free (TestNcGalaxyHaloWL *test, gconstpointer pdata)
 
 /*
  * The projected radius and the rotation factor (cos 2 phi, sin 2 phi) agree to rounding with
- * those of the polar angles of nc_halo_position_polar_angles().
+ * those of the polar angles of nc_halo_position_polar_angles(), and the projected radius of
+ * an angle is the one of nc_halo_position_projected_radius().
  */
 void
 test_nc_galaxy_halo_wl_radius (TestNcGalaxyHaloWL *test, gconstpointer pdata)
@@ -235,6 +236,7 @@ test_nc_galaxy_halo_wl_radius (TestNcGalaxyHaloWL *test, gconstpointer pdata)
 
     nc_halo_position_polar_angles (test->hp, p_data->ra, p_data->dec, &theta, &phi);
     ncm_assert_cmpdouble_e (nc_galaxy_halo_wl_data_get_radius (h_data), ==, nc_halo_position_projected_radius (test->hp, test->cosmo, theta), 1.0e-13, 0.0);
+    g_assert_cmpfloat (nc_galaxy_halo_wl_projected_radius (test->hwl, theta), ==, nc_halo_position_projected_radius (test->hp, test->cosmo, theta));
     nc_galaxy_halo_wl_data_get_rotation (h_data, &rot_re, &rot_im);
 
     ncm_assert_cmpdouble_e (rot_re, ==, cos (2.0 * phi), 0.0, 1.0e-12);

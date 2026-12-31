@@ -508,6 +508,23 @@ nc_galaxy_halo_wl_update_data_profile (NcGalaxyHaloWL *hwl, NcHaloDensityProfile
 }
 
 /**
+ * nc_galaxy_halo_wl_projected_radius:
+ * @hwl: a #NcGalaxyHaloWL
+ * @theta: the angle from the halo center, in radians
+ *
+ * Converts an angular separation from the halo center into a projected radius, with the
+ * cluster redshift and the cosmology of the last nc_galaxy_halo_wl_prepare(), as
+ * nc_halo_position_projected_radius().
+ *
+ * Returns: the projected radius, in Mpc.
+ */
+gdouble
+nc_galaxy_halo_wl_projected_radius (NcGalaxyHaloWL *hwl, const gdouble theta)
+{
+  return ncm_util_projected_radius (theta, hwl->pr_prefactor);
+}
+
+/**
  * nc_galaxy_halo_wl_prepare_bound:
  * @hwl: a #NcGalaxyHaloWL, prepared
  * @mset: the #NcmMSet of the last prepare

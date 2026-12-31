@@ -70,6 +70,7 @@ guint64 nc_galaxy_halo_wl_get_radius_hash (NcGalaxyHaloWL *hwl);
 guint64 nc_galaxy_halo_wl_get_profile_hash (NcGalaxyHaloWL *hwl);
 void nc_galaxy_halo_wl_update_data_radius (NcGalaxyHaloWL *hwl, NcGalaxyHaloWLData *data, NcGalaxyPositionFactorData *pos_data);
 void nc_galaxy_halo_wl_update_data_profile (NcGalaxyHaloWL *hwl, NcHaloDensityProfile *dp, NcGalaxyHaloWLData *data);
+gdouble nc_galaxy_halo_wl_projected_radius (NcGalaxyHaloWL *hwl, const gdouble theta);
 
 void nc_galaxy_halo_wl_prepare_bound (NcGalaxyHaloWL *hwl, NcmMSet *mset);
 gboolean nc_galaxy_halo_wl_bound_ready (NcGalaxyHaloWL *hwl);

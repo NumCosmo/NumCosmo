@@ -140,6 +140,7 @@ void test_nc_galaxy_redshift_binning_basic (void);
 void test_nc_galaxy_redshift_pop_basic (void);
 void test_nc_galaxy_shape_factor_basic (void);
 void test_nc_galaxy_shape_interp_basic (void);
+void test_nc_galaxy_shape_interp_range_basic (void);
 void test_nc_galaxy_shape_factor_intrinsic_basic (void);
 void test_nc_galaxy_shear_scatter_basic (void);
 void test_nc_galaxy_shape_factor_wtg_basic (void);
@@ -263,6 +264,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/galaxy/redshift_pop/basic", test_nc_galaxy_redshift_pop_basic);
   g_test_add_func ("/nc/galaxy/shape_factor/basic", test_nc_galaxy_shape_factor_basic);
   g_test_add_func ("/nc/galaxy/shape_interp/basic", test_nc_galaxy_shape_interp_basic);
+  g_test_add_func ("/nc/galaxy/shape_interp_range/basic", test_nc_galaxy_shape_interp_range_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_intrinsic/basic", test_nc_galaxy_shape_factor_intrinsic_basic);
   g_test_add_func ("/nc/galaxy/shear_scatter/basic", test_nc_galaxy_shear_scatter_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_wtg/basic", test_nc_galaxy_shape_factor_wtg_basic);
@@ -2229,6 +2231,26 @@ test_nc_galaxy_shape_interp_basic (void)
 
   NCM_TEST_FREE (nc_galaxy_shape_interp_free, gsi);
   NCM_TEST_FREE (ncm_spectral_tensor_free, tensor);
+}
+
+void
+test_nc_galaxy_shape_interp_range_basic (void)
+{
+  /* NcGalaxyShapeInterpRange is abstract: same rationale as
+   * test_nc_galaxy_redshift_pop_basic above. */
+  NcGalaxyShapeInterpRange *range = NC_GALAXY_SHAPE_INTERP_RANGE (nc_galaxy_shape_interp_range_const_new (0.1));
+  NcGalaxyShapeInterpRange *range2;
+
+  g_assert_true (range != NULL);
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP_RANGE (range));
+
+  range2 = nc_galaxy_shape_interp_range_ref (range);
+  nc_galaxy_shape_interp_range_clear (&range2);
+  g_assert_true (range2 == NULL);
+
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP_RANGE (range));
+
+  NCM_TEST_FREE (nc_galaxy_shape_interp_range_free, range);
 }
 
 void
