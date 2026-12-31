@@ -325,16 +325,17 @@ $\epsilon_\mathrm{obs}$ and $\sigma_\mathrm{noise}$. A galaxy may therefore hold
 $\ln P (\epsilon_\mathrm{obs} \mid g)$ as a function of $g$, an
 [[numcosmo-math|NcmSpectralTensor]] built by an
 [[numcosmo-math|NcmSpectralTensorBuilder]], both described in
-[Tensor-Product Chebyshev Tables](../../../ncm/algebra/spectral_tensor.qmd). The class
-evaluates that table for $|g|$ in its range, at most $g_\mathrm{max}$
-([[numcosmo|NcGalaxyShapeFactorSpectral:interp-g-max]]), and computes the integral
+[Tensor-Product Chebyshev Tables](../../../ncm/algebra/spectral_tensor.qmd). The table, its
+frame and its center below form the [[numcosmo|NcGalaxyShapeInterp]] of the galaxy, which
+evaluates $\ln P$ for $|g|$ in its range, at most $g_\mathrm{max}$
+([[numcosmo|NcGalaxyShapeFactorSpectral:interp-g-max]]); the class computes the integral
 elsewhere. The tables are built only by a pre-computation,
 [[numcosmo|nc_galaxy_shape_factor_spectral_build_interp]], which
-[[numcosmo|nc_data_cluster_wl_factor_write_shape_interp]] calls for every galaxy of a
-catalog and stores in it, and [[numcosmo|nc_data_cluster_wl_factor_write_shape_interp_file]]
-writes to a file the catalog refers to; a likelihood never builds them. A galaxy that holds a
-table always uses it, and a table that does not hold for the fit aborts. A change of the rows
-of the catalog, as a resample, drops its tables.
+[[numcosmo|nc_data_cluster_wl_factor_build_shape_interp]] calls for every row of a catalog.
+The tables of a catalog are a [[numcosmo|NcGalaxyWLObsShapeInterp]], in memory or in a file
+the catalog refers to; a likelihood never builds them. A galaxy reads its table from its row
+of the catalog and always uses it, and a table that does not hold for the fit aborts. A
+change of the rows of the catalog, as a resample, drops its tables.
 
 - Frame: rotated by the phase of $\epsilon_\mathrm{obs}$, so that
   $\epsilon_\mathrm{obs} = e > 0$. In this frame $\ln P$ does not change under
@@ -351,21 +352,31 @@ of the catalog, as a resample, drops its tables.
   $[g_c - g_\mathrm{max}, g_c + g_\mathrm{max}] \times [\pi - \arcsin (g_\mathrm{max} / g_c), \pi]$.
   It reaches $|g| = g_\mathrm{max} + 2 g_c < 3 g_\mathrm{max}$, so $g_\mathrm{max} < 1/3$
   keeps it inside $|g| < 1$, where $\ln P$ is smooth in $g$.
-- Restricted range: with [[numcosmo|NcGalaxyShapeFactorSpectral:restrict-range]] (default
-  off), the region of a galaxy contains the disk $|g| \le g_\mathrm{reach}$ in place of
-  $|g| \le g_\mathrm{max}$, where
-  $g_\mathrm{reach} \equiv \min (g_\mathrm{max}, |1 + m| |g_t| + |c|)$, $m$ and $c$ are the
-  multiplicative and additive shear biases of the galaxy, and $g_t$ is the reduced tangential
-  shear at the corner of the box of the fit: the smallest projected radius that the box of
-  the halo center allows, the upper bound of $\log_{10} M_\Delta$, and the largest source
-  redshift of the galaxy. At a fixed radius, source redshift and concentration, $|g_t|$ grows
-  with the mass and the source redshift while the convergence is below 1, so the corner gives
-  its largest value. The bound holds when only $\log_{10} M_\Delta$, the halo center and
-  the parameters of the population are free. The region is that of $g_\mathrm{max}$ when
-  other parameters are free, when the box of the halo center reaches the projected position
-  of the galaxy, when the largest source redshift is not finite or not above the lens, and
-  when the convergence at the corner is at least 1. A shear with
-  $|g| > g_\mathrm{reach}$ takes the integral.
+- Range: the region of a galaxy contains the disk $|g| \le \min (g_\star, g_\mathrm{max})$ in
+  place of $|g| \le g_\mathrm{max}$, where $g_\star$ is the largest $|g|$ the galaxy needs,
+  given to the build by a [[numcosmo|NcGalaxyShapeInterpRange]]; without one,
+  $g_\star = \infty$. The range enters only the build, and a shear above it takes the
+  integral. For [[numcosmo|NcGalaxyShapeInterpRangeConst]], $g_\star$ is the same for every
+  galaxy. For [[numcosmo|NcGalaxyShapeInterpRangeHalo]],
+  $g_\star \equiv |1 + m| |g_t| + |c|$, where $m$ and $c$ are the multiplicative and additive
+  shear biases of the galaxy and $|g_t|$ is the largest reduced tangential shear over the
+  limits of the free parameters of the halo: at the smallest projected radius that the
+  limits of the halo center allow, the upper limit of $\log_{10} M_\Delta$, the upper end of
+  the redshift support of the galaxy, and the largest value over $n_c$ values of
+  $c_\Delta$ between its limits, at equal steps of $\ln c_\Delta$
+  ([[numcosmo|NcGalaxyShapeInterpRangeHalo:n-cdelta]], default 17). At a fixed radius,
+  source redshift and concentration, $|g_t|$ grows with the mass and the source redshift
+  while the convergence is below 1; it is not monotonic in the concentration, so its
+  largest value may be between two of the $n_c$ values. The smallest radius gives the
+  largest $|g_t|$ when $|g_t|$ decreases with the radius, as for the NFW and Hernquist
+  profiles; for an Einasto profile it grows with the radius below a radius of the order of
+  0.1 Mpc, and a galaxy whose smallest radius is below it may have shears above $g_\star$.
+  The class gives
+  $g_\star = \infty$ when a parameter other than the halo center, $\log_{10} M_\Delta$,
+  $c_\Delta$ and those of the population is free, when the limits of the halo center
+  contain the projected position of the galaxy, when the upper end of the redshift support
+  is not finite or not above the lens, and when the convergence is at least 1 at one of
+  the $n_c$ values.
 - First grid: the split of the region that the builder refines. The candidate radial
   edges are 0, $R$, $k R / n$ for $0 < k < n$, and $L_g w^j$ below $R$ for $j \ge 0$,
   where $R$ is the upper end of the region in $\rho$, $n$ is
@@ -437,13 +448,13 @@ of the catalog, as a resample, drops its tables.
   population variables is never compressed.
 
 A table holds for the $\epsilon_\mathrm{obs}$ and $\sigma_\mathrm{noise}$ of its galaxy and
-for the `reltol`, `interp-abstol`, `interp-min-radial-panels`, `interp-trim-frac`, the
-values of the fixed parameters of the population, the set of its free parameters and their
-bounds it was built with, and, with population variables, for `interp-pop-level-min`,
-`interp-pop-level-cap`, `interp-pop-one-integral` and `interp-compress-frac`. A change of a
-free parameter inside its bounds uses the same table; any other difference aborts the
-evaluation, and the table must be built again. Its range is the one it was built with, also
-when it was read from a catalog by a fit with other range settings. A table without
+for the `reltol`, `interp-g-max`, `interp-abstol`, `interp-min-radial-panels`,
+`interp-trim-frac`, the values of the fixed parameters of the population, the set of its
+free parameters and their bounds it was built with, and, with population variables, for
+`interp-pop-level-min`, `interp-pop-level-cap`, `interp-pop-one-integral` and
+`interp-compress-frac`. A change of a free parameter inside its bounds uses the same table;
+any other difference aborts the evaluation, and the table must be built again. Its range is
+the one it was built with. A table without
 population variables computes of the order of $10^3$ integrals. One with population
 variables needs that number of values at each point of the grids of the population, at least
 $5^d$ points for $d$ free parameters at the default `interp-pop-level-min`; with

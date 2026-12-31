@@ -107,7 +107,7 @@ takes $B_7$ and is counted
 The first call to the shape factor evaluates the nodes of level $L_0$,
 [[numcosmo|NcDataClusterWLFactor:cheb-level-min]] (default 2), and the levels from 3 to $L_0$
 are summed on those values. A low $L_0$ suits a shape factor whose nodes each cost the same:
-the interpolants of a prepared catalog, or one integral per node. With the line table of
+the shape interpolants of a catalog, or one integral per node. With the line table of
 [[numcosmo|NcGalaxyShapeFactorSpectral:line-abstol]], a call costs about the same whatever
 its number of nodes, as long as it has enough nodes to build the table; $L_0 = 5$ is then
 about three times faster than 2.

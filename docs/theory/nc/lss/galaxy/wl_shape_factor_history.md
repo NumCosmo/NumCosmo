@@ -1159,3 +1159,30 @@ exact marginal and takes its place. Kept: `VarAdd`, `MomentsGauss`, `Spectral`, 
 - A serialized object that names the class no longer loads.
 - The values `tilted_series` of `data/truth_tables/moments/golden.json` have no reader
   left; `moment_series` is read by the tests of `MomentsGauss`.
+
+## The range of an interpolant becomes `NcGalaxyShapeInterpRange` (2026)
+
+The range of the interpolant of a galaxy is an argument of its build, given by a
+`NcGalaxyShapeInterpRange`; `NcGalaxyShapeInterp` is the interpolant of one galaxy and
+`NcGalaxyWLObsShapeInterp` holds one per row of a catalog.
+
+- Removed: the property `NcGalaxyShapeFactorSpectral:restrict-range`, the `bound_*` fields
+  of `NcGalaxyShapeFactorData`, the bound functions of `NcGalaxyHaloWL`
+  (`nc_galaxy_halo_wl_prepare_bound()`, `nc_galaxy_halo_wl_set_shape_bound()` and four
+  others) and `_range_holds`, `_centre_delta` and `_set_box_corner` of
+  `nc_galaxy_shape_factor_moments_private.c`. No shape factor reads a bound in a fit.
+- `NcGalaxyShapeInterpRangeHalo` computes the bound of the halo at the build. It supports
+  a free concentration, by the largest value over a grid, which the removed code did not.
+  It takes the smallest radius over the limits of the halo center from the angular
+  distance to the box of the limits, in place of the radius minus the largest displacement
+  of the center.
+- `nc_data_cluster_wl_factor_build_shape_interp()` replaces
+  `nc_data_cluster_wl_factor_write_shape_interp()` and
+  `nc_data_cluster_wl_factor_write_shape_interp_file()`. It builds every row of the catalog
+  into an object the caller creates, and a galaxy holds an interpolant only when its row
+  of the catalog has one.
+- `numcosmo wl-catalog tables` builds the tables of an experiment, in place of those of a
+  catalog, and `numcosmo generate cluster-wl-load` no longer reads the shape factor and the
+  population from the record of the interpolants.
+- A catalog or an interpolants file written with interpolants before this change does not
+  load.
