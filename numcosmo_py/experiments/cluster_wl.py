@@ -311,7 +311,6 @@ DEFAULT_SHAPE_M_SIGMA = 0.08
 
 
 DEFAULT_SHAPE_MOMENTS_GAUSS_MOMENT_TOL = 1.0e-10
-DEFAULT_SHAPE_MOMENTS_TILT_ACCURACY_GATE = 1.0e-3
 
 
 class GalaxyShapeFactorGenBase(BaseModel):
@@ -524,30 +523,6 @@ class GalaxyShapeFactorGenMomentsGauss(GalaxyShapeFactorGenBase):
         )
 
 
-class GalaxyShapeFactorGenMomentsTilt(GalaxyShapeFactorGenBase):
-    """Exact exponential tilt (``NcGalaxyShapeFactorMomentsTilt``)."""
-
-    accuracy_gate: Annotated[float, Field(gt=0.0)] = (
-        DEFAULT_SHAPE_MOMENTS_TILT_ACCURACY_GATE
-    )
-
-    @staticmethod
-    def help_text() -> list[str]:
-        """Return the help text for this scheme."""
-        return [
-            "GalaxyShapeFactorGenMomentsTilt",
-            (
-                f"{_SHARED_SHAPE_FACTOR_HELP}, \n"
-                f"accuracy_gate={DEFAULT_SHAPE_MOMENTS_TILT_ACCURACY_GATE}"
-            ),
-        ]
-
-    def _build_shape_factor(self) -> Nc.GalaxyShapeFactor:
-        return Nc.GalaxyShapeFactorMomentsTilt(
-            ellip_conv=self.ellip_conv.genum, accuracy_gate=self.accuracy_gate
-        )
-
-
 DEFAULT_SHAPE_WTG_RESPONSIVITY = 1.0
 DEFAULT_SHAPE_WTG_E_RMS = 0.36
 DEFAULT_SHAPE_WTG_STD_E_RMS = 0.01
@@ -641,7 +616,6 @@ GalaxyShapeFactorGenTypes = (
     GalaxyShapeFactorGenVarAdd
     | GalaxyShapeFactorGenSpectral
     | GalaxyShapeFactorGenMomentsGauss
-    | GalaxyShapeFactorGenMomentsTilt
     | GalaxyShapeFactorGenWtG
 )
 
@@ -652,7 +626,6 @@ class ShapeFactorGen(StrEnum):
     VAR_ADD = (auto(), GalaxyShapeFactorGenVarAdd)
     SPECTRAL = (auto(), GalaxyShapeFactorGenSpectral)
     MOMENTS_GAUSS = (auto(), GalaxyShapeFactorGenMomentsGauss)
-    MOMENTS_TILT = (auto(), GalaxyShapeFactorGenMomentsTilt)
     WTG = (auto(), GalaxyShapeFactorGenWtG)
 
     def __new__(cls, value: str, _model_cls: type[GalaxyShapeFactorGenTypes]) -> Self:
