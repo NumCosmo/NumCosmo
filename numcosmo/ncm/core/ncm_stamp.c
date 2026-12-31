@@ -268,3 +268,54 @@ ncm_stamp_equal (NcmStamp *a, NcmStamp *b)
   return (a->time == b->time) && g_str_equal (a->id, b->id);
 }
 
+/**
+ * ncm_stamp___eq__:
+ * @stamp: a #NcmStamp
+ * @other: (nullable): a #GValue
+ *
+ * The Python `stamp == other`, for @other of any type, `None` included.
+ *
+ * Returns: %TRUE if @other holds a #NcmStamp equal to @stamp (ncm_stamp_equal()), %FALSE otherwise.
+ */
+gboolean
+ncm_stamp___eq__ (NcmStamp *stamp, GValue *other)
+{
+  if ((other != NULL) && G_VALUE_HOLDS (other, NCM_TYPE_STAMP))
+  {
+    NcmStamp *other_stamp = g_value_get_object (other);
+
+    return (other_stamp != NULL) && ncm_stamp_equal (stamp, other_stamp);
+  }
+
+  return FALSE;
+}
+
+/**
+ * ncm_stamp___ne__:
+ * @stamp: a #NcmStamp
+ * @other: (nullable): a #GValue
+ *
+ * The Python `stamp != other`, for @other of any type, `None` included.
+ *
+ * Returns: %FALSE if @other holds a #NcmStamp equal to @stamp (ncm_stamp_equal()), %TRUE otherwise.
+ */
+gboolean
+ncm_stamp___ne__ (NcmStamp *stamp, GValue *other)
+{
+  return !ncm_stamp___eq__ (stamp, other);
+}
+
+/**
+ * ncm_stamp___hash__:
+ * @stamp: a #NcmStamp
+ *
+ * The Python `hash (stamp)`. Equal stamps have equal hashes.
+ *
+ * Returns: a hash of the time and the identifier of @stamp.
+ */
+guint
+ncm_stamp___hash__ (NcmStamp *stamp)
+{
+  return g_str_hash (stamp->id) ^ g_int64_hash (&stamp->time);
+}
+

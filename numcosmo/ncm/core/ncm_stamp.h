@@ -46,6 +46,10 @@ const gchar *ncm_stamp_peek_id (NcmStamp *stamp);
 
 gboolean ncm_stamp_equal (NcmStamp *a, NcmStamp *b);
 
+gboolean ncm_stamp___eq__ (NcmStamp *stamp, GValue *other);
+gboolean ncm_stamp___ne__ (NcmStamp *stamp, GValue *other);
+guint ncm_stamp___hash__ (NcmStamp *stamp);
+
 G_END_DECLS
 
 #endif /* _NCM_STAMP_H_ */

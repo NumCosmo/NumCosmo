@@ -41,6 +41,7 @@ void test_ncm_stamp_properties (void);
 void test_ncm_stamp_equal (void);
 void test_ncm_stamp_serialize (void);
 void test_ncm_stamp_distinct (void);
+void test_ncm_stamp_special_methods (void);
 
 gint
 main (gint argc, gchar *argv[])
@@ -56,6 +57,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/stamp/equal", &test_ncm_stamp_equal);
   g_test_add_func ("/ncm/stamp/serialize", &test_ncm_stamp_serialize);
   g_test_add_func ("/ncm/stamp/distinct", &test_ncm_stamp_distinct);
+  g_test_add_func ("/ncm/stamp/special_methods", &test_ncm_stamp_special_methods);
 
   g_test_run ();
 }
@@ -195,5 +197,50 @@ test_ncm_stamp_distinct (void)
   g_assert_cmpuint (g_hash_table_size (ids), ==, _TEST_NCM_STAMP_NSTAMPS);
 
   g_hash_table_unref (ids);
+}
+
+void
+test_ncm_stamp_special_methods (void)
+{
+  const gint64 stamp_t = G_GINT64_CONSTANT (1798736805123456);
+  const gchar *id      = "3d6c8a4e-1f0b-4c59-9a57-2f6f0d1e7b90";
+  NcmStamp *ref        = g_object_new (NCM_TYPE_STAMP, "time", stamp_t, "id", id, NULL);
+  NcmStamp *same       = g_object_new (NCM_TYPE_STAMP, "time", stamp_t, "id", id, NULL);
+  NcmStamp *other      = ncm_stamp_new ();
+  GValue value         = G_VALUE_INIT;
+
+  /* A value that holds an equal stamp, another stamp, and no stamp */
+  g_value_init (&value, NCM_TYPE_STAMP);
+
+  g_value_set_object (&value, same);
+  g_assert_true (ncm_stamp___eq__ (ref, &value));
+  g_assert_false (ncm_stamp___ne__ (ref, &value));
+
+  g_value_set_object (&value, other);
+  g_assert_false (ncm_stamp___eq__ (ref, &value));
+  g_assert_true (ncm_stamp___ne__ (ref, &value));
+
+  g_value_set_object (&value, NULL);
+  g_assert_false (ncm_stamp___eq__ (ref, &value));
+  g_assert_true (ncm_stamp___ne__ (ref, &value));
+
+  g_value_unset (&value);
+
+  /* A value of another type, and no value */
+  g_value_init (&value, G_TYPE_INT);
+  g_value_set_int (&value, 3);
+  g_assert_false (ncm_stamp___eq__ (ref, &value));
+  g_assert_true (ncm_stamp___ne__ (ref, &value));
+  g_value_unset (&value);
+
+  g_assert_false (ncm_stamp___eq__ (ref, NULL));
+  g_assert_true (ncm_stamp___ne__ (ref, NULL));
+
+  /* Equal stamps have equal hashes */
+  g_assert_cmpuint (ncm_stamp___hash__ (ref), ==, ncm_stamp___hash__ (same));
+
+  ncm_stamp_free (ref);
+  ncm_stamp_free (same);
+  ncm_stamp_free (other);
 }
 
