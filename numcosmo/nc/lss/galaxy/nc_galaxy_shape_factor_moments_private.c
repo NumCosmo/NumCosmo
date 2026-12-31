@@ -281,9 +281,10 @@ _nc_galaxy_shape_factor_moments_node (const gdouble lo, const gdouble hi, const 
   return lo + 0.5 * (hi - lo) * (t + 1.0);
 }
 
-/* Evaluates the @n_comp series at @t, one Clenshaw recurrence each. Used by
- * the validation entry points and by the build's check of a truncation at
- * the panel's nodes. */
+/*
+ * Evaluates the @n_comp series at @t, one Clenshaw recurrence each. Used by the build's
+ * check of a truncation at the panel's nodes.
+ */
 void
 _nc_galaxy_shape_factor_moments_clenshaw_raw (const guint n_comp, const gdouble *coef, const guint d, const gdouble t, gdouble *out)
 {
@@ -341,12 +342,6 @@ _nc_galaxy_shape_factor_moments_table_set_bounds (NcGalaxyShapeFactorMomentsTabl
   }
 }
 
-void
-_nc_galaxy_shape_factor_moments_clenshaw (const NcGalaxyShapeFactorMomentsTable *table, const guint j, const gdouble t, gdouble *out)
-{
-  _nc_galaxy_shape_factor_moments_clenshaw_raw (table->n_comp, &table->coef[table->off[j]], table->deg[j], t, out);
-}
-
 guint
 _nc_galaxy_shape_factor_moments_key_hash (gconstpointer p)
 {
@@ -363,108 +358,6 @@ _nc_galaxy_shape_factor_moments_key_equal (gconstpointer a, gconstpointer b)
 
   /* Bit-exact: these are cache keys, not physical comparisons. */
   return (ka->sn == kb->sn) && (ka->e_rms == kb->e_rms) && (ka->n_panels == kb->n_panels);
-}
-
-NcmVector *
-_nc_galaxy_shape_factor_moments_table_to_vector (const NcGalaxyShapeFactorMomentsKey *key, const NcGalaxyShapeFactorMomentsTable *table)
-{
-  const guint len = NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + table->n_panels + table->n_coef;
-  NcmVector *v    = ncm_vector_new (len);
-  guint i;
-
-  ncm_vector_set (v, 0, (gdouble) table->n_comp);
-  ncm_vector_set (v, 1, key->sn);
-  ncm_vector_set (v, 2, key->e_rms);
-  ncm_vector_set (v, 3, (gdouble) table->n_panels);
-  ncm_vector_set (v, 4, table->top);
-  ncm_vector_set (v, 5, (gdouble) table->n_failed);
-
-  for (i = 0; i < table->n_panels; i++)
-    ncm_vector_set (v, NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + i, (gdouble) table->deg[i]);
-
-  for (i = 0; i < table->n_coef; i++)
-    ncm_vector_set (v, NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + table->n_panels + i, table->coef[i]);
-
-  return v;
-}
-
-/* Rebuilds one table from its vector. Returns FALSE, with no table, when a
- * header field is out of range, a degree is outside [1, 255] or the vector
- * length does not match the panel degrees; the caller then rebuilds the
- * table. */
-gboolean
-_nc_galaxy_shape_factor_moments_table_from_vector (NcmVector *v, NcGalaxyShapeFactorMomentsKey *key, NcGalaxyShapeFactorMomentsTable **table_out)
-{
-  NcGalaxyShapeFactorMomentsTable *table;
-  guint n_comp, n_panels, n_coef, off, i;
-
-  if (ncm_vector_len (v) < NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + 1)
-    return FALSE;
-
-  n_comp   = (guint) ncm_vector_get (v, 0);
-  n_panels = (guint) ncm_vector_get (v, 3);
-
-  if ((n_comp < 1) || (n_comp > NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_COMP))
-    return FALSE;
-
-  if ((n_panels < 1) || (n_panels > NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_PANELS))
-    return FALSE;
-
-  /* The degree loop below reads one entry per panel. */
-  if (ncm_vector_len (v) < NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + n_panels)
-    return FALSE;
-
-  /* The last panel starts at 1 - 2^-(n_panels - 1) and must have positive width. */
-  if (!((ncm_vector_get (v, 4) > 1.0 - ldexp (1.0, -(gint) (n_panels - 1))) && (ncm_vector_get (v, 4) <= 1.0)))
-    return FALSE;
-
-  table           = g_new0 (NcGalaxyShapeFactorMomentsTable, 1);
-  table->n_comp   = n_comp;
-  table->n_panels = n_panels;
-  table->top      = ncm_vector_get (v, 4);
-  table->n_failed = (guint) ncm_vector_get (v, 5);
-  g_atomic_ref_count_init (&table->ref_count);
-  _nc_galaxy_shape_factor_moments_table_set_bounds (table);
-
-  off = 0;
-
-  for (i = 0; i < n_panels; i++)
-  {
-    const gdouble d = ncm_vector_get (v, NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + i);
-
-    if ((d < 1.0) || (d > 255.0))
-    {
-      _nc_galaxy_shape_factor_moments_table_unref (table);
-
-      return FALSE;
-    }
-
-    table->deg[i] = (guint8) d;
-    table->off[i] = (guint16) off;
-    off          += n_comp * (table->deg[i] + 1);
-  }
-
-  n_coef = off;
-
-  if (ncm_vector_len (v) != NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + n_panels + n_coef)
-  {
-    _nc_galaxy_shape_factor_moments_table_unref (table);
-
-    return FALSE;
-  }
-
-  _nc_galaxy_shape_factor_moments_table_alloc_coef (&table, n_coef);
-
-  for (i = 0; i < n_coef; i++)
-    table->coef[i] = ncm_vector_get (v, NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER + n_panels + i);
-
-  key->sn       = ncm_vector_get (v, 1);
-  key->e_rms    = ncm_vector_get (v, 2);
-  key->n_panels = n_panels;
-
-  *table_out = table;
-
-  return TRUE;
 }
 
 /*
@@ -615,13 +508,10 @@ _nc_galaxy_shape_factor_moments_gl64_init (void)
 /*
  * ---- Memo of solved nodes ----
  *
- * Every node the build evaluates, sorted by folded shear. It has three uses.
- * NcmSpectral requests the nodes of a panel in descending order, while a
- * continuation starts at ghat = 0 and proceeds upward, so the builder
- * solves each panel's first level itself, ascending, and NcmSpectral's
- * requests are then served from the memo. A refinement node has solved
- * neighbors on both sides, which the node callback may use as starting
- * points. The first node of panel j is the last node of panel j-1, so it is
+ * Every node the build evaluates, sorted by folded shear. It has two uses.
+ * The builder solves each panel's first level itself, in ascending order,
+ * and the requests of NcmSpectral for those nodes are then served from the
+ * memo. The first node of panel j is the last node of panel j-1, so it is
  * found here instead of solved twice.
  *
  * Lookups use a tolerance, not bitwise equality: NcmSpectral computes its
@@ -638,24 +528,6 @@ struct _NcGalaxyShapeFactorMomentsMemo
 {
   GArray *e;
 };
-
-guint
-_nc_galaxy_shape_factor_moments_memo_len (const NcGalaxyShapeFactorMomentsMemo *memo)
-{
-  return memo->e->len;
-}
-
-gdouble
-_nc_galaxy_shape_factor_moments_memo_x (const NcGalaxyShapeFactorMomentsMemo *memo, const guint i)
-{
-  return g_array_index (memo->e, NcGalaxyShapeFactorMomentsMemoEntry, i).x;
-}
-
-const gdouble *
-_nc_galaxy_shape_factor_moments_memo_vals (const NcGalaxyShapeFactorMomentsMemo *memo, const guint i)
-{
-  return g_array_index (memo->e, NcGalaxyShapeFactorMomentsMemoEntry, i).v;
-}
 
 /* Index of the largest entry strictly below @x, or MEMO_NONE. */
 guint
@@ -756,19 +628,16 @@ _nc_galaxy_shape_factor_moments_scalar_f (gpointer user_data, gdouble x)
 /*
  * Builds a table of @n_panels panels ending at @top.
  *
- * Per panel: solve the first level (degree 4) ascending, so the continuation
- * runs up the interval; let NcmSpectral refine until every component has
- * converged to @abstol, capped at @max_degree; then truncate to the smallest
- * degree whose summed tail, measured by @probe, is below @trunc_tol, and
- * confirm that truncation at the panel's own nodes before accepting it.
+ * Per panel: solve the first level (degree 4) ascending; let NcmSpectral
+ * refine until every component has converged to @abstol, capped at
+ * @max_degree; then truncate to the smallest degree whose summed tail,
+ * measured by @probe, is below @trunc_tol, and confirm that truncation at the
+ * panel's own nodes before accepting it.
  *
  * NcmSpectral's convergence test is per component and compares successive
  * levels, so it measures the error between nodes, where an unresolved series
- * has its error. The probe alone does not measure that: the exact tilt
- * satisfies dW/dghat = t . dlambda/dghat, so over a panel where t is nearly
- * constant the coefficients of W cancel those of t . lambda in a probe
- * weighted by t, and the probe is small for a series that is not resolved.
- * The probe is used only to truncate what NcmSpectral has already resolved.
+ * has its error. The probe is used only to truncate what NcmSpectral has
+ * already resolved.
  */
 NcGalaxyShapeFactorMomentsTable *
 _nc_galaxy_shape_factor_moments_build (NcmSpectral *spectral, const guint n_comp, const guint n_panels, const gdouble top,
@@ -817,7 +686,7 @@ _nc_galaxy_shape_factor_moments_build (NcmSpectral *spectral, const guint n_comp
 
     panel_ctx (user_data, lo, hi, pctx);
 
-    /* First level, ascending, so each node starts from the one below it. */
+    /* First level, ascending. */
     {
       const guint d0 = 1U << k_min;
       gdouble v[NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_COMP];

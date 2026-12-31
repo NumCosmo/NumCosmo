@@ -39,10 +39,8 @@
  *     - \frac{1}{2}\ln(C_t C_x) - \ln 2\pi,
  * $$
  * with $\mu = \mathrm{E}[x]$, $C_t = \mathrm{Var}(x)$ and
- * $C_x = \mathrm{E}[y^2]$ of the exact marginal. These are the same exact
- * moments #NcGalaxyShapeFactorMomentsTilt matches its tilt to, computed in
- * closed form for both ellipticity conventions. This class evaluates the
- * Gaussian those moments define and does not solve for the tilt.
+ * $C_x = \mathrm{E}[y^2]$ of the exact marginal. The moments are computed in
+ * closed form for both ellipticity conventions.
  *
  * ## Accuracy against the exact marginal
  *
@@ -69,9 +67,10 @@
  * absolute interpolation error of $\mathrm{E}[x^2]$ would be a large
  * relative error in $C_t$.
  *
- * The moments are tabulated on the same dyadic Chebyshev mesh in
- * $\hat g = \min(|g|, 1/|g|)$ as #NcGalaxyShapeFactorMomentsTilt, all
- * panels, and each panel is resolved to the absolute tolerance
+ * The moments are tabulated on a dyadic Chebyshev mesh in
+ * $\hat g = \min(|g|, 1/|g|)$: panel $j$ covers
+ * $[1 - 2^{-j}, 1 - 2^{-(j+1)}]$ and the last panel ends at $\hat g = 1$.
+ * Each panel is resolved to the absolute tolerance
  * #NcGalaxyShapeFactorMomentsGauss:moment-tol. The error the tolerance
  * leaves in $\ln P$ scales as $1/\sigma_\nu^2$, so the tolerance has to be
  * set for the smallest $\sigma_\nu$ in the catalog. A node costs one radial

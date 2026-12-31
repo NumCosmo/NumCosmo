@@ -232,7 +232,7 @@ _nc_galaxy_shape_factor_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
 }
 
 static void
-_nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max)
+_nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data)
 {
   /* Default: the evaluation strategy caches nothing per galaxy. */
 }
@@ -598,7 +598,6 @@ nc_galaxy_shape_factor_integrand_eval_line (NcGalaxyShapeFactorIntegrand *integ,
  * @gsf: a #NcGalaxyShapeFactor
  * @mset: a #NcmMSet
  * @data: a #NcGalaxyShapeFactorData
- * @z_max: an upper bound on the galaxy's redshift support
  *
  * Per-galaxy prepare: calls the subclass's data_prepare with @mset and
  * @data, so that it precomputes what depends on the galaxy and on the
@@ -611,11 +610,11 @@ nc_galaxy_shape_factor_integrand_eval_line (NcGalaxyShapeFactorIntegrand *integ,
  * galaxy.
  */
 void
-nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data, const gdouble z_max)
+nc_galaxy_shape_factor_data_prepare (NcGalaxyShapeFactor *gsf, NcmMSet *mset, NcGalaxyShapeFactorData *data)
 {
   NcGalaxyShapeFactorClass *klass = NC_GALAXY_SHAPE_FACTOR_GET_CLASS (gsf);
 
-  klass->data_prepare (gsf, mset, data, z_max);
+  klass->data_prepare (gsf, mset, data);
 }
 
 /**

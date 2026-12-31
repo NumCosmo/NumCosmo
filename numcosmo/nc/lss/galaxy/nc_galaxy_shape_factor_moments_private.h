@@ -27,13 +27,12 @@
  */
 
 /*
- * Machinery shared by the shape factors built on the exact target moments
- * of the lensed intrinsic-ellipticity distribution
- * (#NcGalaxyShapeFactorMomentsTilt and #NcGalaxyShapeFactorMomentsGauss):
+ * Machinery of #NcGalaxyShapeFactorMomentsGauss, the shape factor built on
+ * the exact target moments of the lensed intrinsic-ellipticity distribution:
  * the closed-form target moments, the dyadic Chebyshev mesh in
- * ghat = min(|g|, 1/|g|) and its interleaved coefficient tables, the
- * instance-cache key, the tables' serialized form, and the reachable-range
- * bound. Not public API.
+ * ghat = min(|g|, 1/|g|) and its interleaved coefficient tables, and the
+ * instance-cache key. It also holds the reachable-range bound that
+ * #NcGalaxyHaloWL evaluates. Not public API.
  */
 #ifndef _NC_GALAXY_SHAPE_FACTOR_MOMENTS_PRIVATE_H_
 #define _NC_GALAXY_SHAPE_FACTOR_MOMENTS_PRIVATE_H_
@@ -66,13 +65,6 @@ G_BEGIN_DECLS
 
 /* Largest number of interleaved series a table holds. */
 #define NC_GALAXY_SHAPE_FACTOR_MOMENTS_MAX_COMP 4
-
-/* Tolerance of the upper-end guard. */
-#define NC_GALAXY_SHAPE_FACTOR_MOMENTS_TOP_TOL 1.0e-12
-
-/* Leading slots of a serialized table: n_comp, sigma_nu, e_rms, n_panels,
- * top, n_failed. */
-#define NC_GALAXY_SHAPE_FACTOR_MOMENTS_TABLES_HEADER 6
 
 /*
  * A table: n_panels dyadic panels, panel j on [1 - 2^-j, 1 - 2^-(j+1)] except
@@ -124,11 +116,8 @@ void _nc_galaxy_shape_factor_moments_panel_bounds (const NcGalaxyShapeFactorMome
 gdouble _nc_galaxy_shape_factor_moments_node (const gdouble lo, const gdouble hi, const guint d, const guint k);
 void _nc_galaxy_shape_factor_moments_clenshaw_raw (const guint n_comp, const gdouble *coef, const guint d, const gdouble t, gdouble *out);
 void _nc_galaxy_shape_factor_moments_table_set_bounds (NcGalaxyShapeFactorMomentsTable *table);
-void _nc_galaxy_shape_factor_moments_clenshaw (const NcGalaxyShapeFactorMomentsTable *table, const guint j, const gdouble t, gdouble *out);
 guint _nc_galaxy_shape_factor_moments_key_hash (gconstpointer p);
 gboolean _nc_galaxy_shape_factor_moments_key_equal (gconstpointer a, gconstpointer b);
-NcmVector *_nc_galaxy_shape_factor_moments_table_to_vector (const NcGalaxyShapeFactorMomentsKey *key, const NcGalaxyShapeFactorMomentsTable *table);
-gboolean _nc_galaxy_shape_factor_moments_table_from_vector (NcmVector *v, NcGalaxyShapeFactorMomentsKey *key, NcGalaxyShapeFactorMomentsTable **table_out);
 gboolean _nc_galaxy_shape_factor_moments_range_holds (NcmMSet *mset);
 gdouble _nc_galaxy_shape_factor_moments_centre_delta (NcHaloPosition *hp, NcHICosmo *cosmo);
 gboolean _nc_galaxy_shape_factor_moments_set_box_corner (NcHaloDensityProfile *dp_copy, NcHaloDensityProfile *dp_src);
@@ -183,9 +172,10 @@ _nc_galaxy_shape_factor_moments_table_span (const NcGalaxyShapeFactorMomentsTabl
   return MIN (bytes, cap);
 }
 
-/* Argument of panel @j's series at @ghat, mapped to [-1, 1]. Every panel
- * has positive width: built tables by construction, loaded ones by the check
- * in _nc_galaxy_shape_factor_moments_table_from_vector(). */
+/*
+ * Argument of panel @j's series at @ghat, mapped to [-1, 1]. Every panel of a built table
+ * has positive width.
+ */
 static inline gdouble
 _nc_galaxy_shape_factor_moments_panel_arg (const NcGalaxyShapeFactorMomentsTable *table, const guint j, const gdouble ghat)
 {
@@ -202,9 +192,9 @@ _nc_galaxy_shape_factor_moments_panel_arg (const NcGalaxyShapeFactorMomentsTable
  * callbacks:
  *
  * - @node fills the n_comp values at a folded shear. Every node it has
- *   produced so far is in @memo, sorted, so it can take its starting point
- *   from the solved neighbors. Returns FALSE when it could not produce an
- *   accurate value; the value it wrote is kept and the failure counted.
+ *   produced so far is in @memo, sorted by folded shear. Returns FALSE when
+ *   it could not produce an accurate value; the value it wrote is kept and
+ *   the failure counted.
  * - @panel_ctx fills a small per-panel context (e.g. the target moments at
  *   the panel midpoint) passed back to @probe.
  * - @probe measures the error a coefficient vector (or a nodal difference)
@@ -221,9 +211,6 @@ typedef gdouble (*NcGalaxyShapeFactorMomentsProbeF) (gpointer user_data, const g
 
 #define NC_GALAXY_SHAPE_FACTOR_MOMENTS_CTX_LEN 4
 
-guint _nc_galaxy_shape_factor_moments_memo_len (const NcGalaxyShapeFactorMomentsMemo *memo);
-gdouble _nc_galaxy_shape_factor_moments_memo_x (const NcGalaxyShapeFactorMomentsMemo *memo, const guint i);
-const gdouble *_nc_galaxy_shape_factor_moments_memo_vals (const NcGalaxyShapeFactorMomentsMemo *memo, const guint i);
 guint _nc_galaxy_shape_factor_moments_memo_below (const NcGalaxyShapeFactorMomentsMemo *memo, const gdouble x);
 
 NcGalaxyShapeFactorMomentsTable *_nc_galaxy_shape_factor_moments_build (NcmSpectral *spectral, const guint n_comp, const guint n_panels, const gdouble top, const guint max_degree, const gdouble abstol, const gdouble trunc_tol, NcGalaxyShapeFactorMomentsNodeF node, NcGalaxyShapeFactorMomentsPanelCtxF panel_ctx, NcGalaxyShapeFactorMomentsProbeF probe, gpointer user_data);

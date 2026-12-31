@@ -143,7 +143,6 @@ void test_nc_galaxy_shape_factor_intrinsic_basic (void);
 void test_nc_galaxy_shear_scatter_basic (void);
 void test_nc_galaxy_shape_factor_wtg_basic (void);
 void test_nc_galaxy_shape_factor_spectral_basic (void);
-void test_nc_galaxy_shape_factor_moments_tilt_basic (void);
 void test_nc_galaxy_shape_factor_moments_gauss_basic (void);
 void test_nc_galaxy_shape_pop_gauss_basic (void);
 void test_nc_data_cluster_wl_factor_basic (void);
@@ -266,7 +265,6 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/galaxy/shear_scatter/basic", test_nc_galaxy_shear_scatter_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_wtg/basic", test_nc_galaxy_shape_factor_wtg_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_spectral/basic", test_nc_galaxy_shape_factor_spectral_basic);
-  g_test_add_func ("/nc/galaxy/shape_factor_moments_tilt/basic", test_nc_galaxy_shape_factor_moments_tilt_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_moments_gauss/basic", test_nc_galaxy_shape_factor_moments_gauss_basic);
   g_test_add_func ("/nc/galaxy/shape_pop_gauss/basic", test_nc_galaxy_shape_pop_gauss_basic);
   g_test_add_func ("/nc/data/cluster_wl_factor/basic", test_nc_data_cluster_wl_factor_basic);
@@ -2277,24 +2275,6 @@ test_nc_galaxy_shape_factor_spectral_basic (void)
   g_assert_true (NC_IS_GALAXY_SHAPE_FACTOR_SPECTRAL (gsfs));
 
   NCM_TEST_FREE (nc_galaxy_shape_factor_spectral_free, gsfs);
-}
-
-void
-test_nc_galaxy_shape_factor_moments_tilt_basic (void)
-{
-  NcGalaxyShapeFactorMomentsTilt *gsfm = nc_galaxy_shape_factor_moments_tilt_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET);
-  NcGalaxyShapeFactorMomentsTilt *gsfm2;
-
-  g_assert_true (gsfm != NULL);
-  g_assert_true (NC_IS_GALAXY_SHAPE_FACTOR_MOMENTS_TILT (gsfm));
-
-  gsfm2 = nc_galaxy_shape_factor_moments_tilt_ref (gsfm);
-  nc_galaxy_shape_factor_moments_tilt_clear (&gsfm2);
-  g_assert_true (gsfm2 == NULL);
-
-  g_assert_true (NC_IS_GALAXY_SHAPE_FACTOR_MOMENTS_TILT (gsfm));
-
-  NCM_TEST_FREE (nc_galaxy_shape_factor_moments_tilt_free, gsfm);
 }
 
 void

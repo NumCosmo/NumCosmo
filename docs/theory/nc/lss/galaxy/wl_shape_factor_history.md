@@ -1139,3 +1139,23 @@ the same objects, and `NcGalaxyRedshiftFactorSpline` only reads the object of ea
   the data file release were replaced by updated files.
 - A catalog no longer holds the tables. `tests/tools/make_hsc_pz_test_data.py` rebuilds
   them from the densities.
+
+## `NcGalaxyShapeFactorMomentsTilt`: removed (2026)
+
+`NcGalaxyShapeFactorMomentsTilt` was removed. `NcGalaxyShapeFactorSpectral` evaluates the
+exact marginal and takes its place. Kept: `VarAdd`, `MomentsGauss`, `Spectral`, `WtG`.
+
+- The class was the only shape factor whose `data_prepare` read the bound of the reduced
+  shear (the `bound_*` fields of `NcGalaxyShapeFactorData`) during a fit: it cut each table
+  at the folded shear the bound allows. `NcGalaxyShapeFactorSpectral` reads the bound only
+  in `nc_galaxy_shape_factor_spectral_build_interp()`.
+- Removed with it, having no other user: the argument `z_max` of
+  `nc_galaxy_shape_factor_data_prepare()` and of the `data_prepare` virtual method; in
+  `nc_galaxy_shape_factor_moments_private.c`, the serialized form of a table
+  (`_table_to_vector`, `_table_from_vector`), `_clenshaw`, and the accessors of the memo of
+  solved nodes (`_memo_len`, `_memo_x`, `_memo_vals`); the choice `moments_tilt` of
+  `--shape-factor`; and the MomentsTilt section of the benchmark page
+  `wl_shape_marginal.qmd`.
+- A serialized object that names the class no longer loads.
+- The values `tilted_series` of `data/truth_tables/moments/golden.json` have no reader
+  left; `moment_series` is read by the tests of `MomentsGauss`.
