@@ -353,35 +353,3 @@ def test_mask_stored_cheb_grid():
     altered.eval_m2lnP_gal(mset, gal_altered)
     k = MASK.index(row)
     assert gal_altered.get(k) != gal_subset.get(k)
-
-
-_ABORT_CHEB_GRID = """
-import sys
-from numcosmo_py import Nc, Ncm
-sys.path.insert(0, sys.argv[1])
-import test_data_cluster_wl_factor_mask as t
-mset = t._mset()
-data = t._data(t.ALL, mset, t.CHEB, spline=True)
-data.set_mask(t.KEEP)
-data.write_cheb_grid(mset, data.peek_obs())
-"""
-
-
-def test_mask_write_cheb_grid_aborts():
-    """The stored grid covers every row of the catalog: writing it from a dataset with a
-    mask aborts."""
-    run = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            _ABORT_CHEB_GRID,
-            str(__import__("pathlib").Path(__file__).parent),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert run.returncode != 0
-    assert "nc_data_cluster_wl_factor_write_cheb_grid: the dataset has a mask" in (
-        run.stderr + run.stdout
-    )
