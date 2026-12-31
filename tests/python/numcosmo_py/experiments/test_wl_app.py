@@ -26,6 +26,8 @@
 Targets the ``NcGalaxy*Factor``/``NcDataClusterWLFactor`` pipeline.
 """
 
+import errno
+import os
 from typing import cast
 from filecmp import cmp
 from pathlib import Path
@@ -54,18 +56,7 @@ from numcosmo_py.experiments.cluster_wl import (
     ClusterModel,
     HaloPositionData,
     GalaxyShapeDistGenBeta,
-    GalaxyShapeDistGenGaussLocal,
-    GalaxyShapeFactorGenSpectral,
-    DEFAULT_INTEG_OPTIONS,
-    load_cluster_wl,
-    shape_interp_free_params,
-    shape_interp_gens,
-)
-from numcosmo_py.app.generate import (
-    ClusterWL,
-    load_wl_obs,
-    parse_shape_dist,
-    parse_shape_factor,
+    ShapeInterpRangeGen,
 )
 from numcosmo_py.app.wl_catalog import shape_interp_tables_path
 
@@ -1607,8 +1598,8 @@ def test_cluster_wl_load_app_mask_invalid(
 
 
 def test_cluster_wl_load_app_cheb_weights(experiment_file, real_wl_obs_file_with_meta):
-    """--integ-method cheb-weights, --cheb-tol, --cheb-level-min and the Spectral
-    restrict_range option reach the saved dataset."""
+    """--integ-method cheb-weights, --cheb-tol and --cheb-level-min reach the saved
+    dataset."""
     result = runner.invoke(
         app,
         [
@@ -1619,8 +1610,7 @@ def test_cluster_wl_load_app_cheb_weights(experiment_file, real_wl_obs_file_with
             "--integ-method=cheb-weights",
             "--cheb-tol=1e-9",
             "--cheb-level-min=3",
-            "--shape-factor=spectral ellip_conv=trace ellip_coord=celestial "
-            "restrict_range=true",
+            "--shape-factor=spectral ellip_conv=trace ellip_coord=celestial",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -1629,12 +1619,10 @@ def test_cluster_wl_load_app_cheb_weights(experiment_file, real_wl_obs_file_with
     ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
     dataset = cast(Ncm.Dataset, ser.from_binfile(dataset_file.as_posix()))
     cluster_data = cast(Nc.DataClusterWLFactor, dataset.get_data(0))
-    factor = cast(Nc.GalaxyShapeFactorSpectral, cluster_data.props.shape_factor)
 
     assert cluster_data.get_integ_method() == Nc.DataClusterWLIntegMethod.CHEB_WEIGHTS
     assert cluster_data.get_cheb_tol() == pytest.approx(1e-9)
     assert cluster_data.get_cheb_level_min() == 3
-    assert factor.get_restrict_range()
 
 
 def test_cluster_wl_load_app_bad_parameter_list(
@@ -1835,104 +1823,12 @@ def _experiment_m2lnL(experiment_file: Path) -> float:
     return likelihood.m2lnL_val(mset)
 
 
-def _tables(output: Path, data_file: Path, *args: str):
-    """Run numcosmo wl-catalog tables."""
-    return runner.invoke(
-        app,
-        [
-            "wl-catalog",
-            "tables",
-            output.as_posix(),
-            f"--data-file={data_file.as_posix()}",
-            *args,
-        ],
-    )
+_SPECTRAL = "--shape-factor=spectral ellip_conv=trace ellip_coord=celestial"
+_VAR_ADD = "--shape-factor=var_add ellip_conv=trace ellip_coord=celestial"
 
 
-def _shape_interp(output: Path, data_file: Path, *args: str):
-    """Run numcosmo wl-catalog tables --shape-interp."""
-    return _tables(output, data_file, "--shape-interp", *args)
-
-
-def test_wl_catalog_shape_interp(tmp_path: Path, real_wl_obs_file_with_meta):
-    """A prepared catalog refers to its interpolants file and carries the record,
-    and an experiment built from it, with the shape factor and population of the
-    record, gives the -2 ln L of one built from the original catalog, which takes
-    the integrals, within the tolerance of the interpolants."""
-    prepared = tmp_path / "prepared.gvar"
-    result = _shape_interp(
-        prepared, real_wl_obs_file_with_meta, "--shape-dist=beta alpha=1.8 beta=2.1"
-    )
-    assert result.exit_code == 0, result.output
-    assert "interpolants of 20 galaxies" in plain_output(result.output)
-    # The temporary records of the build are removed
-    assert not list(tmp_path.glob("*.records"))
-    tables = shape_interp_tables_path(prepared)
-    assert tables.name == "prepared.shape_interp.gvar"
-    assert tables.exists()
-
-    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
-    obs = cast(Nc.GalaxyWLObs, ser.from_binfile(prepared.as_posix()))
-    source = obs.peek_shape_interp_source()
-    assert source is not None
-    assert isinstance(source.peek("shape-pop"), Nc.GalaxyShapePopBeta)
-    assert all(obs.peek_shape_interp(i) is not None for i in range(obs.len()))
-
-    exp_prepared = tmp_path / "exp_prepared.yaml"
-    result = runner.invoke(
-        app,
-        [
-            "generate",
-            "cluster-wl-load",
-            exp_prepared.as_posix(),
-            f"--data-file={prepared.as_posix()}",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-
-    exp_original = tmp_path / "exp_original.yaml"
-    result = runner.invoke(
-        app,
-        [
-            "generate",
-            "cluster-wl-load",
-            exp_original.as_posix(),
-            f"--data-file={real_wl_obs_file_with_meta.as_posix()}",
-            "--shape-factor=spectral ellip_conv=trace ellip_coord=celestial",
-            "--shape-dist=beta alpha=1.8 beta=2.1",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-
-    # The experiment refers to the interpolants file: its dataset file holds the bare
-    # name of that file, not the interpolants, which are read from it.
-    ser = Ncm.Serialize.new(Ncm.SerializeOpt.CLEAN_DUP)
-    dataset = cast(
-        Ncm.Dataset,
-        ser.from_binfile(exp_prepared.with_suffix(".dataset.gvar").as_posix()),
-    )
-    exp_obs = cast(Nc.DataClusterWLFactor, dataset.get_data(0)).peek_obs()
-    assert exp_obs.props.shape_interp.peek_filename() == tables.as_posix()
-    assert all(exp_obs.peek_shape_interp(i) is not None for i in range(exp_obs.len()))
-    assert (
-        exp_prepared.with_suffix(".dataset.gvar").stat().st_size
-        < exp_original.with_suffix(".dataset.gvar").stat().st_size + 1024
-    )
-
-    # The original catalog has no interpolants, so its fit takes the integrals; each
-    # galaxy's ln P differs by at most interp-abstol (1e-5) from the interpolant's.
-    assert _experiment_m2lnL(exp_prepared) == pytest.approx(
-        _experiment_m2lnL(exp_original), rel=0.0, abs=2.0 * 20 * 1.0e-5
-    )
-
-
-def _cheb_grid(output: Path, data_file: Path, *args: str):
-    """Run numcosmo wl-catalog tables --cheb-grid."""
-    return _tables(output, data_file, "--cheb-grid", *args)
-
-
-def _cheb_experiment(experiment: Path, data_file: Path) -> float:
-    """Generate a CHEB_WEIGHTS experiment from data_file and return its -2 ln L."""
+def _load_experiment(experiment: Path, data_file: Path, *args: str) -> None:
+    """Run numcosmo generate cluster-wl-load."""
     result = runner.invoke(
         app,
         [
@@ -1940,185 +1836,404 @@ def _cheb_experiment(experiment: Path, data_file: Path) -> float:
             "cluster-wl-load",
             experiment.as_posix(),
             f"--data-file={data_file.as_posix()}",
-            "--integ-method=cheb-weights",
-            "--shape-factor=var_add ellip_conv=trace ellip_coord=celestial",
+            *args,
         ],
     )
     assert result.exit_code == 0, result.output
-    return _experiment_m2lnL(experiment)
+
+
+def _tables(experiment: Path, *args: str):
+    """Run numcosmo wl-catalog tables."""
+    return runner.invoke(app, ["wl-catalog", "tables", experiment.as_posix(), *args])
+
+
+def _read_experiment_files(
+    experiment_file: Path,
+) -> tuple[Ncm.ObjDictStr | None, Ncm.Dataset, Ncm.ObjDictStr, Ncm.ObjArray]:
+    """The objects of the files of an experiment, read as the app reads them: the
+    builders file when present, the dataset file, the experiment file and the functions
+    file, with one serializer."""
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    builders_file = experiment_file.with_suffix(".builders.yaml")
+    builders = None
+    if builders_file.exists():
+        builders = ser.dict_str_from_yaml_file(builders_file.as_posix())
+        for name in builders.keys():  # noqa: SIM118
+            cast(Ncm.ModelBuilder, builders.get(name)).create()
+    dataset = cast(
+        Ncm.Dataset,
+        ser.from_binfile(experiment_file.with_suffix(".dataset.gvar").as_posix()),
+    )
+    exp = ser.dict_str_from_yaml_file(experiment_file.as_posix())
+    functions = ser.array_from_yaml_file(
+        experiment_file.with_suffix(".functions.yaml").as_posix()
+    )
+    return builders, dataset, exp, functions
+
+
+def _experiment_data(experiment_file: Path) -> Nc.DataClusterWLFactor:
+    """The first data object of an experiment, read as the app reads it."""
+    _, dataset, _, _ = _read_experiment_files(experiment_file)
+    return cast(Nc.DataClusterWLFactor, dataset.get_data(0))
+
+
+def test_wl_catalog_shape_interp(tmp_path: Path, real_wl_obs_file_with_meta):
+    """The command builds the interpolants of an experiment into a file in its
+    directory and writes the experiment again: its catalog refers to that file and has
+    the record of the build, and its -2 ln L agrees with the one of the same experiment
+    without tables, which takes the integrals, within the tolerance of the interpolants.
+    A second call stops: the catalog already has interpolants."""
+    args = [_SPECTRAL, "--shape-dist=beta alpha=1.8 beta=2.1"]
+    exp = tmp_path / "exp.yaml"
+    exp_integ = tmp_path / "exp_integ.yaml"
+    _load_experiment(exp, real_wl_obs_file_with_meta, *args)
+    _load_experiment(exp_integ, real_wl_obs_file_with_meta, *args)
+
+    result = _tables(exp, "--shape-interp")
+    assert result.exit_code == 0, result.output
+    output = plain_output(result.output)
+    assert "interpolants of 20 galaxies" in output
+    assert "0 with a range below interp_g_max = 0.3" in output
+    # The temporary files of the build and of the rewrite are removed
+    assert not list(tmp_path.glob("*.records"))
+    assert not list(tmp_path.glob("*.tmp"))
+    tables = shape_interp_tables_path(exp)
+    assert tables.name == "exp.shape_interp.gvar"
+    assert tables.exists()
+
+    # The dataset file holds the bare name of the interpolants file, not the
+    # interpolants, which are read from it.
+    obs = _experiment_data(exp).peek_obs()
+    assert obs.props.shape_interp.peek_filename() == tables.as_posix()
+    source = obs.peek_shape_interp_source()
+    assert source is not None
+    assert isinstance(source.peek("shape-pop"), Nc.GalaxyShapePopBeta)
+    assert all(obs.peek_shape_interp(i) is not None for i in range(obs.len()))
+    assert (
+        exp.with_suffix(".dataset.gvar").stat().st_size
+        < exp_integ.with_suffix(".dataset.gvar").stat().st_size + 1024
+    )
+
+    # Each galaxy's ln P differs by at most interp-abstol (1e-5) from the integral's.
+    assert _experiment_m2lnL(exp) == pytest.approx(
+        _experiment_m2lnL(exp_integ), rel=0.0, abs=2.0 * 20 * 1.0e-5
+    )
+
+    result = _tables(exp, "--shape-interp")
+    assert result.exit_code == 2, result.output
+    assert "already has shape interpolants" in plain_output(result.output)
+
+
+def test_wl_catalog_shape_interp_range(tmp_path: Path, real_wl_obs_file_with_meta):
+    """--shape-interp-range gives the largest |g| of each interpolant: with ``const``
+    every interpolant has that range; with ``halo`` and only the mass free, the largest
+    |g| of its galaxy over the limits of the mass. The command reports how many ranges
+    are below interp_g_max, and -2 ln L agrees with the one of the integrals."""
+    args = [
+        _SPECTRAL,
+        "--shape-dist=gauss sigma=0.3",
+        "--parameter-list=NcHaloMassSummary:log10MDelta",
+    ]
+    exp_integ = tmp_path / "exp_integ.yaml"
+    _load_experiment(exp_integ, real_wl_obs_file_with_meta, *args)
+    m2lnL_integ = _experiment_m2lnL(exp_integ)
+
+    for name, range_str in (("const", "const g_max=0.25"), ("halo", "halo n_cdelta=9")):
+        exp = tmp_path / f"exp_{name}.yaml"
+        _load_experiment(exp, real_wl_obs_file_with_meta, *args)
+        result = _tables(exp, "--shape-interp", f"--shape-interp-range={range_str}")
+        assert result.exit_code == 0, result.output
+
+        obs = _experiment_data(exp).peek_obs()
+        g_max = [obs.peek_shape_interp(i).get_g_max() for i in range(obs.len())]
+        n_below = sum(g < 0.3 * (1.0 - 1.0e-13) for g in g_max)
+        assert f"{n_below} with a range below interp_g_max = 0.3" in plain_output(
+            result.output
+        )
+        if name == "const":
+            assert g_max == pytest.approx([0.25] * obs.len(), rel=1.0e-13)
+        else:
+            assert n_below > 0
+            assert all(0.0 < g <= 0.3 * (1.0 + 1.0e-13) for g in g_max)
+
+        assert _experiment_m2lnL(exp) == pytest.approx(
+            m2lnL_integ, rel=0.0, abs=2.0 * 20 * 1.0e-5
+        )
+
+
+def test_wl_catalog_shape_interp_mask(tmp_path: Path, real_wl_obs_file_with_meta):
+    """An experiment with a row selection receives the interpolant of every row of its
+    catalog and keeps its selection."""
+    args = [
+        _SPECTRAL,
+        "--shape-dist=gauss sigma=0.3",
+        "--mask={kind: column, column: z, max: 1.0}",
+    ]
+    exp = tmp_path / "exp.yaml"
+    exp_integ = tmp_path / "exp_integ.yaml"
+    _load_experiment(exp, real_wl_obs_file_with_meta, *args)
+    _load_experiment(exp_integ, real_wl_obs_file_with_meta, *args)
+
+    result = _tables(exp, "--shape-interp")
+    assert result.exit_code == 0, result.output
+    assert "interpolants of 20 galaxies" in plain_output(result.output)
+
+    data = _experiment_data(exp)
+    obs = data.peek_obs()
+    assert 0 < data.get_length() < obs.len() == 20
+    assert all(obs.peek_shape_interp(i) is not None for i in range(obs.len()))
+    assert _experiment_m2lnL(exp) == pytest.approx(
+        _experiment_m2lnL(exp_integ), rel=0.0, abs=2.0 * 20 * 1.0e-5
+    )
 
 
 def test_wl_catalog_cheb_grid(tmp_path: Path, real_wl_obs_file_with_meta):
-    """The catalog written by cheb-grid holds the grid for the cluster redshift of its
-    metadata, and a CHEB_WEIGHTS experiment built from it gives the -2 ln L of one built
-    from the original catalog, which builds the grid itself."""
-    with_grid = tmp_path / "with_grid.gvar"
-    result = _cheb_grid(with_grid, real_wl_obs_file_with_meta)
+    """The command stores in the catalog of a CHEB_WEIGHTS experiment the grid for its
+    cluster redshift, and the experiment gives the -2 ln L it gave when it built the grid
+    itself. A second call stops: the catalog already has a grid."""
+    exp = tmp_path / "exp.yaml"
+    _load_experiment(
+        exp, real_wl_obs_file_with_meta, "--integ-method=cheb-weights", _VAR_ADD
+    )
+    m2lnL = _experiment_m2lnL(exp)
+    assert _experiment_data(exp).peek_obs().peek_cheb_grid() is None
+
+    result = _tables(exp, "--cheb-grid")
     assert result.exit_code == 0, result.output
     assert "Chebyshev grid of 20 galaxies" in plain_output(result.output)
 
-    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
-    obs = cast(Nc.GalaxyWLObs, ser.from_binfile(with_grid.as_posix()))
+    obs = _experiment_data(exp).peek_obs()
     grid = obs.peek_cheb_grid()
     assert grid is not None
     assert grid.len() == obs.len()
     meta = obs.peek_meta()
     assert meta is not None
     assert grid.get_z_cl() == meta.get_double("cluster_z")[1]
+    assert _experiment_m2lnL(exp) == m2lnL
 
-    assert _cheb_experiment(tmp_path / "exp_grid.yaml", with_grid) == _cheb_experiment(
-        tmp_path / "exp_original.yaml", real_wl_obs_file_with_meta
-    )
+    result = _tables(exp, "--cheb-grid")
+    assert result.exit_code == 2, result.output
+    assert "already has a Chebyshev grid" in plain_output(result.output)
 
 
 def test_wl_catalog_cheb_grid_and_shape_interp(
     tmp_path: Path, real_wl_obs_file_with_meta
 ):
     """The grid and the interpolants are independent: one call builds both, either may be
-    built first, and the catalog keeps both."""
-    pop = "--shape-dist=gauss sigma=0.3"
+    built first, and the experiment keeps both."""
+    args = [_SPECTRAL, "--shape-dist=gauss sigma=0.3", "--integ-method=cheb-weights"]
 
-    both = tmp_path / "both.gvar"
-    result = _tables(
-        both, real_wl_obs_file_with_meta, "--cheb-grid", "--shape-interp", pop
-    )
+    both = tmp_path / "both.yaml"
+    _load_experiment(both, real_wl_obs_file_with_meta, *args)
+    result = _tables(both, "--cheb-grid", "--shape-interp")
     assert result.exit_code == 0, result.output
     assert "interpolants of 20 galaxies" in plain_output(result.output)
     assert "Chebyshev grid of 20 galaxies" in plain_output(result.output)
 
-    interp_first = tmp_path / "interp_first.gvar"
-    both_a = tmp_path / "both_a.gvar"
-    assert _shape_interp(interp_first, real_wl_obs_file_with_meta, pop).exit_code == 0
-    result = _cheb_grid(both_a, interp_first)
+    interp_first = tmp_path / "interp_first.yaml"
+    _load_experiment(interp_first, real_wl_obs_file_with_meta, *args)
+    assert _tables(interp_first, "--shape-interp").exit_code == 0
+    result = _tables(interp_first, "--cheb-grid")
     assert result.exit_code == 0, result.output
 
-    grid_first = tmp_path / "grid_first.gvar"
-    both_b = tmp_path / "both_b.gvar"
-    assert _cheb_grid(grid_first, real_wl_obs_file_with_meta).exit_code == 0
-    result = _shape_interp(both_b, grid_first, pop)
+    grid_first = tmp_path / "grid_first.yaml"
+    _load_experiment(grid_first, real_wl_obs_file_with_meta, *args)
+    assert _tables(grid_first, "--cheb-grid").exit_code == 0
+    result = _tables(grid_first, "--shape-interp")
     assert result.exit_code == 0, result.output
 
-    for path in (both, both_a, both_b):
-        ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
-        obs = cast(Nc.GalaxyWLObs, ser.from_binfile(path.as_posix()))
-        assert obs.peek_cheb_grid() is not None, path
-        assert obs.peek_shape_interp_source() is not None, path
+    m2lnL = [_experiment_m2lnL(exp) for exp in (both, interp_first, grid_first)]
+    assert m2lnL[1] == m2lnL[0]
+    assert m2lnL[2] == m2lnL[0]
+
+    for exp in (both, interp_first, grid_first):
+        obs = _experiment_data(exp).peek_obs()
+        assert obs.peek_cheb_grid() is not None, exp
+        assert obs.peek_shape_interp_source() is not None, exp
 
 
 @pytest.mark.parametrize(
     "args, message",
     [
         ([], "choose at least one table"),
-        (["--cheb-grid", "--shape-dist=gauss sigma=0.3"], "--free-pop apply only to"),
-        (["--cheb-grid", "--free-pop"], "--free-pop apply only to"),
-        (["--shape-interp"], "--shape-interp needs --shape-dist"),
+        (
+            ["--cheb-grid", "--shape-interp-range=halo"],
+            "--shape-interp-range applies only to --shape-interp",
+        ),
+        (["--shape-interp", "--shape-interp-range="], "empty --shape-interp-range"),
+        (["--shape-interp", "--shape-interp-range=box"], "'box' is not a valid"),
+        (["--shape-interp", "--shape-interp-range=const g_max=-1"], "g_max"),
+        (["--shape-interp", "--shape-interp-range=const g_max=inf"], "g_max"),
+        (["--shape-interp", "--shape-interp-range=halo n_cdelta=1"], "n_cdelta"),
+        (["--shape-interp", "--shape-interp-range=halo g_max=0.1"], "g_max"),
     ],
 )
 def test_wl_catalog_tables_options(
     tmp_path: Path, real_wl_obs_file_with_meta, args, message
 ):
-    """No table, an option of the interpolants without them, or the interpolants without a
-    population are CLI errors."""
-    result = _tables(tmp_path / "out.gvar", real_wl_obs_file_with_meta, *args)
+    """No table, a range without the interpolants, or a range that is not valid are CLI
+    errors, found before the experiment is read."""
+    exp = tmp_path / "exp.yaml"
+    _load_experiment(exp, real_wl_obs_file_with_meta, _VAR_ADD)
+    result = _tables(exp, *args)
     assert result.exit_code == 2, result.output
     assert message in plain_output(result.output)
 
 
-def test_wl_catalog_cheb_grid_other_directory(
-    tmp_path: Path, real_wl_obs_file_with_meta
+@pytest.mark.parametrize(
+    "generate_args, table, message",
+    [
+        ([_VAR_ADD], "--shape-interp", "those of --shape-factor spectral"),
+        (
+            [_VAR_ADD, "--integ-method=lnint"],
+            "--cheb-grid",
+            "the one of --integ-method cheb-weights",
+        ),
+    ],
+)
+def test_wl_catalog_tables_rejects(
+    tmp_path: Path, real_wl_obs_file_with_meta, generate_args, table, message
 ):
-    """A catalog that refers to an interpolants file is written only in its directory."""
-    prepared = tmp_path / "prepared.gvar"
-    assert (
-        _shape_interp(
-            prepared, real_wl_obs_file_with_meta, "--shape-dist=gauss sigma=0.3"
-        ).exit_code
-        == 0
+    """An experiment whose shape factor is not Spectral, for the interpolants, or whose
+    redshift integration is not CHEB_WEIGHTS, for the grid, stops the command with a
+    message, and nothing is written."""
+    exp = tmp_path / "exp.yaml"
+    _load_experiment(exp, real_wl_obs_file_with_meta, *generate_args)
+    before = exp.read_bytes()
+
+    result = _tables(exp, table)
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
+    assert message in plain_output(result.output)
+    assert exp.read_bytes() == before
+    assert not list(tmp_path.glob("*.shape_interp*"))
+
+
+def test_wl_catalog_cheb_grid_model_redshift(experiment_file: Path):
+    """A redshift distribution that depends on the models, as the one of a mock, stops
+    the build of the grid with a message."""
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "cluster-wl",
+            experiment_file.as_posix(),
+            "--integ-method=cheb-weights",
+        ],
     )
-    other = tmp_path / "other"
-    other.mkdir()
-    result = _cheb_grid(other / "with_grid.gvar", prepared)
-    assert result.exit_code != 0
-    assert "write the output in" in plain_output(result.output)
+    assert result.exit_code == 0, result.output
+
+    result = _tables(experiment_file, "--cheb-grid")
+    assert result.exit_code == 2, result.output
+    assert "depends on the models" in plain_output(result.output)
+
+
+def test_wl_catalog_tables_bad_experiment(tmp_path: Path, real_wl_obs_file_with_meta):
+    """An experiment file without the .yaml suffix, or without its dataset file, is a
+    CLI error."""
+    exp = tmp_path / "exp.yaml"
+    _load_experiment(exp, real_wl_obs_file_with_meta, _VAR_ADD)
+
+    other = tmp_path / "exp.txt"
+    other.write_bytes(exp.read_bytes())
+    result = _tables(other, "--cheb-grid")
+    assert result.exit_code == 2, result.output
+    assert "Invalid experiment file suffix" in plain_output(result.output)
+
+    exp.with_suffix(".dataset.gvar").unlink()
+    result = _tables(exp, "--cheb-grid")
+    assert result.exit_code == 2, result.output
+    assert "has no dataset file" in plain_output(result.output)
+
+
+def test_wl_catalog_tables_file_errors(
+    tmp_path: Path, real_wl_obs_file_with_meta, monkeypatch
+):
+    """An interpolants file that cannot be created is a CLI error, found before the
+    build. One that cannot be assembled after the build, and a file of the experiment
+    that cannot be replaced, stop the command with a message and exit code 1."""
+    no_create = tmp_path / "no_create.yaml"
+    _load_experiment(no_create, real_wl_obs_file_with_meta, _SPECTRAL)
+    tables = shape_interp_tables_path(no_create, None)
+    tables.with_name(tables.name + ".records").mkdir()
+    result = _tables(no_create, "--shape-interp")
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
+
+    no_close = tmp_path / "no_close.yaml"
+    _load_experiment(no_close, real_wl_obs_file_with_meta, _SPECTRAL)
+    shape_interp_tables_path(no_close, None).mkdir()
+    before = no_close.read_bytes()
+    result = _tables(no_close, "--shape-interp")
+    assert result.exit_code == 1, result.output
+    assert "Cannot write the interpolants file" in plain_output(result.output)
+    assert no_close.read_bytes() == before
+
+    no_replace = tmp_path / "no_replace.yaml"
+    _load_experiment(no_replace, real_wl_obs_file_with_meta, _VAR_ADD)
+    os_replace = os.replace
+    calls: list[str] = []
+
+    def replace_once(src, dst):
+        calls.append(Path(dst).name)
+        if len(calls) > 1:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        os_replace(src, dst)
+
+    monkeypatch.setattr("numcosmo_py.app.wl_catalog.os.replace", replace_once)
+    result = _tables(no_replace, "--cheb-grid")
+    assert result.exit_code == 1, result.output
+    output = plain_output(result.output)
+    assert "Cannot replace no_replace.yaml" in output
+    assert "no_replace.dataset.gvar" in output
+    assert calls == ["no_replace.dataset.gvar", "no_replace.yaml"]
 
 
 _FREE_POP_N_GALAXIES = 4
 
 
 def test_wl_catalog_shape_interp_free_pop(tmp_path: Path):
-    """With --free-pop the population parameters are variables of the interpolants: the
-    record has them free, an experiment built from the catalog may fit them, and its -2 ln L
-    at two values of sigma agrees with the integrals within the tolerance of the
-    interpolants; an experiment that does not list sigma holds it fixed. The catalog has
-    _FREE_POP_N_GALAXIES galaxies: the build of tables over the default range of sigma takes
-    about a second per galaxy."""
+    """A free population parameter of the experiment is a variable of its interpolants,
+    over its limits: -2 ln L at two values of sigma agrees with the integrals within the
+    tolerance of the interpolants. The catalog has _FREE_POP_N_GALAXIES galaxies: the
+    build of tables over the default range of sigma takes about a second per galaxy."""
     small_obs_file = _build_real_wl_obs(
         tmp_path, "small_wl_obs.gvar", with_meta=True, n=_FREE_POP_N_GALAXIES
     )
-    prepared = tmp_path / "prepared.gvar"
-    result = _shape_interp(
-        prepared, small_obs_file, "--shape-dist=gauss sigma=0.3", "--free-pop"
-    )
-    assert result.exit_code == 0, result.output
-    assert "sigma free" in plain_output(result.output)
-
-    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
-    obs = cast(Nc.GalaxyWLObs, ser.from_binfile(prepared.as_posix()))
-    assert shape_interp_free_params(obs) == ["NcGalaxyShapePop:sigma"]
-    tables = [
-        cast(Ncm.SpectralTensor, obs.peek_shape_interp(i)) for i in range(obs.len())
+    args = [
+        _SPECTRAL,
+        "--shape-dist=gauss sigma=0.3",
+        "--parameter-list=NcGalaxyShapePop:sigma",
     ]
-    assert all(st.get_n_vars() == 3 for st in tables)
+    exp = tmp_path / "exp.yaml"
+    exp_integ = tmp_path / "exp_integ.yaml"
+    _load_experiment(exp, small_obs_file, *args)
+    _load_experiment(exp_integ, small_obs_file, *args)
+
+    result = _tables(exp, "--shape-interp")
+    assert result.exit_code == 0, result.output
+
+    obs = _experiment_data(exp).peek_obs()
+    interps = [obs.peek_shape_interp(i) for i in range(obs.len())]
+    assert all(gsi.get_n_pop() == 1 for gsi in interps)
     # The interpolants with a population variable are compressed (interp-compress-frac)
+    tensors = [gsi.peek_tensor() for gsi in interps]
     assert any(
         st.get_panel_format(p) == Ncm.SpectralTensorPanelFormat.TUCKER
-        for st in tables
+        for st in tensors
         for p in range(st.get_n_panels())
     )
 
-    exp_prepared = tmp_path / "exp_prepared.yaml"
-    exp_original = tmp_path / "exp_original.yaml"
-    exp_fixed = tmp_path / "exp_fixed.yaml"
-    for exp_file, data_file, args in [
-        (exp_prepared, prepared, ["--parameter-list=NcGalaxyShapePop:sigma"]),
-        (exp_fixed, prepared, []),
-        (
-            exp_original,
-            small_obs_file,
-            [
-                "--shape-factor=spectral ellip_conv=trace ellip_coord=celestial",
-                "--shape-dist=gauss sigma=0.3",
-                "--parameter-list=NcGalaxyShapePop:sigma",
-            ],
-        ),
-    ]:
-        result = runner.invoke(
-            app,
-            [
-                "generate",
-                "cluster-wl-load",
-                exp_file.as_posix(),
-                f"--data-file={data_file.as_posix()}",
-                *args,
-            ],
-        )
-        assert result.exit_code == 0, result.output
-
     m2lnL = {}
-    for name, exp_file in [
-        ("prepared", exp_prepared),
-        ("original", exp_original),
-        ("fixed", exp_fixed),
-    ]:
+    for name, exp_file in [("tables", exp), ("integ", exp_integ)]:
         ser = Ncm.Serialize.new(Ncm.SerializeOpt.CLEAN_DUP)
         ser.from_binfile(exp_file.with_suffix(".dataset.gvar").as_posix())
-        exp = ser.dict_str_from_yaml_file(exp_file.as_posix())
-        likelihood = cast(Ncm.Likelihood, exp.get("likelihood"))
-        mset = cast(Ncm.MSet, exp.get("model-set"))
+        exp_dict = ser.dict_str_from_yaml_file(exp_file.as_posix())
+        likelihood = cast(Ncm.Likelihood, exp_dict.get("likelihood"))
+        mset = cast(Ncm.MSet, exp_dict.get("model-set"))
         pindex = mset.param_get_by_full_name("NcGalaxyShapePop:sigma")
         assert pindex is not None
-        expected = Ncm.ParamType.FIXED if name == "fixed" else Ncm.ParamType.FREE
-        assert mset.param_get_ftype(pindex.mid, pindex.pid) == expected
+        assert mset.param_get_ftype(pindex.mid, pindex.pid) == Ncm.ParamType.FREE
         mset.prepare_fparam_map()
         m2lnL[name] = []
         for sigma in [0.3, 0.6]:
@@ -2126,172 +2241,32 @@ def test_wl_catalog_shape_interp_free_pop(tmp_path: Path):
             m2lnL[name].append(likelihood.m2lnL_val(mset))
 
     # Each galaxy's ln P differs by at most interp-abstol (1e-5) from the integral's.
-    assert m2lnL["prepared"] == pytest.approx(
-        m2lnL["original"], rel=0.0, abs=2.0 * _FREE_POP_N_GALAXIES * 1.0e-5
+    assert m2lnL["tables"] == pytest.approx(
+        m2lnL["integ"], rel=0.0, abs=2.0 * _FREE_POP_N_GALAXIES * 1.0e-5
     )
-    # The same table at the same points: free or fixed gives the same values.
-    assert m2lnL["fixed"] == m2lnL["prepared"]
 
 
-def test_cluster_wl_load_record_settings(tmp_path: Path):
-    """An experiment generated from a prepared catalog has every setting of the record:
-    the bounds of the free population parameter and the levels of the population
-    variable, here other than the defaults, so that its -2 ln L reads the catalog
-    without the abort of a mismatch. The catalog has _FREE_POP_N_GALAXIES galaxies."""
+def test_cluster_wl_load_app_catalog_with_tables(tmp_path: Path):
+    """A catalog that already has tables stops cluster-wl-load with a message: an
+    experiment is generated from a catalog without tables."""
     small_obs_file = _build_real_wl_obs(
         tmp_path, "small_wl_obs.gvar", with_meta=True, n=_FREE_POP_N_GALAXIES
     )
-    obs = load_wl_obs(None, small_obs_file)
-    _s, shape_gen = parse_shape_factor(
-        "spectral ellip_conv=trace ellip_coord=celestial interp_abstol=1e-3 "
-        "interp_pop_level_cap=3"
-    )
-    _p, shape_dist_gen = parse_shape_dist("gauss sigma=0.3")
-    exp = load_cluster_wl(
-        obs=obs,
-        cluster_ra=None,
-        cluster_dec=None,
-        cluster_z=None,
-        cluster_mass=ClusterWL.cluster_mass,
-        cluster_mass_min=ClusterWL.cluster_mass_min,
-        cluster_mass_max=ClusterWL.cluster_mass_max,
-        cluster_c=None,
-        r_min=ClusterWL.r_min,
-        r_max=ClusterWL.r_max,
-        shape_gen=shape_gen,
-        shape_dist_gen=shape_dist_gen,
-        integ_options=DEFAULT_INTEG_OPTIONS,
-        summary=False,
-    )
-    mset = cast(Ncm.MSet, exp.peek("model-set"))
-    data = cast(
-        Nc.DataClusterWLFactor,
-        cast(Ncm.Likelihood, exp.peek("likelihood")).peek_dataset().get_data(0),
-    )
-    pop = cast(Nc.GalaxyShapePop, mset.peek(Nc.GalaxyShapePop.id()))
-    pop.param_set_ftype(0, Ncm.ParamType.FREE)
-    pop.param_set_lower_bound(0, 0.25)
-    pop.param_set_upper_bound(0, 0.45)
-
-    prepared = tmp_path / "prepared.gvar"
-    data.write_shape_interp_file(
-        mset, obs, shape_interp_tables_path(prepared).as_posix()
-    )
-    Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED).to_binfile(obs, prepared.as_posix())
-
-    exp_file = tmp_path / "exp.yaml"
-    result = runner.invoke(
-        app,
-        [
-            "generate",
-            "cluster-wl-load",
-            exp_file.as_posix(),
-            f"--data-file={prepared.as_posix()}",
-            "--parameter-list=NcGalaxyShapePop:sigma",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-
-    ser = Ncm.Serialize.new(Ncm.SerializeOpt.CLEAN_DUP)
-    dataset = cast(
-        Ncm.Dataset, ser.from_binfile(exp_file.with_suffix(".dataset.gvar").as_posix())
-    )
-    exp_loaded = ser.dict_str_from_yaml_file(exp_file.as_posix())
-    mset_loaded = cast(Ncm.MSet, exp_loaded.get("model-set"))
-    pop_loaded = cast(Nc.GalaxyShapePop, mset_loaded.peek(Nc.GalaxyShapePop.id()))
-    factor = cast(Nc.DataClusterWLFactor, dataset.get_data(0)).props.shape_factor
-
-    assert pop_loaded.param_get_lower_bound(0) == 0.25
-    assert pop_loaded.param_get_upper_bound(0) == 0.45
-    assert factor.props.interp_pop_level_cap == 3
-    assert factor.props.interp_abstol == pytest.approx(1e-3)
-    assert np.isfinite(_experiment_m2lnL(exp_file))
-
-
-def test_wl_catalog_shape_interp_replaces_record(
-    tmp_path: Path, real_wl_obs_file_with_meta
-):
-    """A prepared catalog prepared again for another population carries the new record."""
-    first = tmp_path / "first.gvar"
-    second = tmp_path / "second.gvar"
-    assert (
-        _shape_interp(
-            first, real_wl_obs_file_with_meta, "--shape-dist=gauss sigma=0.3"
-        ).exit_code
-        == 0
-    )
-    result = _shape_interp(second, first, "--shape-dist=gauss sigma=0.2")
-    assert result.exit_code == 0, result.output
-
-    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
-    obs = cast(Nc.GalaxyWLObs, ser.from_binfile(second.as_posix()))
-    source = obs.peek_shape_interp_source()
-    assert source is not None
-    assert cast(Nc.GalaxyShapePopGauss, source.peek("shape-pop"))["sigma"] == 0.2
-
-
-@pytest.mark.parametrize(
-    "args, message",
-    [
-        (
-            [
-                "--shape-dist=gauss sigma=0.3",
-                "--shape-factor=var_add ellip_conv=trace ellip_coord=celestial",
-            ],
-            "spectral",
-        ),
-    ],
-)
-def test_wl_catalog_shape_interp_bad_shape_factor(
-    tmp_path: Path, real_wl_obs_file_with_meta, args, message
-):
-    """Only the spectral shape factor is accepted."""
-    result = _shape_interp(tmp_path / "out.gvar", real_wl_obs_file_with_meta, *args)
-    assert result.exit_code != 0
-    assert message in str(result.exception) or message in plain_output(result.output)
-
-
-@pytest.mark.parametrize(
-    "args", [["--shape-dist="], ["--shape-dist=gauss sigma=0.3", "--shape-factor="]]
-)
-def test_wl_catalog_shape_interp_empty_option(
-    tmp_path: Path, real_wl_obs_file_with_meta, args
-):
-    """An empty --shape-dist or --shape-factor is a usage error."""
-    result = _shape_interp(tmp_path / "out.gvar", real_wl_obs_file_with_meta, *args)
-    assert result.exit_code != 0
-    assert not isinstance(result.exception, IndexError)
-
-
-def test_wl_catalog_shape_interp_bad_suffix(tmp_path: Path, real_wl_obs_file_with_meta):
-    """The output must be a .gvar file."""
-    result = _shape_interp(
-        tmp_path / "out.yaml",
-        real_wl_obs_file_with_meta,
+    exp = tmp_path / "exp.yaml"
+    _load_experiment(
+        exp,
+        small_obs_file,
+        _SPECTRAL,
         "--shape-dist=gauss sigma=0.3",
+        "--integ-method=cheb-weights",
     )
-    assert result.exit_code != 0
+    assert _tables(exp, "--shape-interp", "--cheb-grid").exit_code == 0
 
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["--shape-dist=gauss sigma=0.3"],
-        ["--shape-factor=spectral ellip_conv=trace ellip_coord=celestial"],
-        ["--parameter-list=NcGalaxyShapePop:sigma"],
-    ],
-)
-def test_cluster_wl_load_app_prepared_catalog_rejects(
-    tmp_path: Path, real_wl_obs_file_with_meta, args
-):
-    """With a prepared catalog the shape factor and the population come from its
-    record: giving them, or fitting a population parameter, is an error."""
-    prepared = tmp_path / "prepared.gvar"
-    assert (
-        _shape_interp(
-            prepared, real_wl_obs_file_with_meta, "--shape-dist=gauss sigma=0.3"
-        ).exit_code
-        == 0
+    # The catalog of the experiment, written next to its interpolants file
+    with_tables = tmp_path / "with_tables.gvar"
+    obs = _experiment_data(exp).peek_obs()
+    Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED).to_binfile(
+        obs, with_tables.as_posix()
     )
 
     result = runner.invoke(
@@ -2299,105 +2274,29 @@ def test_cluster_wl_load_app_prepared_catalog_rejects(
         [
             "generate",
             "cluster-wl-load",
-            (tmp_path / "exp.yaml").as_posix(),
-            f"--data-file={prepared.as_posix()}",
-            *args,
+            (tmp_path / "other.yaml").as_posix(),
+            f"--data-file={with_tables.as_posix()}",
         ],
     )
-    assert result.exit_code != 0
-
-
-def test_cluster_wl_load_app_prepared_catalog_other_dir(tmp_path: Path):
-    """An experiment from a prepared catalog stores the bare name of the
-    interpolants file, so it must be written in the directory of that file."""
-    small_obs_file = _build_real_wl_obs(
-        tmp_path, "small_wl_obs.gvar", with_meta=True, n=_FREE_POP_N_GALAXIES
-    )
-    prepared = tmp_path / "prepared.gvar"
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
     assert (
-        _shape_interp(
-            prepared, small_obs_file, "--shape-dist=gauss sigma=0.3"
-        ).exit_code
-        == 0
+        "already has tables (shape interpolants and a Chebyshev grid)"
+        in plain_output(result.output)
     )
-    other = tmp_path / "other"
-    other.mkdir()
-
-    result = runner.invoke(
-        app,
-        [
-            "generate",
-            "cluster-wl-load",
-            (other / "exp.yaml").as_posix(),
-            f"--data-file={prepared.as_posix()}",
-        ],
-    )
-    assert result.exit_code != 0
-    assert "the experiment must be written in" in plain_output(
-        result.output + str(result.exception)
-    )
+    assert not (tmp_path / "other.yaml").exists()
 
 
-def _obs_with_source(pop: object) -> Nc.GalaxyWLObs:
-    """A catalog whose record holds a spectral shape factor and pop."""
-    obs = Nc.GalaxyWLObs.new(
-        Nc.GalaxyWLObsEllipConv.TRACE_DET,
-        Nc.WLEllipticityFrame.CELESTIAL,
-        1,
-        ["ra", "dec"],
-        [Ncm.CatalogColType.DOUBLE] * len(["ra", "dec"]),
-    )
-    gsfs = Nc.GalaxyShapeFactorSpectral.new(Nc.GalaxyWLObsEllipConv.TRACE_DET)
-    gsfs.set_interp_abstol(2.0e-5)
-    gsfs.set_interp_trim_frac(0.0)
-    gsfs.set_interp_compress_frac(0.05)
-    gsfs.set_interp_pop_level_min(1)
-    gsfs.set_interp_pop_level_cap(4)
-    gsfs.set_interp_pop_one_integral(False)
-    source = Ncm.ObjDictStr.new()
-    source.add("shape-factor", gsfs)
-    source.add("shape-pop", pop)
-    obs.set_shape_interp_source(source)
-    return obs
-
-
-def test_shape_interp_gens():
-    """The generators reproduce the record's shape factor and population."""
-    beta = Nc.GalaxyShapePopBeta.new()
-    beta["alpha"] = 1.6
-    beta["beta"] = 2.4
-    gens = shape_interp_gens(_obs_with_source(beta))
-    assert gens is not None
-    shape_gen, shape_dist_gen = gens
-    assert isinstance(shape_gen, GalaxyShapeFactorGenSpectral)
-    assert shape_gen.ellip_conv.genum == Nc.GalaxyWLObsEllipConv.TRACE_DET
-    assert shape_gen.interp_abstol == 2.0e-5
-    assert shape_gen.interp_trim_frac == 0.0
-    assert shape_gen.interp_compress_frac == 0.05
-    assert shape_gen.interp_pop_level_min == 1
-    assert shape_gen.interp_pop_level_cap == 4
-    assert not shape_gen.interp_pop_one_integral
-    assert isinstance(shape_dist_gen, GalaxyShapeDistGenBeta)
-    assert (shape_dist_gen.alpha, shape_dist_gen.beta) == (1.6, 2.4)
-
-    gens = shape_interp_gens(_obs_with_source(Nc.GalaxyShapePopGaussLocal.new()))
-    assert gens is not None
-    assert isinstance(gens[1], GalaxyShapeDistGenGaussLocal)
-
-    obs = Nc.GalaxyWLObs.new(
-        Nc.GalaxyWLObsEllipConv.TRACE,
-        Nc.WLEllipticityFrame.CELESTIAL,
-        1,
-        ["ra"],
-        [Ncm.CatalogColType.DOUBLE] * len(["ra"]),
-    )
-    assert shape_interp_gens(obs) is None
-
-
-def test_shape_interp_gens_unknown_population():
-    """A record whose population has no generator is an error."""
-    with pytest.raises(ValueError, match="has no generator"):
-        shape_interp_gens(_obs_with_source(Ncm.Vector.new(2)))
+def test_shape_interp_range_gen():
+    """Each range of --shape-interp-range builds its NcGalaxyShapeInterpRange."""
+    const = ShapeInterpRangeGen.CONST.model_cls.from_args(["g_max=0.1"]).get_range()
+    halo = ShapeInterpRangeGen.HALO.model_cls.from_args(["n_cdelta=5"]).get_range()
+    assert isinstance(const, Nc.GalaxyShapeInterpRangeConst)
+    assert const.get_g_max() == 0.1
+    assert isinstance(halo, Nc.GalaxyShapeInterpRangeHalo)
+    assert halo.get_n_cdelta() == 5
+    assert ShapeInterpRangeGen.get_help_metavar() == "[const|halo]"
+    assert "ShapeInterpRangeGenHalo" in ShapeInterpRangeGen.get_help_text()
 
 
 def _load_dataset_and_mset(experiment_file: Path) -> tuple[Ncm.Dataset, Ncm.MSet]:
@@ -2553,3 +2452,71 @@ def test_cluster_wl_app_generate_binned_bad(experiment_file, args):
     )
     assert result.exit_code != 0, result.output
     assert not experiment_file.exists()
+
+
+def test_wl_catalog_tables_functions_file(tmp_path: Path):
+    """The command writes the functions file of the experiment again with the dataset
+    and experiment files. An experiment with a free parameter of the Beta population
+    has a functions file with entries, whose object names follow those of the
+    experiment file: after the build the three files are read with one serializer and
+    the functions are the same."""
+    small_obs_file = _build_real_wl_obs(
+        tmp_path, "small_wl_obs.gvar", with_meta=True, n=_FREE_POP_N_GALAXIES
+    )
+    exp = tmp_path / "exp.yaml"
+    _load_experiment(
+        exp,
+        small_obs_file,
+        _SPECTRAL,
+        "--shape-dist=beta alpha=1.8 beta=2.1",
+        "--parameter-list=NcGalaxyShapePop:alpha",
+    )
+    _, _, _, functions = _read_experiment_files(exp)
+    n_functions = functions.len()
+    assert n_functions > 0
+
+    result = _tables(exp, "--cheb-grid")
+    assert result.exit_code == 0, result.output
+    assert not list(tmp_path.glob("*.tmp"))
+
+    _, dataset, _, functions = _read_experiment_files(exp)
+    assert functions.len() == n_functions
+    assert all(
+        isinstance(functions.get(i), Ncm.MSetFunc) for i in range(functions.len())
+    )
+    data = cast(Nc.DataClusterWLFactor, dataset.get_data(0))
+    assert data.peek_obs().peek_cheb_grid() is not None
+
+
+def test_wl_catalog_tables_builders_file(tmp_path: Path, real_wl_obs_file_with_meta):
+    """The command writes the builders file of an experiment that has one again, before
+    the other files, as it is read: the four files are read with one serializer after
+    the build."""
+    exp = tmp_path / "exp.yaml"
+    _load_experiment(exp, real_wl_obs_file_with_meta, _SPECTRAL)
+    _, dataset, exp_dict, functions = _read_experiment_files(exp)
+
+    model_builder = Ncm.ModelBuilder.new(
+        Ncm.Model, "NcmTestWLTablesBuilderModel", "Model created by a builder"
+    )
+    model_builder.add_sparam("p_1", "p1", 0.0, 1.0, 0.1, 0.0, 0.5, Ncm.ParamType.FIXED)
+    builders = Ncm.ObjDictStr.new()
+    builders.add("NcmTestWLTablesBuilderModel", model_builder)
+
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    ser.dict_str_to_yaml_file(builders, exp.with_suffix(".builders.yaml").as_posix())
+    ser.to_binfile(dataset, exp.with_suffix(".dataset.gvar").as_posix())
+    ser.dict_str_to_yaml_file(exp_dict, exp.as_posix())
+    ser.array_to_yaml_file(functions, exp.with_suffix(".functions.yaml").as_posix())
+
+    result = _tables(exp, "--cheb-grid")
+    assert result.exit_code == 0, result.output
+    assert not list(tmp_path.glob("*.tmp"))
+
+    builders_read, dataset, _, _ = _read_experiment_files(exp)
+    assert builders_read is not None
+    assert isinstance(
+        builders_read.get("NcmTestWLTablesBuilderModel"), Ncm.ModelBuilder
+    )
+    data = cast(Nc.DataClusterWLFactor, dataset.get_data(0))
+    assert data.peek_obs().peek_cheb_grid() is not None

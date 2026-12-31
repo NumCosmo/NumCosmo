@@ -424,7 +424,6 @@ DEFAULT_SHAPE_SPECTRAL_INTERP_POP_LEVEL_MIN = 2
 DEFAULT_SHAPE_SPECTRAL_INTERP_POP_LEVEL_CAP = 5
 DEFAULT_SHAPE_SPECTRAL_INTERP_POP_ONE_INTEGRAL = True
 DEFAULT_SHAPE_SPECTRAL_LINE_ABSTOL = 0.0
-DEFAULT_SHAPE_SPECTRAL_RESTRICT_RANGE = False
 
 
 class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
@@ -456,7 +455,6 @@ class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
     line_abstol: Annotated[float, Field(ge=0.0, le=1.0)] = (
         DEFAULT_SHAPE_SPECTRAL_LINE_ABSTOL
     )
-    restrict_range: bool = DEFAULT_SHAPE_SPECTRAL_RESTRICT_RANGE
 
     @staticmethod
     def help_text() -> list[str]:
@@ -479,8 +477,7 @@ class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
                 f"{DEFAULT_SHAPE_SPECTRAL_INTERP_POP_LEVEL_CAP}, "
                 "interp_pop_one_integral="
                 f"{DEFAULT_SHAPE_SPECTRAL_INTERP_POP_ONE_INTEGRAL}, "
-                f"line_abstol={DEFAULT_SHAPE_SPECTRAL_LINE_ABSTOL}, "
-                f"restrict_range={DEFAULT_SHAPE_SPECTRAL_RESTRICT_RANGE}"
+                f"line_abstol={DEFAULT_SHAPE_SPECTRAL_LINE_ABSTOL}"
             ),
         ]
 
@@ -497,7 +494,6 @@ class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
             interp_pop_level_cap=self.interp_pop_level_cap,
             interp_pop_one_integral=self.interp_pop_one_integral,
             line_abstol=self.line_abstol,
-            restrict_range=self.restrict_range,
         )
 
 
@@ -655,6 +651,108 @@ class ShapeFactorGen(StrEnum):
     @classmethod
     def get_help_metavar(cls) -> str:
         """Return the help metavar for the galaxy shape-marginalization factor."""
+        metavar = "[" + "|".join([value.value for value in cls]) + "]"
+        return metavar
+
+
+DEFAULT_SHAPE_INTERP_RANGE_CONST_G_MAX = 0.3
+DEFAULT_SHAPE_INTERP_RANGE_HALO_N_CDELTA = 17
+
+
+class ShapeInterpRangeGenConst(BaseModel):
+    """The same largest |g| for every galaxy (``NcGalaxyShapeInterpRangeConst``)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    g_max: Annotated[float, Field(gt=0.0, allow_inf_nan=False)] = (
+        DEFAULT_SHAPE_INTERP_RANGE_CONST_G_MAX
+    )
+
+    @staticmethod
+    def help_text() -> list[str]:
+        """Return the help text for this range."""
+        return [
+            "ShapeInterpRangeGenConst",
+            f"g_max={DEFAULT_SHAPE_INTERP_RANGE_CONST_G_MAX}",
+        ]
+
+    @classmethod
+    def from_args(cls, args: list[str]) -> "ShapeInterpRangeGenConst":
+        """Create this range from command line arguments."""
+        opts = parse_options_strict(args)
+        return cls.model_validate(opts)
+
+    def get_range(self) -> Nc.GalaxyShapeInterpRange:
+        """Return the range object."""
+        return Nc.GalaxyShapeInterpRangeConst.new(self.g_max)
+
+
+class ShapeInterpRangeGenHalo(BaseModel):
+    """The largest |g| of each galaxy over the limits of the free parameters of the halo
+    (``NcGalaxyShapeInterpRangeHalo``).
+
+    ``n_cdelta`` is the number of values of a free concentration between its limits.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    n_cdelta: Annotated[int, Field(ge=2)] = DEFAULT_SHAPE_INTERP_RANGE_HALO_N_CDELTA
+
+    @staticmethod
+    def help_text() -> list[str]:
+        """Return the help text for this range."""
+        return [
+            "ShapeInterpRangeGenHalo",
+            f"n_cdelta={DEFAULT_SHAPE_INTERP_RANGE_HALO_N_CDELTA}",
+        ]
+
+    @classmethod
+    def from_args(cls, args: list[str]) -> "ShapeInterpRangeGenHalo":
+        """Create this range from command line arguments."""
+        opts = parse_options_strict(args)
+        return cls.model_validate(opts)
+
+    def get_range(self) -> Nc.GalaxyShapeInterpRange:
+        """Return the range object."""
+        return Nc.GalaxyShapeInterpRangeHalo(n_cdelta=self.n_cdelta)
+
+
+ShapeInterpRangeGenTypes = ShapeInterpRangeGenConst | ShapeInterpRangeGenHalo
+
+
+class ShapeInterpRangeGen(StrEnum):
+    """Ranges of the shape interpolants of the galaxies (``NcGalaxyShapeInterpRange*``)."""
+
+    CONST = (auto(), ShapeInterpRangeGenConst)
+    HALO = (auto(), ShapeInterpRangeGenHalo)
+
+    def __new__(cls, value: str, _model_cls: type[ShapeInterpRangeGenTypes]) -> Self:
+        """Create a new instance of the enum.
+
+        Initialize the enum including help text and model class.
+        """
+        obj = str.__new__(cls, value)
+        obj._value_ = value
+        return obj
+
+    def __init__(self, _value: str, model_cls: type[ShapeInterpRangeGenTypes]) -> None:
+        """Initialize the enum."""
+        self.model_cls = model_cls
+
+    @classmethod
+    def get_help_text(cls) -> str:
+        """Return the help text for the range of the shape interpolants."""
+        headers = ["Enum", "Model", "Params"]
+        rows = []
+
+        for value in cls:
+            rows.append([value] + value.model_cls.help_text())
+
+        return "\b" + tabulate(rows, headers=headers, tablefmt=DEFAULT_TABLE_FMT)
+
+    @classmethod
+    def get_help_metavar(cls) -> str:
+        """Return the help metavar for the range of the shape interpolants."""
         metavar = "[" + "|".join([value.value for value in cls]) + "]"
         return metavar
 
@@ -984,116 +1082,6 @@ def check_shape_dist_compat(
             f"{type(shape_gen).__name__} cannot evaluate with the shape "
             f"distribution {type(shape_dist_gen).__name__}."
         )
-
-
-def shape_interp_gens(
-    obs: Nc.GalaxyWLObs,
-) -> tuple[GalaxyShapeFactorGenSpectral, GalaxyShapeDistGenTypes] | None:
-    """Return the generators of the shape factor and population that prepared obs.
-
-    A catalog prepared by ``numcosmo wl-catalog tables --shape-interp`` carries the
-    interpolants of its galaxies and the record of what built them
-    (``NcGalaxyWLObs:shape-interp``): a copy of the
-    ``NcGalaxyShapeFactorSpectral`` and of the population. The generators
-    returned here build the same objects, with the ellipticity frame of obs, so
-    an experiment built from them uses the interpolants of the catalog.
-
-    Returns:
-        The shape-factor and population generators, or None when obs
-        carries no current record.
-
-    Raises:
-        ValueError: The record holds a population with no generator.
-    """
-    source = obs.peek_shape_interp_source()
-    if source is None:
-        return None
-
-    gsfs = source.peek("shape-factor")
-    pop = source.peek("shape-pop")
-    assert isinstance(gsfs, Nc.GalaxyShapeFactorSpectral)
-
-    shape_gen = GalaxyShapeFactorGenSpectral(
-        ellip_conv=EllipConv(gsfs.get_ellip_conv().value_nick),
-        ellip_coord=EllipCoord(obs.get_coord().value_nick),
-        reltol=gsfs.get_reltol(),
-        interp_g_max=gsfs.get_interp_g_max(),
-        interp_abstol=gsfs.get_interp_abstol(),
-        interp_min_radial_panels=gsfs.get_interp_min_radial_panels(),
-        interp_trim_frac=gsfs.get_interp_trim_frac(),
-        interp_compress_frac=gsfs.get_interp_compress_frac(),
-        interp_pop_level_min=gsfs.get_interp_pop_level_min(),
-        interp_pop_level_cap=gsfs.get_interp_pop_level_cap(),
-        interp_pop_one_integral=gsfs.get_interp_pop_one_integral(),
-        restrict_range=gsfs.get_restrict_range(),
-    )
-
-    shape_dist_gen: GalaxyShapeDistGenTypes
-    if isinstance(pop, Nc.GalaxyShapePopGauss):
-        shape_dist_gen = GalaxyShapeDistGenGauss(sigma=pop["sigma"])
-    elif isinstance(pop, Nc.GalaxyShapePopBeta):
-        shape_dist_gen = GalaxyShapeDistGenBeta(alpha=pop["alpha"], beta=pop["beta"])
-    elif isinstance(pop, Nc.GalaxyShapePopGaussLocal):
-        shape_dist_gen = GalaxyShapeDistGenGaussLocal()
-    else:
-        # A wrong object in the record is a data error, not a TypeError.
-        raise ValueError(  # noqa: TRY004
-            f"The catalog was prepared with the population {type(pop).__name__}, "
-            "which has no generator."
-        )
-
-    return shape_gen, shape_dist_gen
-
-
-def shape_interp_free_params(obs: Nc.GalaxyWLObs) -> list[str]:
-    """Return the population parameters that are variables of the interpolants of obs.
-
-    The interpolants of a catalog prepared by ``numcosmo wl-catalog tables --shape-interp
-    --free-pop`` have the free parameters of the population of the record as
-    variables: a fit may free them or hold them fixed at any value in their
-    ranges.
-
-    Returns:
-        The full names (``NcGalaxyShapePop:<name>``) of the free parameters of
-        the population of the record; empty when obs carries no record.
-    """
-    source = obs.peek_shape_interp_source()
-    if source is None:
-        return []
-
-    pop = source.peek("shape-pop")
-    assert isinstance(pop, Nc.GalaxyShapePop)
-
-    return [
-        f"NcGalaxyShapePop:{pop.param_name(k)}"
-        for k in range(pop.len())
-        if pop.param_get_ftype(k) == Ncm.ParamType.FREE
-    ]
-
-
-def apply_shape_interp_bounds(obs: Nc.GalaxyWLObs, mset: Ncm.MSet) -> None:
-    """Give the population of mset the bounds of the population of the record of obs.
-
-    The free parameters of the population of the record are variables of the
-    interpolants of obs, over the bounds they had in the build: a fit that frees
-    one of them with other bounds aborts when it reads the catalog. The
-    generators of ``shape_interp_gens()`` carry the values of the parameters,
-    not their bounds, so the bounds of those parameters are copied here to the
-    population of mset. Nothing changes when obs carries no record.
-    """
-    source = obs.peek_shape_interp_source()
-    if source is None:
-        return
-
-    src_pop = source.peek("shape-pop")
-    pop = mset.peek(Nc.GalaxyShapePop.id())
-    assert isinstance(src_pop, Nc.GalaxyShapePop)
-    assert isinstance(pop, Nc.GalaxyShapePop)
-
-    for k in range(src_pop.len()):
-        if src_pop.param_get_ftype(k) == Ncm.ParamType.FREE:
-            pop.param_set_lower_bound(k, src_pop.param_get_lower_bound(k))
-            pop.param_set_upper_bound(k, src_pop.param_get_upper_bound(k))
 
 
 class GalaxyShapeDistGen(StrEnum):

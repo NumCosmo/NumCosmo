@@ -67,13 +67,10 @@ from numcosmo_py.experiments.cluster_wl import (
     ResampleFlagChoice,
     ShapeFactorGen,
     WLCatalogID,
-    apply_shape_interp_bounds,
     check_shape_dist_compat,
     generate_lsst_cluster_wl,
     load_cluster_wl,
     resolve_resample_flag,
-    shape_interp_free_params,
-    shape_interp_gens,
 )
 from numcosmo_py.experiments.curvature_weight import (
     qspline_curvature_weight,
@@ -752,7 +749,7 @@ class ClusterWL(ABC):
     ] = HaloProfileType.NFW
 
     shape_factor: Annotated[
-        str | None,
+        str,
         typer.Option(
             help=ShapeFactorGen.get_help_text(),
             show_default=True,
@@ -762,7 +759,7 @@ class ClusterWL(ABC):
     ] = DEFAULT_CLUSTER_WL_SHAPE_FACTOR
 
     shape_dist: Annotated[
-        str | None,
+        str,
         typer.Option(
             help=GalaxyShapeDistGen.get_help_text(),
             show_default=True,
@@ -954,12 +951,8 @@ class ClusterWL(ABC):
             typer.BadParameter: The shape factor and the shape distribution are
                 incompatible.
         """
-        _shape_factor, shape_gen = parse_shape_factor(
-            self.shape_factor or DEFAULT_CLUSTER_WL_SHAPE_FACTOR
-        )
-        _shape_dist, shape_dist_gen = parse_shape_dist(
-            self.shape_dist or DEFAULT_CLUSTER_WL_SHAPE_DIST
-        )
+        _shape_factor, shape_gen = parse_shape_factor(self.shape_factor)
+        _shape_dist, shape_dist_gen = parse_shape_dist(self.shape_dist)
 
         try:
             check_shape_dist_compat(shape_gen, shape_dist_gen)
@@ -975,10 +968,6 @@ class ClusterWL(ABC):
 
 def load_wl_obs(catalog: WLCatalogID | None, data_file: Path | None) -> Nc.GalaxyWLObs:
     """Load a NcGalaxyWLObs from a curated catalog id or from a .gvar file.
-
-    A prepared catalog refers to the file of its interpolants
-    (NcGalaxyWLObs:shape-interp); an experiment built from it stores the bare
-    name of that file, not the interpolants.
 
     Raises:
         typer.BadParameter: Neither or both of catalog and data_file.
@@ -1188,38 +1177,10 @@ class LoadClusterWL(ClusterWL):
     footprint is the bounding box of the catalog's RA/Dec. --shape-dist's
     ellip_conv/ellip_coord must match the catalog's own convention.
 
-    A catalog prepared by ``numcosmo wl-catalog tables --shape-interp`` carries the
-    interpolants of its galaxies and the shape factor and population that
-    built them; the experiment takes both from the catalog, and giving
-    --shape-factor, --shape-dist or a population parameter in --parameter-list
-    is an error.
+    The catalog has no tables: ``numcosmo wl-catalog tables`` builds the shape
+    interpolants and the Chebyshev grid for the experiment written here, and a catalog
+    that already has one of them stops the command.
     """
-
-    shape_factor: Annotated[
-        str | None,
-        typer.Option(
-            help=(
-                ShapeFactorGen.get_help_text()
-                + f" Default: {DEFAULT_CLUSTER_WL_SHAPE_FACTOR}; taken from a "
-                "catalog prepared by wl-catalog tables --shape-interp."
-            ),
-            metavar=ShapeFactorGen.get_help_metavar(),
-            rich_help_panel="Galaxy shape-marginalization factor",
-        ),
-    ] = None
-
-    shape_dist: Annotated[
-        str | None,
-        typer.Option(
-            help=(
-                GalaxyShapeDistGen.get_help_text()
-                + f" Default: {DEFAULT_CLUSTER_WL_SHAPE_DIST}; taken from a "
-                "catalog prepared by wl-catalog tables --shape-interp."
-            ),
-            metavar=GalaxyShapeDistGen.get_help_metavar(),
-            rich_help_panel="Galaxy shape distribution",
-        ),
-    ] = None
 
     catalog: Annotated[
         WLCatalogID | None,
@@ -1240,10 +1201,7 @@ class LoadClusterWL(ClusterWL):
             help=(
                 "Path to a local NcGalaxyWLObs (.gvar) file with real galaxy "
                 "shape/position/redshift data. Mutually exclusive with "
-                "--catalog; exactly one of the two is required. A catalog "
-                "prepared by numcosmo wl-catalog tables --shape-interp refers to its "
-                "interpolants file; the experiment stores the bare name of that "
-                "file and must be written in its directory."
+                "--catalog; exactly one of the two is required."
             ),
             exists=True,
             readable=True,
@@ -1317,53 +1275,29 @@ class LoadClusterWL(ClusterWL):
         ),
     ] = None
 
-    def _resolve_gens(self):
-        """Return the generators of the catalog's record, or of the options.
+    def _load_obs(self) -> Nc.GalaxyWLObs:
+        """Load the real NcGalaxyWLObs catalog from --catalog or --data-file.
 
         Raises:
-            typer.BadParameter: The catalog carries a record and --shape-factor,
-                --shape-dist or a population parameter in --parameter-list is given.
+            typer.BadParameter: The catalog has shape interpolants or a Chebyshev grid.
         """
-        self._obs = self._load_obs()
-        gens = shape_interp_gens(self._obs)
-
-        if gens is None:
-            return super()._resolve_gens()
-
-        if (self.shape_factor is not None) or (self.shape_dist is not None):
+        obs = load_wl_obs(self.catalog, self.data_file)
+        tables = [
+            name
+            for name, table in (
+                ("shape interpolants", obs.props.shape_interp),
+                ("a Chebyshev grid", obs.peek_cheb_grid()),
+            )
+            if table is not None
+        ]
+        if tables:
             raise typer.BadParameter(
-                "the catalog carries the interpolants of its galaxies; the shape "
-                "factor and the population are those that built them, so "
-                "--shape-factor and --shape-dist must not be given"
+                f"the catalog already has tables ({' and '.join(tables)}). An "
+                "experiment is generated from a catalog without tables, and numcosmo "
+                "wl-catalog tables builds them for the experiment."
             )
 
-        # The experiment stores the bare name of the interpolants file.
-        shape_interp = self._obs.props.shape_interp
-        tables = shape_interp.peek_filename() if shape_interp is not None else None
-        if tables is not None:
-            tables_dir = Path(tables).parent
-            if self.experiment.absolute().parent.resolve() != tables_dir.resolve():
-                raise typer.BadParameter(
-                    f"the experiment must be written in {tables_dir}, the directory "
-                    f"of the interpolants file {Path(tables).name} of the catalog"
-                )
-
-        free = shape_interp_free_params(self._obs)
-        pop_params = [p for p in self._free_params if p.startswith("NcGalaxyShapePop")]
-        fixed = [p for p in pop_params if p not in free]
-        if fixed:
-            raise typer.BadParameter(
-                "the catalog carries interpolants built for fixed values of these "
-                f"population parameters; they cannot be fitted: {', '.join(fixed)}. "
-                "Prepare the catalog with numcosmo wl-catalog tables --shape-interp "
-                "--free-pop to fit them."
-            )
-
-        return gens
-
-    def _load_obs(self) -> Nc.GalaxyWLObs:
-        """Load the real NcGalaxyWLObs catalog from --catalog or --data-file."""
-        return load_wl_obs(self.catalog, self.data_file)
+        return obs
 
     def _load_row_selector(self) -> RowSelector | None:
         """Read the row selection of --mask.
@@ -1380,8 +1314,8 @@ class LoadClusterWL(ClusterWL):
 
     def _build_experiment(self, shape_gen, shape_dist_gen) -> Ncm.ObjDictStr:
         """Load the real-data cluster weak lensing experiment."""
-        exp = load_cluster_wl(
-            obs=self._obs,
+        return load_cluster_wl(
+            obs=self._load_obs(),
             cluster_ra=self.cluster_ra,
             cluster_dec=self.cluster_dec,
             cluster_z=self.cluster_z,
@@ -1400,11 +1334,6 @@ class LoadClusterWL(ClusterWL):
             binned_gen=self._binned_gen,
             row_selector=self._load_row_selector(),
         )
-        mset = exp.peek("model-set")
-        assert isinstance(mset, Ncm.MSet)
-        apply_shape_interp_bounds(self._obs, mset)
-
-        return exp
 
 
 @dataclasses.dataclass(kw_only=True)
