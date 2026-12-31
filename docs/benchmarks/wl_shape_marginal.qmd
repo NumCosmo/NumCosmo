@@ -3,7 +3,7 @@ title: "Shape marginal against certified values"
 author: "Sandro Dias Pinto Vitenti"
 date: "2026-11-12"
 abstract: |
-    The marginal of the observed ellipticity over the intrinsic one, computed by the four
+    The marginal of the observed ellipticity over the intrinsic one, computed by the three
     NcGalaxyShapeFactor classes, compared with 26,023 values certified in Arb ball
     arithmetic: where each class is accurate, where it fails, and what it costs.
 
@@ -31,16 +31,13 @@ of per-component dispersion $\sigma_{\rm noise}$ (`std_noise`), and $f_g$ the sh
 the ellipticity convention (TRACE or TRACE_DET). The
 [framework page](../theory/nc/lss/galaxy/galaxy_wl_framework.qmd) defines both conventions.
 
-NumCosmo has four classes that compute or approximate this integral:
+NumCosmo has three classes that compute or approximate this integral:
 
 - `NcGalaxyShapeFactorVarAdd`: the observed ellipticity pulled back through the inverse
   shear map and evaluated on a Gaussian of variance $\sigma^2 + \sigma_{\rm noise}^2$; it
   needs the dispersion $\sigma$ of a Gaussian population;
 - `NcGalaxyShapeFactorMomentsGauss`: a Gaussian with the exact mean and variances of the
   sheared, noisy marginal;
-- `NcGalaxyShapeFactorMomentsTilt`: the exact zero-shear marginal with an exponential tilt
-  fixed by the same exact moments, interpolated in $\min(|g|, 1/|g|)$ from tables built
-  per population and noise;
 - `NcGalaxyShapeFactorSpectral`: the integral by adaptive Chebyshev panels in polar
   coordinates ([theory page](../theory/nc/lss/galaxy/wl_shape_marginalization_spectral.qmd)).
 
@@ -86,7 +83,6 @@ POP_NAME = {0: "Gauss", 1: "Beta"}
 CLASSES = {
     "VarAdd": (Nc.GalaxyShapeFactorVarAdd, False),
     "MomentsGauss": (Nc.GalaxyShapeFactorMomentsGauss, True),
-    "MomentsTilt": (Nc.GalaxyShapeFactorMomentsTilt, True),
     "Spectral": (Nc.GalaxyShapeFactorSpectral, True),
 }
 FAIL = 0.5  # |Delta ln P| above which a point is marked as failing
@@ -316,15 +312,6 @@ plot_class("MomentsGauss")
 failure_summary("MomentsGauss")
 ```
 
-### MomentsTilt
-
-```{python}
-# | code-fold: true
-# | fig-cap: "MomentsTilt at |g| <= 0.3: median |Delta ln P| per cell; the labels are the percentages of failing points."
-plot_class("MomentsTilt")
-failure_summary("MomentsTilt")
-```
-
 ### Spectral
 
 ```{python}
@@ -390,7 +377,6 @@ speed_gal = speed_gal[rng.choice(len(speed_gal), size=N_GAL, replace=False)]
 SPEED_CLASSES = {
     "VarAdd": Nc.GalaxyShapeFactorVarAdd,
     "MomentsGauss": Nc.GalaxyShapeFactorMomentsGauss,
-    "MomentsTilt": Nc.GalaxyShapeFactorMomentsTilt,
     "Spectral (interpolant)": Nc.GalaxyShapeFactorSpectral,
 }
 speed = {cname: [] for cname in SPEED_CLASSES}
@@ -407,7 +393,7 @@ for sn, e1, e2 in speed_gal:
         t0 = time.perf_counter()
         if spectral:
             gsf.build_interp(mset, data, 3.0)
-        gsf.data_prepare(mset, data, 3.0)
+        gsf.data_prepare(mset, data)
         gsf.eval_ln_marginal(pop, data, g1[0], g2[0], e1, e2)
         t_prep = time.perf_counter() - t0
         speed[cname].append(eval_array(gsf, pop, data, g1, g2, e1v, e2v)[1])

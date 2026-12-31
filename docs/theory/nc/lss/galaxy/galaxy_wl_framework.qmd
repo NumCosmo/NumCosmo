@@ -232,7 +232,7 @@ likelihood factor of a galaxy of that catalog with `eval_shear`.
 ## Current Status {#sec-status}
 
 As of this writing, the redshift (`Composed`, `Spline` schemes), position
-(`Flat` scheme), and shape (`VarAdd`, `MomentsGauss`, `MomentsTilt`, `Spectral`
+(`Flat` scheme), and shape (`VarAdd`, `MomentsGauss`, `Spectral`
 marginalization schemes) factors are implemented, and
 [[numcosmo|NcDataClusterWLFactor]] wires them into a single orchestrator
 that resolves models from an [[numcosmo-math|NcmMSet]] and runs the per-galaxy
