@@ -39,7 +39,6 @@
 #include <numcosmo/ncm/core/ncm_obj_array.h>
 #include <numcosmo/ncm/spline/ncm_spline.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_pz.h>
-#include <numcosmo/ncm/algebra/ncm_spectral_tensor.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_wl_obs_shape_interp.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_wl_obs_cheb_grid.h>
 #include <numcosmo/ncm/model/ncm_mset.h>
@@ -166,9 +165,8 @@ void nc_galaxy_wl_obs_set_pz (NcGalaxyWLObs *obs, const guint i, NcGalaxyPz *pz)
 NcGalaxyPz *nc_galaxy_wl_obs_peek_pz (NcGalaxyWLObs *obs, const guint i);
 void nc_galaxy_wl_obs_pz_cdf_array (NcGalaxyWLObs *obs, const gdouble z, GArray **cdf);
 
-void nc_galaxy_wl_obs_set_shape_interp (NcGalaxyWLObs *obs, const guint i, NcmSpectralTensor *st);
-NcmSpectralTensor *nc_galaxy_wl_obs_peek_shape_interp (NcGalaxyWLObs *obs, const guint i);
-void nc_galaxy_wl_obs_set_shape_interp_source (NcGalaxyWLObs *obs, NcmObjDictStr *source);
+void nc_galaxy_wl_obs_set_shape_interp (NcGalaxyWLObs *obs, NcGalaxyWLObsShapeInterp *si);
+NcGalaxyShapeInterp *nc_galaxy_wl_obs_peek_shape_interp (NcGalaxyWLObs *obs, const guint i);
 NcmObjDictStr *nc_galaxy_wl_obs_peek_shape_interp_source (NcGalaxyWLObs *obs);
 void nc_galaxy_wl_obs_set_cheb_grid (NcGalaxyWLObs *obs, NcGalaxyWLObsChebGrid *grid);
 NcGalaxyWLObsChebGrid *nc_galaxy_wl_obs_peek_cheb_grid (NcGalaxyWLObs *obs);

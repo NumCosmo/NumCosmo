@@ -31,8 +31,7 @@
  * the exact target moments of the lensed intrinsic-ellipticity distribution:
  * the closed-form target moments, the dyadic Chebyshev mesh in
  * ghat = min(|g|, 1/|g|) and its interleaved coefficient tables, and the
- * instance-cache key. It also holds the reachable-range bound that
- * #NcGalaxyHaloWL evaluates. Not public API.
+ * instance-cache key. Not public API.
  */
 #ifndef _NC_GALAXY_SHAPE_FACTOR_MOMENTS_PRIVATE_H_
 #define _NC_GALAXY_SHAPE_FACTOR_MOMENTS_PRIVATE_H_
@@ -42,11 +41,8 @@
 #include <glib.h>
 #include <string.h>
 #include <numcosmo/build_cfg.h>
-#include <numcosmo/nc/background/nc_hicosmo.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_pop.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_wl_obs.h>
-#include <numcosmo/nc/lss/halo/nc_halo_position.h>
-#include <numcosmo/nc/lss/halo/nc_halo_density_profile.h>
 #include <numcosmo/ncm/algebra/ncm_vector.h>
 #include <numcosmo/ncm/algebra/ncm_spectral.h>
 #include "ncm/core/ncm_prefetch_private.h"
@@ -118,9 +114,6 @@ void _nc_galaxy_shape_factor_moments_clenshaw_raw (const guint n_comp, const gdo
 void _nc_galaxy_shape_factor_moments_table_set_bounds (NcGalaxyShapeFactorMomentsTable *table);
 guint _nc_galaxy_shape_factor_moments_key_hash (gconstpointer p);
 gboolean _nc_galaxy_shape_factor_moments_key_equal (gconstpointer a, gconstpointer b);
-gboolean _nc_galaxy_shape_factor_moments_range_holds (NcmMSet *mset);
-gdouble _nc_galaxy_shape_factor_moments_centre_delta (NcHaloPosition *hp, NcHICosmo *cosmo);
-gboolean _nc_galaxy_shape_factor_moments_set_box_corner (NcHaloDensityProfile *dp_copy, NcHaloDensityProfile *dp_src);
 
 /*
  * Panel index of @ghat, in O(1) and without a search: panel j covers

@@ -284,39 +284,6 @@ def test_bad_mask_aborts(mask, message):
     assert message in run.stderr + run.stdout
 
 
-_ABORT_FILE = """
-import sys
-from numcosmo_py import Nc, Ncm
-sys.path.insert(0, sys.argv[1])
-import test_data_cluster_wl_factor_mask as t
-mset = t._mset()
-data = t._data(t.ALL, mset)
-data.set_mask(t.KEEP)
-data.write_shape_interp_file(mset, data.peek_obs(), sys.argv[2])
-"""
-
-
-def test_mask_write_shape_interp_file_aborts(tmp_path):
-    """The interpolants file holds one interpolant per row of the catalog: writing it
-    from a dataset with a mask aborts, and no file is written."""
-    target = tmp_path / "interp.gvar"
-    run = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            _ABORT_FILE,
-            str(__import__("pathlib").Path(__file__).parent),
-            target.as_posix(),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert run.returncode != 0
-    assert "the dataset has a mask" in run.stderr + run.stdout
-    assert not target.exists()
-
-
 CHEB = Nc.DataClusterWLIntegMethod.CHEB_WEIGHTS
 
 

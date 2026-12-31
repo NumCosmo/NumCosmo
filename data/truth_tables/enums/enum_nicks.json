@@ -1863,6 +1863,10 @@
     "nick": "format",
     "type": "Nc.GalaxyWLObsShapeInterpError"
   },
+  "NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_INCOMPLETE": {
+    "nick": "incomplete",
+    "type": "Nc.GalaxyWLObsShapeInterpError"
+  },
   "NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE": {
     "nick": "state",
     "type": "Nc.GalaxyWLObsShapeInterpError"

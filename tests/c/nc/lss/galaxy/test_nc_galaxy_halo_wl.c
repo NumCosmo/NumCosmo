@@ -68,7 +68,6 @@ void test_nc_galaxy_halo_wl_radius_moves (TestNcGalaxyHaloWL *test, gconstpointe
 void test_nc_galaxy_halo_wl_shear_rotation (TestNcGalaxyHaloWL *test, gconstpointer pdata);
 void test_nc_galaxy_halo_wl_profile (TestNcGalaxyHaloWL *test, gconstpointer pdata);
 void test_nc_galaxy_halo_wl_hash (TestNcGalaxyHaloWL *test, gconstpointer pdata);
-void test_nc_galaxy_halo_wl_bound (TestNcGalaxyHaloWL *test, gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -100,11 +99,6 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/galaxy_halo_wl/hash", TestNcGalaxyHaloWL, NULL,
               &test_nc_galaxy_halo_wl_new,
               &test_nc_galaxy_halo_wl_hash,
-              &test_nc_galaxy_halo_wl_free);
-
-  g_test_add ("/nc/galaxy_halo_wl/bound", TestNcGalaxyHaloWL, NULL,
-              &test_nc_galaxy_halo_wl_new,
-              &test_nc_galaxy_halo_wl_bound,
               &test_nc_galaxy_halo_wl_free);
 
   g_test_run ();
@@ -414,74 +408,5 @@ test_nc_galaxy_halo_wl_hash (TestNcGalaxyHaloWL *test, gconstpointer pdata)
     _test_update (test);
     test_nc_galaxy_halo_wl_radius (test, pdata);
   }
-}
-
-/*
- * The bound holds when only the mass and the center are free; its corner evaluation
- * equals the convergence and the reduced shear of a profile with the mass at its upper
- * bound, and the smallest radius is R minus the largest displacement of the center. With a
- * profile of another class put in the mset, the corner is a copy of that profile.
- */
-void
-test_nc_galaxy_halo_wl_bound (TestNcGalaxyHaloWL *test, gconstpointer pdata)
-{
-  NcGalaxyHaloWLData *h_data = g_ptr_array_index (test->h_data, 3);
-  const gdouble R            = nc_galaxy_halo_wl_data_get_radius (h_data);
-  NcHaloMassSummary *hms_box = NC_HALO_MASS_SUMMARY (nc_halo_cm_param_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0));
-  NcHaloDensityProfile *dp_box;
-  gdouble kappa, g_t;
-
-  ncm_model_param_set_ftype (NCM_MODEL (test->hms), NC_HALO_CM_PARAM_LOG10M_DELTA, NCM_PARAM_TYPE_FREE);
-  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
-  g_assert_true (nc_galaxy_halo_wl_bound_ready (test->hwl));
-  g_assert_true (nc_galaxy_halo_wl_bound_holds (test->hwl));
-  g_assert_cmpfloat (nc_galaxy_halo_wl_get_radius_min (test->hwl, h_data), ==, R);
-
-  ncm_model_param_set_by_name (NCM_MODEL (hms_box), "log10MDelta", ncm_model_param_get_upper_bound (NCM_MODEL (test->hms), NC_HALO_CM_PARAM_LOG10M_DELTA), NULL);
-  ncm_model_param_set_by_name (NCM_MODEL (hms_box), "cDelta", ncm_model_param_get_by_name (NCM_MODEL (test->hms), "cDelta", NULL), NULL);
-  dp_box = NC_HALO_DENSITY_PROFILE (nc_halo_density_profile_nfw_new (hms_box));
-
-  nc_galaxy_halo_wl_eval_bound (test->hwl, test->smd, test->cosmo, R, 1.5, &kappa, &g_t);
-  g_assert_cmpfloat (kappa, ==, nc_wl_surface_mass_density_convergence (test->smd, dp_box, test->cosmo, R, 1.5, TEST_Z_CL, TEST_Z_CL));
-  g_assert_cmpfloat (g_t, ==, fabs (nc_wl_surface_mass_density_reduced_shear (test->smd, dp_box, test->cosmo, R, 1.5, TEST_Z_CL, TEST_Z_CL)));
-
-  ncm_model_param_set_ftype (NCM_MODEL (test->hp), NC_HALO_POSITION_RA, NCM_PARAM_TYPE_FREE);
-  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
-  g_assert_true (nc_galaxy_halo_wl_bound_holds (test->hwl));
-  g_assert_cmpfloat (nc_galaxy_halo_wl_get_radius_min (test->hwl, h_data), <, R);
-
-  ncm_model_param_set_ftype (NCM_MODEL (test->hms), NC_HALO_CM_PARAM_C_DELTA, NCM_PARAM_TYPE_FREE);
-  nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
-  g_assert_false (nc_galaxy_halo_wl_bound_holds (test->hwl));
-
-  /* A profile of another class in the mset: the corner is a copy of it */
-  {
-    NcHaloMassSummary *hms_h     = NC_HALO_MASS_SUMMARY (nc_halo_cm_param_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0));
-    NcHaloMassSummary *hms_h_box = NC_HALO_MASS_SUMMARY (nc_halo_cm_param_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0));
-    NcHaloDensityProfile *dp_h   = NC_HALO_DENSITY_PROFILE (nc_halo_density_profile_hernquist_new (hms_h));
-    NcHaloDensityProfile *dp_h_box;
-
-    ncm_model_param_set_by_name (NCM_MODEL (hms_h), "log10MDelta", 14.2, NULL);
-    ncm_model_param_set_by_name (NCM_MODEL (hms_h), "cDelta", 6.0, NULL);
-    ncm_mset_set (test->mset, NCM_MODEL (dp_h), NULL);
-    nc_galaxy_halo_wl_prepare_bound (test->hwl, test->mset);
-    g_assert_true (nc_galaxy_halo_wl_bound_ready (test->hwl));
-
-    ncm_model_param_set_by_name (NCM_MODEL (hms_h_box), "log10MDelta", ncm_model_param_get_upper_bound (NCM_MODEL (hms_h), NC_HALO_CM_PARAM_LOG10M_DELTA), NULL);
-    ncm_model_param_set_by_name (NCM_MODEL (hms_h_box), "cDelta", 6.0, NULL);
-    dp_h_box = NC_HALO_DENSITY_PROFILE (nc_halo_density_profile_hernquist_new (hms_h_box));
-
-    nc_galaxy_halo_wl_eval_bound (test->hwl, test->smd, test->cosmo, R, 1.5, &kappa, &g_t);
-    g_assert_cmpfloat (kappa, ==, nc_wl_surface_mass_density_convergence (test->smd, dp_h_box, test->cosmo, R, 1.5, TEST_Z_CL, TEST_Z_CL));
-    g_assert_cmpfloat (g_t, ==, fabs (nc_wl_surface_mass_density_reduced_shear (test->smd, dp_h_box, test->cosmo, R, 1.5, TEST_Z_CL, TEST_Z_CL)));
-
-    nc_halo_density_profile_free (dp_h_box);
-    nc_halo_density_profile_free (dp_h);
-    nc_halo_mass_summary_free (hms_h_box);
-    nc_halo_mass_summary_free (hms_h);
-  }
-
-  nc_halo_density_profile_free (dp_box);
-  nc_halo_mass_summary_free (hms_box);
 }
 

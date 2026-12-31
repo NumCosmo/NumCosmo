@@ -130,7 +130,7 @@ struct _NcGalaxyShapeFactorClass
 
   /*
    * Per-galaxy precomputation, called once per galaxy by #NcDataClusterWLFactor
-   * after the population update and the bound fields, and before any redshift
+   * after the population update and before any redshift
    * quadrature evaluates the marginal of the galaxy. The default does nothing:
    * a subclass needs this only when it caches something that depends on the
    * galaxy and on the models in @mset, which neither eval_marginal (no mset)
@@ -215,22 +215,6 @@ struct _NcGalaxyShapeFactorData
   gdouble c2;
   gdouble m;
 
-  /*
-   * The bound of the reduced shear of the galaxy over the prior box, set by
-   * nc_galaxy_halo_wl_set_shape_bound() before nc_galaxy_shape_factor_data_prepare():
-   * bound_ready, the corner of the box is set; bound_holds, only the halo center,
-   * log10MDelta and shape-population parameters are free; bound_z_cl, the cluster
-   * redshift; bound_R_min, the smallest projected radius of the galaxy over the center's
-   * prior; bound_kappa and bound_g_t, the convergence and |g_t| at the corner
-   * (bound_R_min, z_max), NaN when not evaluated. A galaxy whose bound was not set has
-   * bound_ready FALSE.
-   */
-  gboolean bound_ready;
-  gboolean bound_holds;
-  gdouble bound_z_cl;
-  gdouble bound_R_min;
-  gdouble bound_kappa;
-  gdouble bound_g_t;
   gpointer pdata;
   GDestroyNotify pdata_destroy;
   void (*pdata_read_row) (NcGalaxyShapeFactorData *data, NcGalaxyWLObs *obs, const guint i);

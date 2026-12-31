@@ -602,7 +602,6 @@ nc_galaxy_shape_factor_integrand_eval_line (NcGalaxyShapeFactorIntegrand *integ,
  * Per-galaxy prepare: calls the subclass's data_prepare with @mset and
  * @data, so that it precomputes what depends on the galaxy and on the
  * models together. Call it after nc_galaxy_shape_factor_update_data() and
- * after setting the bound fields of @data, whose values it may read, and
  * before any redshift quadrature evaluates the marginal of the galaxy.
  *
  * It is an optimization, not a precondition: a subclass that caches here
@@ -995,13 +994,6 @@ nc_galaxy_shape_factor_data_new (NcGalaxyShapeFactor *gsf, NcmMSet *mset)
   NcGalaxyShapeFactorData *data = g_new0 (NcGalaxyShapeFactorData, 1);
 
   data->coord = NC_WL_ELLIPTICITY_FRAME_CELESTIAL;
-
-  data->bound_ready = FALSE;
-  data->bound_holds = FALSE;
-  data->bound_z_cl  = GSL_NAN;
-  data->bound_R_min = GSL_NAN;
-  data->bound_kappa = GSL_NAN;
-  data->bound_g_t   = GSL_NAN;
 
   data->pdata                  = NULL;
   data->pdata_destroy          = NULL;

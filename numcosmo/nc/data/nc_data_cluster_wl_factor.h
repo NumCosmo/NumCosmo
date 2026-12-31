@@ -38,6 +38,7 @@
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_position_factor.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_redshift_factor.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_interp_range.h>
 
 G_BEGIN_DECLS
 
@@ -76,8 +77,7 @@ NcDataClusterWLIntegMethod nc_data_cluster_wl_factor_get_integ_method (NcDataClu
 guint nc_data_cluster_wl_factor_get_low_prob_count (NcDataClusterWLFactor *dcwlf);
 
 void nc_data_cluster_wl_factor_data_prepare (NcDataClusterWLFactor *dcwlf, NcmMSet *mset);
-void nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs);
-void nc_data_cluster_wl_factor_write_shape_interp_file (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs, const gchar *filename);
+guint nc_data_cluster_wl_factor_build_shape_interp (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyShapeInterpRange *range, NcGalaxyWLObsShapeInterp *si);
 void nc_data_cluster_wl_factor_write_cheb_grid (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs);
 gboolean nc_data_cluster_wl_factor_is_data_prepared (NcDataClusterWLFactor *dcwlf);
 

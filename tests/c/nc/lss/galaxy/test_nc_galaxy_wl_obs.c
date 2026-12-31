@@ -49,6 +49,8 @@ typedef struct _TestNcGalaxyWLObs
 } TestNcGalaxyWLObs;
 
 static void _test_nc_galaxy_wl_obs_assert_column_not_found_error (GError **error, const gchar *col);
+static NcGalaxyShapeInterp *_test_nc_galaxy_wl_obs_gsi_new (void);
+static NcGalaxyWLObsShapeInterp *_test_nc_galaxy_wl_obs_shape_interp_new (NcGalaxyWLObs *obs);
 static gchar *_test_nc_galaxy_wl_obs_prepare_file (NcGalaxyWLObs *obs, const gchar *dir);
 
 static void test_nc_galaxy_wl_obs_new (TestNcGalaxyWLObs *test, gconstpointer pdata);
@@ -75,6 +77,8 @@ static void test_nc_galaxy_wl_obs_shape_interp_type (void);
 static void test_nc_galaxy_wl_obs_shape_interp_type_subprocess (void);
 static void test_nc_galaxy_wl_obs_shape_interp_hash (void);
 static void test_nc_galaxy_wl_obs_shape_interp_hash_subprocess (void);
+static void test_nc_galaxy_wl_obs_shape_interp_errors (void);
+static void test_nc_galaxy_wl_obs_shape_interp_errors_subprocess (void);
 static void test_nc_galaxy_wl_obs_cheb_grid (TestNcGalaxyWLObs *test, gconstpointer pdata);
 static void test_nc_galaxy_wl_obs_cheb_grid_errors (void);
 static void test_nc_galaxy_wl_obs_cheb_grid_errors_subprocess (void);
@@ -166,6 +170,8 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/numcosmo/nc_galaxy_wl_obs/shape_interp/type/subprocess", &test_nc_galaxy_wl_obs_shape_interp_type_subprocess);
   g_test_add_func ("/numcosmo/nc_galaxy_wl_obs/shape_interp/hash", &test_nc_galaxy_wl_obs_shape_interp_hash);
   g_test_add_func ("/numcosmo/nc_galaxy_wl_obs/shape_interp/hash/subprocess", &test_nc_galaxy_wl_obs_shape_interp_hash_subprocess);
+  g_test_add_func ("/numcosmo/nc_galaxy_wl_obs/shape_interp/errors", &test_nc_galaxy_wl_obs_shape_interp_errors);
+  g_test_add_func ("/numcosmo/nc_galaxy_wl_obs/shape_interp/errors/subprocess", &test_nc_galaxy_wl_obs_shape_interp_errors_subprocess);
   g_test_add ("/numcosmo/nc_galaxy_wl_obs/cheb_grid", TestNcGalaxyWLObs, NULL,
               &test_nc_galaxy_wl_obs_new_pz,
               &test_nc_galaxy_wl_obs_cheb_grid,
@@ -203,41 +209,79 @@ _test_nc_galaxy_wl_obs_assert_column_not_found_error (GError **error, const gcha
   g_free (expected_message);
 }
 
+/* A new interpolant of a galaxy, a tensor of two variables with a domain and no panel */
+static NcGalaxyShapeInterp *
+_test_nc_galaxy_wl_obs_gsi_new (void)
+{
+  const gdouble lower[2]    = {0.0, 0.0};
+  const gdouble upper[2]    = {0.4, M_PI};
+  NcmSpectralTensor *tensor = ncm_spectral_tensor_new (2);
+  NcGalaxyShapeInterp *gsi;
+
+  ncm_spectral_tensor_set_domain (tensor, 2, lower, 2, upper);
+  gsi = nc_galaxy_shape_interp_new (tensor, 0.1, 1.0, 0.0);
+
+  ncm_spectral_tensor_free (tensor);
+
+  return gsi;
+}
+
 /*
- * Sets two interpolants and a record on obs, writes the interpolants to dir/tables.gvar and
- * sets on obs, in their place, an object backed by that file. Returns the absolute name of
- * the file.
+ * The interpolants of obs as its rows are now, in memory: one interpolant per row, a record
+ * with a NcGalaxyShapePopGauss under `shape-pop` and the data hash of the rows.
+ */
+static NcGalaxyWLObsShapeInterp *
+_test_nc_galaxy_wl_obs_shape_interp_new (NcGalaxyWLObs *obs)
+{
+  const guint len              = ncm_catalog_len (NCM_CATALOG (obs));
+  NcGalaxyWLObsShapeInterp *si = nc_galaxy_wl_obs_shape_interp_new (len);
+  NcmObjDictStr *source        = ncm_obj_dict_str_new ();
+  NcGalaxyShapePopGauss *pop   = nc_galaxy_shape_pop_gauss_new ();
+  gchar *hash                  = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
+  guint i;
+
+  for (i = 0; i < len; i++)
+  {
+    NcGalaxyShapeInterp *gsi = _test_nc_galaxy_wl_obs_gsi_new ();
+
+    nc_galaxy_wl_obs_shape_interp_set_interp (si, i, gsi, NULL);
+    nc_galaxy_shape_interp_free (gsi);
+  }
+
+  ncm_obj_dict_str_add (source, "shape-pop", G_OBJECT (pop));
+  nc_galaxy_wl_obs_shape_interp_set_source (si, source, NULL);
+  nc_galaxy_wl_obs_shape_interp_set_data_hash (si, hash, NULL);
+
+  nc_galaxy_shape_pop_gauss_free (pop);
+  ncm_obj_dict_str_unref (source);
+  g_free (hash);
+
+  return si;
+}
+
+/*
+ * Writes the interpolants of obs (_test_nc_galaxy_wl_obs_shape_interp_new()) to
+ * dir/tables.gvar and sets on obs an object backed by that file. Returns the absolute name
+ * of the file.
  */
 static gchar *
 _test_nc_galaxy_wl_obs_prepare_file (NcGalaxyWLObs *obs, const gchar *dir)
 {
-  NcmSerialize *ser          = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
-  NcmSpectralTensor *spp_0   = ncm_spectral_tensor_new (2);
-  NcmSpectralTensor *spp_3   = ncm_spectral_tensor_new (2);
-  NcmObjDictStr *source      = ncm_obj_dict_str_new ();
-  NcGalaxyShapePopGauss *pop = nc_galaxy_shape_pop_gauss_new ();
-  gchar *filename            = g_build_filename (dir, "tables.gvar", NULL);
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  gchar *filename   = g_build_filename (dir, "tables.gvar", NULL);
   NcGalaxyWLObsShapeInterp *si, *file_si;
 
-  ncm_obj_dict_str_add (source, "shape-pop", G_OBJECT (pop));
   ncm_catalog_set (NCM_CATALOG (obs), "z", 0, 0.5, NULL);
-  nc_galaxy_wl_obs_set_shape_interp (obs, 0, spp_0);
-  nc_galaxy_wl_obs_set_shape_interp (obs, 3, spp_3);
-  nc_galaxy_wl_obs_set_shape_interp_source (obs, source);
-
-  g_object_get (obs, "shape-interp", &si, NULL);
+  si = _test_nc_galaxy_wl_obs_shape_interp_new (obs);
   ncm_serialize_to_binfile (ser, G_OBJECT (si), filename);
 
-  file_si = nc_galaxy_wl_obs_shape_interp_new_from_file (filename, nc_galaxy_wl_obs_shape_interp_peek_data_hash (si),
+  file_si = nc_galaxy_wl_obs_shape_interp_new_from_file (filename, nc_galaxy_wl_obs_shape_interp_len (si),
+                                                         nc_galaxy_wl_obs_shape_interp_peek_data_hash (si),
                                                          nc_galaxy_wl_obs_shape_interp_peek_source (si));
-  g_object_set (obs, "shape-interp", file_si, NULL);
+  nc_galaxy_wl_obs_set_shape_interp (obs, file_si);
 
   nc_galaxy_wl_obs_shape_interp_free (file_si);
   nc_galaxy_wl_obs_shape_interp_free (si);
-  nc_galaxy_shape_pop_gauss_free (pop);
-  ncm_obj_dict_str_unref (source);
-  ncm_spectral_tensor_free (spp_0);
-  ncm_spectral_tensor_free (spp_3);
   ncm_serialize_free (ser);
 
   return filename;
@@ -620,34 +664,36 @@ test_nc_galaxy_wl_obs_bad_get_pz (TestNcGalaxyWLObs *test, gconstpointer pdata)
 }
 
 /*
- * The interpolants are visible only with a record and while the rows are those of the
- * record; a serialized catalog carries them, and a stale one serializes none.
+ * A catalog has the interpolant of every row or of none: the interpolants set as one object
+ * are visible while the rows are those they describe; a serialized catalog and a shallow
+ * duplicate carry them, and a stale catalog serializes none.
  */
 static void
 test_nc_galaxy_wl_obs_shape_interp (TestNcGalaxyWLObs *test, gconstpointer pdata)
 {
-  NcmSerialize *ser          = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
-  NcmSpectralTensor *spp_0   = ncm_spectral_tensor_new (2);
-  NcmSpectralTensor *spp_3   = ncm_spectral_tensor_new (2);
-  NcmObjDictStr *source      = ncm_obj_dict_str_new ();
-  NcGalaxyShapePopGauss *pop = nc_galaxy_shape_pop_gauss_new ();
-  NcGalaxyWLObsShapeInterp *prop;
-  NcGalaxyWLObs *obs_dup;
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  const guint len   = ncm_catalog_len (NCM_CATALOG (test->obs));
+  NcGalaxyWLObsShapeInterp *si, *prop;
+  NcGalaxyWLObs *obs_dup, *obs_shallow;
+  NcGalaxyShapeInterp *gsi_0;
   GVariant *obs_ser;
+  gchar *hash;
+  guint i;
 
-  ncm_obj_dict_str_add (source, "shape-pop", G_OBJECT (pop));
   ncm_catalog_set (NCM_CATALOG (test->obs), "z", 0, 0.5, NULL);
-
-  nc_galaxy_wl_obs_set_shape_interp (test->obs, 0, spp_0);
-  nc_galaxy_wl_obs_set_shape_interp (test->obs, 3, spp_3);
   g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0));
   g_assert_null (nc_galaxy_wl_obs_peek_shape_interp_source (test->obs));
 
-  nc_galaxy_wl_obs_set_shape_interp_source (test->obs, source);
-  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0) == spp_0);
-  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 3) == spp_3);
-  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 1));
-  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp_source (test->obs) == source);
+  si    = _test_nc_galaxy_wl_obs_shape_interp_new (test->obs);
+  gsi_0 = nc_galaxy_wl_obs_shape_interp_peek_interp (si, 0, NULL);
+  nc_galaxy_wl_obs_set_shape_interp (test->obs, si);
+
+  for (i = 0; i < len; i++)
+    g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, i) == nc_galaxy_wl_obs_shape_interp_peek_interp (si, i, NULL));
+
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (gsi_0));
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (test->obs, len));
+  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp_source (test->obs) == nc_galaxy_wl_obs_shape_interp_peek_source (si));
 
   /* The round trip keeps the interpolants and the record */
   obs_ser = ncm_serialize_to_variant (ser, G_OBJECT (test->obs));
@@ -657,16 +703,22 @@ test_nc_galaxy_wl_obs_shape_interp (TestNcGalaxyWLObs *test, gconstpointer pdata
   ncm_serialize_reset (ser, FALSE);
 
   g_assert_cmpfloat (ncm_catalog_get (NCM_CATALOG (obs_dup), "z", 0, NULL), ==, 0.5);
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, 0)));
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, 3)));
-  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, 1));
+
+  for (i = 0; i < len; i++)
+    g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, i)));
+
   g_assert_true (NC_IS_GALAXY_SHAPE_POP_GAUSS (ncm_obj_dict_str_peek (nc_galaxy_wl_obs_peek_shape_interp_source (obs_dup), "shape-pop")));
+
+  /* A shallow duplicate shares the interpolants */
+  obs_shallow = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (test->obs)));
+  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (obs_shallow, 0) == gsi_0);
+  nc_galaxy_wl_obs_free (obs_shallow);
 
   /* A change of the rows makes them stale, in both catalogs independently */
   ncm_catalog_set (NCM_CATALOG (obs_dup), "z", 1, 1.0, NULL);
   g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, 0));
   g_assert_null (nc_galaxy_wl_obs_peek_shape_interp_source (obs_dup));
-  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0) == spp_0);
+  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0) == gsi_0);
 
   g_object_get (obs_dup, "shape-interp", &prop, NULL);
   g_assert_null (prop);
@@ -682,34 +734,41 @@ test_nc_galaxy_wl_obs_shape_interp (TestNcGalaxyWLObs *test, gconstpointer pdata
   g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, 0));
   g_assert_null (nc_galaxy_wl_obs_peek_shape_interp_source (obs_dup));
 
-  /* A new record makes the current rows the described ones */
+  /* The interpolants set again with the data hash of the changed rows describe them */
   ncm_catalog_set (NCM_CATALOG (test->obs), "z", 2, 2.0, NULL);
   g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0));
-  nc_galaxy_wl_obs_set_shape_interp_source (test->obs, source);
-  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0) == spp_0);
+  hash = ncm_catalog_get_data_hash (NCM_CATALOG (test->obs));
+  nc_galaxy_wl_obs_shape_interp_set_data_hash (si, hash, NULL);
+  nc_galaxy_wl_obs_set_shape_interp (test->obs, si);
+  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0) == gsi_0);
+
+  /* Without them the catalog has no interpolant */
+  nc_galaxy_wl_obs_set_shape_interp (test->obs, NULL);
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0));
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp_source (test->obs));
 
   nc_galaxy_wl_obs_free (obs_dup);
-  nc_galaxy_shape_pop_gauss_free (pop);
-  ncm_obj_dict_str_unref (source);
-  ncm_spectral_tensor_free (spp_0);
-  ncm_spectral_tensor_free (spp_3);
+  NCM_TEST_FREE (nc_galaxy_wl_obs_shape_interp_free, si);
   ncm_serialize_free (ser);
+  g_free (hash);
 }
 
 /*
  * A catalog whose interpolants are backed by a file: they are read at the first use. Written
  * into a file of the same directory, the catalog carries the bare name of the interpolants
- * file and the record, not the interpolants, and reads back with the same interpolants; a
- * copy made without a file carries the absolute name; a change of the rows makes the
- * interpolants stale; setting an interpolant reads the file and keeps them in memory.
+ * file, their number and the record, not the interpolants, and reads back with the same
+ * interpolants; a copy made without a file carries the absolute name; a change of the rows
+ * makes the interpolants stale; setting an interpolant on the object reads the file and
+ * keeps them in memory.
  */
 static void
 test_nc_galaxy_wl_obs_shape_interp_file (TestNcGalaxyWLObs *test, gconstpointer pdata)
 {
-  NcmSerialize *ser     = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
-  NcmSpectralTensor *st = ncm_spectral_tensor_new (2);
-  GError *error         = NULL;
-  gchar *dir            = g_dir_make_tmp ("nc_galaxy_wl_obs_XXXXXX", &error);
+  NcmSerialize *ser        = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcGalaxyShapeInterp *gsi = _test_nc_galaxy_wl_obs_gsi_new ();
+  const guint n_rows       = ncm_catalog_len (NCM_CATALOG (test->obs));
+  GError *error            = NULL;
+  gchar *dir               = g_dir_make_tmp ("nc_galaxy_wl_obs_XXXXXX", &error);
   gchar *tables, *catalog, *data;
   NcGalaxyWLObsShapeInterp *si;
   NcGalaxyWLObs *obs_file, *obs_dup;
@@ -720,11 +779,12 @@ test_nc_galaxy_wl_obs_shape_interp_file (TestNcGalaxyWLObs *test, gconstpointer 
   tables  = _test_nc_galaxy_wl_obs_prepare_file (test->obs, dir);
   catalog = g_build_filename (dir, "catalog.gvar", NULL);
 
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0)));
-  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 1));
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0)));
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (test->obs, n_rows - 1)));
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (test->obs, n_rows));
   g_assert_true (NC_IS_GALAXY_SHAPE_POP_GAUSS (ncm_obj_dict_str_peek (nc_galaxy_wl_obs_peek_shape_interp_source (test->obs), "shape-pop")));
 
-  /* Written next to the interpolants file: the bare name and the record, no interpolants */
+  /* Written next to the interpolants file: the bare name, the number and the record, no interpolants */
   ncm_serialize_to_binfile (ser, G_OBJECT (test->obs), catalog);
   ncm_serialize_reset (ser, TRUE);
   g_assert_true (g_file_get_contents (catalog, &data, &len, &error));
@@ -737,6 +797,9 @@ test_nc_galaxy_wl_obs_shape_interp_file (TestNcGalaxyWLObs *test, gconstpointer 
   g_assert_cmpstr (g_variant_get_string (name, NULL), ==, "tables.gvar");
   val = g_variant_lookup_value (si_props, "interp", NULL);
   g_assert_null (val);
+  val = g_variant_lookup_value (si_props, "len", G_VARIANT_TYPE_UINT32);
+  g_assert_cmpuint (g_variant_get_uint32 (val), ==, n_rows);
+  g_variant_unref (val);
   val = g_variant_lookup_value (si_props, "source", NULL);
   g_assert_nonnull (val);
   g_variant_unref (val);
@@ -747,7 +810,7 @@ test_nc_galaxy_wl_obs_shape_interp_file (TestNcGalaxyWLObs *test, gconstpointer 
   g_object_get (obs_file, "shape-interp", &si, NULL);
   g_assert_cmpstr (nc_galaxy_wl_obs_shape_interp_peek_filename (si), ==, tables);
   nc_galaxy_wl_obs_shape_interp_free (si);
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (nc_galaxy_wl_obs_peek_shape_interp (obs_file, 3)));
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (obs_file, 3)));
 
   /* A copy made without a file carries the absolute name */
   obs_dup = NC_GALAXY_WL_OBS (ncm_serialize_dup_obj (ser, G_OBJECT (obs_file)));
@@ -755,7 +818,7 @@ test_nc_galaxy_wl_obs_shape_interp_file (TestNcGalaxyWLObs *test, gconstpointer 
   g_object_get (obs_dup, "shape-interp", &si, NULL);
   g_assert_cmpstr (nc_galaxy_wl_obs_shape_interp_peek_filename (si), ==, tables);
   nc_galaxy_wl_obs_shape_interp_free (si);
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, 0)));
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (obs_dup, 0)));
 
   /* A change of the rows makes the interpolants stale */
   ncm_catalog_set (NCM_CATALOG (obs_dup), "z", 1, 1.0, NULL);
@@ -764,12 +827,12 @@ test_nc_galaxy_wl_obs_shape_interp_file (TestNcGalaxyWLObs *test, gconstpointer 
   g_object_get (obs_dup, "shape-interp", &si, NULL);
   g_assert_null (si);
 
-  /* Setting an interpolant reads the file and keeps the interpolants in memory */
-  nc_galaxy_wl_obs_set_shape_interp (obs_file, 5, st);
+  /* Setting an interpolant on the object reads the file and keeps the interpolants in memory */
   g_object_get (obs_file, "shape-interp", &si, NULL);
+  nc_galaxy_wl_obs_shape_interp_set_interp (si, 5, gsi, NULL);
   g_assert_null (nc_galaxy_wl_obs_shape_interp_peek_filename (si));
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (nc_galaxy_wl_obs_shape_interp_peek_interp (si, 0, NULL)));
-  g_assert_true (nc_galaxy_wl_obs_shape_interp_peek_interp (si, 5, NULL) == st);
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_shape_interp_peek_interp (si, 0, NULL)));
+  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (obs_file, 5) == gsi);
   nc_galaxy_wl_obs_shape_interp_free (si);
 
   g_assert_cmpint (g_remove (tables), ==, 0);
@@ -783,7 +846,7 @@ test_nc_galaxy_wl_obs_shape_interp_file (TestNcGalaxyWLObs *test, gconstpointer 
   g_variant_unref (var);
   nc_galaxy_wl_obs_free (obs_dup);
   nc_galaxy_wl_obs_free (obs_file);
-  ncm_spectral_tensor_free (st);
+  nc_galaxy_shape_interp_free (gsi);
   ncm_serialize_free (ser);
   g_free (catalog);
   g_free (tables);
@@ -875,7 +938,7 @@ test_nc_galaxy_wl_obs_pz_spline_subprocess (void)
 }
 
 /*
- * An interpolant property holding an object that is not a NcmSpectralTensor: reading the
+ * An array of interpolants holding an object that is not a NcGalaxyShapeInterp: reading the
  * interpolant aborts with a message that names the row and the type.
  */
 static void
@@ -883,21 +946,20 @@ test_nc_galaxy_wl_obs_shape_interp_type (void)
 {
   g_test_trap_subprocess ("/numcosmo/nc_galaxy_wl_obs/shape_interp/type/subprocess", 0, 0);
   g_test_trap_assert_failed ();
-  g_test_trap_assert_stderr ("*the interpolant of row 2 is a NcmVector, not a NcmSpectralTensor*");
+  g_test_trap_assert_stderr ("*the interpolant of row 2 is a NcmVector, not a NcGalaxyShapeInterp*");
 }
 
 static void
 test_nc_galaxy_wl_obs_shape_interp_type_subprocess (void)
 {
   GStrv col_names       = g_strsplit ("ra dec", " ", -1);
-  NcmObjDictInt *interp = ncm_obj_dict_int_new ();
+  NcmObjArray *interp   = ncm_obj_array_new ();
   NcmObjDictStr *source = ncm_obj_dict_str_new ();
   NcmVector *v          = ncm_vector_new (1);
   NcGalaxyWLObsShapeInterp *si;
   NcGalaxyWLObs *obs;
-
-  ncm_obj_dict_int_add (interp, 2, G_OBJECT (v));
-  si = g_object_new (NC_TYPE_GALAXY_WL_OBS_SHAPE_INTERP, "interp", interp, NULL);
+  gchar *hash;
+  guint i;
 
   obs = g_object_new (NC_TYPE_GALAXY_WL_OBS,
                       "ellip-conv", NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET,
@@ -905,9 +967,14 @@ test_nc_galaxy_wl_obs_shape_interp_type_subprocess (void)
                       "coord", NC_GALAXY_WL_OBS_COORD_CELESTIAL,
                       "len", 10,
                       NULL);
+  hash = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
 
-  g_object_set (obs, "shape-interp", si, NULL);
-  nc_galaxy_wl_obs_set_shape_interp_source (obs, source);
+  for (i = 0; i < 10; i++)
+    ncm_obj_array_add (interp, (i == 2) ? G_OBJECT (v) : G_OBJECT (_test_nc_galaxy_wl_obs_gsi_new ()));
+
+  si = g_object_new (NC_TYPE_GALAXY_WL_OBS_SHAPE_INTERP, "interp", interp, "source", source, "data-hash", hash, NULL);
+
+  nc_galaxy_wl_obs_set_shape_interp (obs, si);
   nc_galaxy_wl_obs_peek_shape_interp (obs, 2);
 }
 
@@ -957,6 +1024,70 @@ test_nc_galaxy_wl_obs_shape_interp_hash_subprocess (void)
 
   ncm_catalog_set (NCM_CATALOG (obs), "z", 1, 1.0, NULL);
   nc_galaxy_wl_obs_peek_shape_interp (obs, 0);
+}
+
+/*
+ * The catalog does not accept interpolants that are not those of every one of its rows: an
+ * object with another number of entries, with an empty entry, without a record or with
+ * another data hash aborts when it is set, and one received through the property aborts at
+ * its first use.
+ */
+static void
+test_nc_galaxy_wl_obs_shape_interp_errors (void)
+{
+  const gchar *cases[][2] = {
+    {"len",      "*nc_galaxy_wl_obs: the interpolants have 4 entries, the catalog 5 rows*"},
+    {"empty",    "*nc_galaxy_wl_obs: the interpolants are not complete: row 2 has no interpolant (4 of 5 rows have one)*"},
+    {"source",   "*nc_galaxy_wl_obs: the interpolants have no record of what built them*"},
+    {"hash",     "*the interpolants describe the rows of data hash other, not these rows of data hash *"},
+    {"prop_len", "*nc_galaxy_wl_obs: the interpolants have 4 entries, the catalog 5 rows*"},
+  };
+  guint i;
+
+  for (i = 0; i < G_N_ELEMENTS (cases); i++)
+  {
+    g_setenv (TEST_NC_GALAXY_WL_OBS_FILE_ENV, cases[i][0], TRUE);
+    g_test_trap_subprocess ("/numcosmo/nc_galaxy_wl_obs/shape_interp/errors/subprocess", 0, 0);
+    g_test_trap_assert_failed ();
+    g_test_trap_assert_stderr (cases[i][1]);
+  }
+
+  g_unsetenv (TEST_NC_GALAXY_WL_OBS_FILE_ENV);
+}
+
+static void
+test_nc_galaxy_wl_obs_shape_interp_errors_subprocess (void)
+{
+  const gchar *which           = g_getenv (TEST_NC_GALAXY_WL_OBS_FILE_ENV);
+  const gboolean bad_len       = (g_strcmp0 (which, "len") == 0) || (g_strcmp0 (which, "prop_len") == 0);
+  const guint len              = bad_len ? 4 : 5;
+  GStrv col_names              = g_strsplit ("ra dec z", " ", -1);
+  NcGalaxyWLObs *obs           = nc_galaxy_wl_obs_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET, NC_GALAXY_WL_OBS_COORD_CELESTIAL, 5, col_names, test_double_cols, g_strv_length (col_names));
+  NcGalaxyWLObsShapeInterp *si = nc_galaxy_wl_obs_shape_interp_new (len);
+  NcmObjDictStr *source        = ncm_obj_dict_str_new ();
+  gchar *hash                  = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
+  guint i;
+
+  for (i = 0; i < len; i++)
+  {
+    if ((i != 2) || (g_strcmp0 (which, "empty") != 0))
+      nc_galaxy_wl_obs_shape_interp_set_interp (si, i, _test_nc_galaxy_wl_obs_gsi_new (), NULL);
+  }
+
+  if (g_strcmp0 (which, "source") != 0)
+    nc_galaxy_wl_obs_shape_interp_set_source (si, source, NULL);
+
+  nc_galaxy_wl_obs_shape_interp_set_data_hash (si, (g_strcmp0 (which, "hash") == 0) ? "other" : hash, NULL);
+
+  if (g_strcmp0 (which, "prop_len") == 0)
+  {
+    g_object_set (obs, "shape-interp", si, NULL);
+    nc_galaxy_wl_obs_peek_shape_interp (obs, 0);
+  }
+  else
+  {
+    nc_galaxy_wl_obs_set_shape_interp (obs, si);
+  }
 }
 
 /* A grid of @obs as its rows are now: two weights and two redshift values per galaxy. */
