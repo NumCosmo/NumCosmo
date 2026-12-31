@@ -10604,6 +10604,86 @@ class GalaxyShapeFactorWtGClass(GObject.GPointer):
 
     parent_class: GalaxyShapeFactorClass = ...
 
+class GalaxyShapeInterp(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterp(**properties)
+        new(tensor:NumCosmoMath.SpectralTensor, center:float, frame_cos:float, frame_sin:float) -> NumCosmo.GalaxyShapeInterp
+
+    Object NcGalaxyShapeInterp
+
+    Properties from NcGalaxyShapeInterp:
+      tensor -> NcmSpectralTensor: Tensor
+        Table of ln P in (rho, psi) and the population variables
+      center -> gdouble: Center
+        Center of the coordinates of the shear
+      frame-cos -> gdouble: Frame cosine
+        Cosine of the phase of the observed ellipticity
+      frame-sin -> gdouble: Frame sine
+        Sine of the phase of the observed ellipticity
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        center: float
+        frame_cos: float
+        frame_sin: float
+        tensor: NumCosmoMath.SpectralTensor
+
+    props: Props = ...
+    def __init__(
+        self,
+        center: float = ...,
+        frame_cos: float = ...,
+        frame_sin: float = ...,
+        tensor: NumCosmoMath.SpectralTensor = ...,
+    ) -> None: ...
+    @staticmethod
+    def clear(gsi: GalaxyShapeInterp) -> None: ...
+    def eval(
+        self,
+        g_1: float,
+        g_2: float,
+        pop: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]] = None,
+    ) -> float: ...
+    def eval_array(
+        self,
+        g: typing.Sequence[float] | npt.NDArray[np.float64],
+        pop: typing.Sequence[float] | npt.NDArray[np.float64],
+        work: typing.Sequence[float] | npt.NDArray[np.float64],
+    ) -> list[float]: ...
+    def free(self) -> None: ...
+    def get_g_max(self) -> float: ...
+    def get_n_pop(self) -> int: ...
+    def get_pop_range(self, i: int) -> typing.Tuple[float, float]: ...
+    def in_range(self, g_1: float, g_2: float) -> bool: ...
+    @classmethod
+    def new(
+        cls,
+        tensor: NumCosmoMath.SpectralTensor,
+        center: float,
+        frame_cos: float,
+        frame_sin: float,
+    ) -> GalaxyShapeInterp: ...
+    def peek_tensor(self) -> NumCosmoMath.SpectralTensor: ...
+    def ref(self) -> GalaxyShapeInterp: ...
+
+class GalaxyShapeInterpClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
+
 class GalaxyShapePop(NumCosmoMath.Model):
     r"""
     :Constructors:

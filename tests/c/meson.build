@@ -885,6 +885,10 @@ galaxy_tests = [
         'sources': ['nc/lss/galaxy/test_nc_galaxy_wl_obs_shape_interp.c'],
     },
     {
+        'name': 'nc_galaxy_shape_interp',
+        'sources': ['nc/lss/galaxy/test_nc_galaxy_shape_interp.c'],
+    },
+    {
         'name': 'nc_galaxy_wl_obs_cheb_grid',
         'sources': ['nc/lss/galaxy/test_nc_galaxy_wl_obs_cheb_grid.c'],
     },

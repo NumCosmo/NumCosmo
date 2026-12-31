@@ -214,6 +214,7 @@
 #include "nc/lss/wl/nc_reduced_shear_cluster_mass.h"
 #include "nc/lss/wl/nc_reduced_shear_calib.h"
 #include "nc/lss/wl/nc_reduced_shear_calib_wtg.h"
+#include "nc/lss/galaxy/nc_galaxy_shape_interp.h"
 #include "nc/lss/galaxy/nc_galaxy_wl_obs.h"
 #include "nc/lss/galaxy/nc_galaxy_wl_obs_shape_interp.h"
 #include "nc/lss/galaxy/nc_galaxy_wl_obs_cheb_grid.h"
@@ -1072,6 +1073,7 @@ ncm_cfg_register_objects (void)
   ncm_cfg_register_obj (NC_TYPE_REDUCED_SHEAR_CALIB);
   ncm_cfg_register_obj (NC_TYPE_REDUCED_SHEAR_CALIB_WTG);
 
+  ncm_cfg_register_obj (NC_TYPE_GALAXY_SHAPE_INTERP);
   ncm_cfg_register_obj (NC_TYPE_GALAXY_WL_OBS);
   ncm_cfg_register_obj (NC_TYPE_GALAXY_WL_OBS_SHAPE_INTERP);
   ncm_cfg_register_obj (NC_TYPE_GALAXY_WL_OBS_CHEB_GRID);

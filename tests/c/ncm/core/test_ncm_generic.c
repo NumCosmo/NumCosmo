@@ -139,6 +139,7 @@ void test_nc_galaxy_redshift_factor_spline_basic (void);
 void test_nc_galaxy_redshift_binning_basic (void);
 void test_nc_galaxy_redshift_pop_basic (void);
 void test_nc_galaxy_shape_factor_basic (void);
+void test_nc_galaxy_shape_interp_basic (void);
 void test_nc_galaxy_shape_factor_intrinsic_basic (void);
 void test_nc_galaxy_shear_scatter_basic (void);
 void test_nc_galaxy_shape_factor_wtg_basic (void);
@@ -261,6 +262,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/galaxy/redshift_binning/basic", test_nc_galaxy_redshift_binning_basic);
   g_test_add_func ("/nc/galaxy/redshift_pop/basic", test_nc_galaxy_redshift_pop_basic);
   g_test_add_func ("/nc/galaxy/shape_factor/basic", test_nc_galaxy_shape_factor_basic);
+  g_test_add_func ("/nc/galaxy/shape_interp/basic", test_nc_galaxy_shape_interp_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_intrinsic/basic", test_nc_galaxy_shape_factor_intrinsic_basic);
   g_test_add_func ("/nc/galaxy/shear_scatter/basic", test_nc_galaxy_shear_scatter_basic);
   g_test_add_func ("/nc/galaxy/shape_factor_wtg/basic", test_nc_galaxy_shape_factor_wtg_basic);
@@ -2201,6 +2203,32 @@ test_nc_galaxy_shape_factor_basic (void)
   g_assert_true (NC_IS_GALAXY_SHAPE_FACTOR (gsf));
 
   NCM_TEST_FREE (nc_galaxy_shape_factor_free, gsf);
+}
+
+void
+test_nc_galaxy_shape_interp_basic (void)
+{
+  const gdouble lower[2]    = {0.0, 0.0};
+  const gdouble upper[2]    = {0.5, M_PI};
+  NcmSpectralTensor *tensor = ncm_spectral_tensor_new (2);
+  NcGalaxyShapeInterp *gsi;
+  NcGalaxyShapeInterp *gsi2;
+
+  ncm_spectral_tensor_set_domain (tensor, 2, lower, 2, upper);
+  gsi = nc_galaxy_shape_interp_new (tensor, 0.1, 1.0, 0.0);
+
+  g_assert_true (gsi != NULL);
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (gsi));
+  g_assert_true (nc_galaxy_shape_interp_peek_tensor (gsi) == tensor);
+
+  gsi2 = nc_galaxy_shape_interp_ref (gsi);
+  nc_galaxy_shape_interp_clear (&gsi2);
+  g_assert_true (gsi2 == NULL);
+
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (gsi));
+
+  NCM_TEST_FREE (nc_galaxy_shape_interp_free, gsi);
+  NCM_TEST_FREE (ncm_spectral_tensor_free, tensor);
 }
 
 void
