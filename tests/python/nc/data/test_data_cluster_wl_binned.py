@@ -513,6 +513,12 @@ def test_empty_and_foreground_bins_are_dropped():
     members = binned.peek_members()
     rows = [members.get_int("row", j) for j in range(members.len())]
     assert all(z[r] > Z_CL and not (1.0 <= gal["radius"][r] < 2.0) for r in rows)
+    # The bin of a member is its bin in the returned profile
+    bins = [members.get_int("bin", j) for j in range(members.len())]
+    r_lo, r_hi = _col(binned, "r_lo"), _col(binned, "r_hi")
+    assert set(bins) == {0, 1, 2}
+    for r, b in zip(rows, bins):
+        assert r_lo[b] <= gal["radius"][r] < r_hi[b]
 
 
 def test_binned_gen_edges():
@@ -596,18 +602,8 @@ def test_mask_selects_rows():
     obs, _ = _build_catalog(mset, n=300, noise=0.2)
     rng = np.random.default_rng(5)
     mask = (rng.uniform(size=obs.len()) < 0.6).tolist()
-    cols = list(obs.peek_columns())
-    kept = [i for i in range(obs.len()) if mask[i]]
-    sub = Nc.GalaxyWLObs.new(
-        obs.get_ellip_conv(),
-        obs.get_coord(),
-        len(kept),
-        cols,
-        [Ncm.CatalogColType.DOUBLE] * len(cols),
-    )
-    for j, i in enumerate(kept):
-        for col in cols:
-            sub.set(col, j, obs.get(col, i))
+    sub = obs.new_from_rows(mask)
+    assert isinstance(sub, Nc.GalaxyWLObs)
 
     est = Nc.GalaxyWLBinnedEstimatorDeltaSigma.new()
     full = est.build(mset, obs, EDGES.tolist())

@@ -53,6 +53,10 @@
  *
  * The profile returned by ncm_catalog_shallow_dup() shares the covariance, the source catalog
  * and the members catalog, and has the same cluster redshift and estimator name.
+ *
+ * The profile returned by ncm_catalog_new_from_rows() has the kept bins with their block of the
+ * covariance, the cluster redshift and the estimator name. It has neither the source catalog
+ * nor the members catalog, whose bin indices are those of its source.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -198,17 +202,60 @@ _nc_galaxy_wl_obs_binned_shallow_dup (NcmCatalog *catalog)
   return cat;
 }
 
+static NcmCatalog *
+_nc_galaxy_wl_obs_binned_new_from_rows (NcmCatalog *catalog, GArray *keep, GError **error)
+{
+  NcGalaxyWLObsBinned *binned = NC_GALAXY_WL_OBS_BINNED (catalog);
+  NcmCatalog *cat             = NCM_CATALOG_CLASS (nc_galaxy_wl_obs_binned_parent_class)->new_from_rows (catalog, keep, error);
+  NcGalaxyWLObsBinned *sub;
+
+  if (cat == NULL)
+    return NULL;
+
+  sub = NC_GALAXY_WL_OBS_BINNED (cat);
+
+  nc_galaxy_wl_obs_binned_set_z_cluster (sub, binned->z_cluster);
+  nc_galaxy_wl_obs_binned_set_estimator (sub, binned->estimator);
+
+  if (binned->cov != NULL)
+  {
+    const guint n_kept = ncm_catalog_len (cat);
+    NcmMatrix *cov     = ncm_matrix_new (n_kept, n_kept);
+    guint i, j, ki, kj;
+
+    for (i = 0, ki = 0; i < keep->len; i++)
+    {
+      if (!g_array_index (keep, gboolean, i))
+        continue;
+
+      for (j = 0, kj = 0; j < keep->len; j++)
+      {
+        if (g_array_index (keep, gboolean, j))
+          ncm_matrix_set (cov, ki, kj++, ncm_matrix_get (binned->cov, i, j));
+      }
+
+      ki++;
+    }
+
+    nc_galaxy_wl_obs_binned_set_cov (sub, cov);
+    ncm_matrix_free (cov);
+  }
+
+  return cat;
+}
+
 static void
 nc_galaxy_wl_obs_binned_class_init (NcGalaxyWLObsBinnedClass *klass)
 {
   GObjectClass *object_class     = G_OBJECT_CLASS (klass);
   NcmCatalogClass *catalog_class = NCM_CATALOG_CLASS (klass);
 
-  object_class->set_property = &_nc_galaxy_wl_obs_binned_set_property;
-  object_class->get_property = &_nc_galaxy_wl_obs_binned_get_property;
-  object_class->dispose      = &_nc_galaxy_wl_obs_binned_dispose;
-  object_class->finalize     = &_nc_galaxy_wl_obs_binned_finalize;
-  catalog_class->shallow_dup = &_nc_galaxy_wl_obs_binned_shallow_dup;
+  object_class->set_property   = &_nc_galaxy_wl_obs_binned_set_property;
+  object_class->get_property   = &_nc_galaxy_wl_obs_binned_get_property;
+  object_class->dispose        = &_nc_galaxy_wl_obs_binned_dispose;
+  object_class->finalize       = &_nc_galaxy_wl_obs_binned_finalize;
+  catalog_class->shallow_dup   = &_nc_galaxy_wl_obs_binned_shallow_dup;
+  catalog_class->new_from_rows = &_nc_galaxy_wl_obs_binned_new_from_rows;
 
   /**
    * NcGalaxyWLObsBinned:cov:

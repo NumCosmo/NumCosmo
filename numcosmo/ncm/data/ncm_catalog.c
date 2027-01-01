@@ -49,6 +49,10 @@
  * intentionally not handled here and are left to specialized subclasses or future
  * additive extensions.
  *
+ * ncm_catalog_new_from_rows() makes a catalog of chosen rows of another, with a copy of their
+ * values. A subclass with state of its own overrides both virtual methods, calls the one of
+ * its parent and sets that state in the catalog returned.
+ *
  * This is a pure data container with no cosmological content. It is unrelated to
  * #NcmMSetCatalog, which stores Monte Carlo chains.
  *
@@ -149,6 +153,7 @@ static void _ncm_catalog_set_data (NcmCatalog *catalog, NcmMatrix *data);
 static void _ncm_catalog_set_col_data (NcmCatalog *catalog, GVariant *var);
 static GVariant *_ncm_catalog_col_data_to_variant (NcmCatalog *catalog);
 static NcmCatalog *_ncm_catalog_shallow_dup (NcmCatalog *catalog);
+static NcmCatalog *_ncm_catalog_new_from_rows (NcmCatalog *catalog, GArray *keep, GError **error);
 
 static void
 _ncm_catalog_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
@@ -349,6 +354,7 @@ ncm_catalog_class_init (NcmCatalogClass *klass)
   object_class->constructed  = &_ncm_catalog_constructed;
   object_class->dispose      = &_ncm_catalog_dispose;
   klass->shallow_dup         = &_ncm_catalog_shallow_dup;
+  klass->new_from_rows       = &_ncm_catalog_new_from_rows;
 
   /**
    * NcmCatalog:data:
@@ -621,6 +627,67 @@ _ncm_catalog_shallow_dup (NcmCatalog *catalog)
   return dup;
 }
 
+/* The columns and the metadata of ncm_catalog_new_from_rows() */
+static NcmCatalog *
+_ncm_catalog_new_from_rows (NcmCatalog *catalog, GArray *keep, GError **error)
+{
+  NcmCatalogPrivate * const self = ncm_catalog_get_instance_private (catalog);
+  NcmCatalogPrivate *sself;
+  NcmCatalog *sub;
+  GVariant *types;
+  guint n_keep = 0;
+  guint i, j, k;
+
+  if (keep->len != self->len)
+  {
+    ncm_util_set_or_call_error (error, NCM_CATALOG_ERROR, NCM_CATALOG_ERROR_ROW_OUT_OF_RANGE,
+                                "ncm_catalog_new_from_rows: %u entries for the %u rows of the catalog.",
+                                keep->len, self->len);
+
+    return NULL;
+  }
+
+  for (i = 0; i < self->len; i++)
+    n_keep += g_array_index (keep, gboolean, i) ? 1 : 0;
+
+  types = ncm_cfg_array_to_variant (self->col_types, G_VARIANT_TYPE ("u"));
+  sub   = g_object_new (G_OBJECT_TYPE (catalog),
+                        "columns", self->columns,
+                        "col-types", types,
+                        "len", n_keep,
+                        "meta", self->meta,
+                        NULL);
+  sself = ncm_catalog_get_instance_private (sub);
+
+  for (i = 0, k = 0; i < self->len; i++)
+  {
+    if (!g_array_index (keep, gboolean, i))
+      continue;
+
+    if (self->n_double > 0)
+      memcpy (ncm_matrix_ptr (sself->data, k, 0), ncm_matrix_ptr (self->data, i, 0), sizeof (gdouble) * self->n_double);
+
+    for (j = 0; j < self->ncols; j++)
+    {
+      GArray *a = g_ptr_array_index (self->col_data, j);
+
+      if (a != NULL)
+      {
+        const guint size = g_array_get_element_size (a);
+        GArray *sa       = g_ptr_array_index (sself->col_data, j);
+
+        memcpy (sa->data + (gsize) k * size, a->data + (gsize) i * size, size);
+      }
+    }
+
+    k++;
+  }
+
+  g_variant_unref (types);
+
+  return sub;
+}
+
 /**
  * ncm_catalog_shallow_dup: (virtual shallow_dup)
  * @catalog: a #NcmCatalog
@@ -637,6 +704,26 @@ NcmCatalog *
 ncm_catalog_shallow_dup (NcmCatalog *catalog)
 {
   return NCM_CATALOG_GET_CLASS (catalog)->shallow_dup (catalog);
+}
+
+/**
+ * ncm_catalog_new_from_rows: (virtual new_from_rows)
+ * @catalog: a #NcmCatalog
+ * @keep: (element-type gboolean): one entry per row, %TRUE for the rows of the new catalog
+ * @error: a #GError for error reporting
+ *
+ * Creates a catalog of the same type and columns with the rows of @catalog whose entry of
+ * @keep is %TRUE, in their order. The values of every column are copied and the metadata
+ * object (ncm_catalog_peek_meta()) is shared. The documentation of a subclass with state of
+ * its own describes that state in the new catalog. A @keep without a %TRUE entry gives a
+ * catalog without rows. A length of @keep other than ncm_catalog_len() sets @error.
+ *
+ * Returns: (transfer full) (nullable): the new #NcmCatalog, or %NULL on error.
+ */
+NcmCatalog *
+ncm_catalog_new_from_rows (NcmCatalog *catalog, GArray *keep, GError **error)
+{
+  return NCM_CATALOG_GET_CLASS (catalog)->new_from_rows (catalog, keep, error);
 }
 
 /**

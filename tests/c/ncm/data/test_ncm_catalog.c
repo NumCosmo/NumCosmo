@@ -69,6 +69,7 @@ void test_ncm_catalog_key_saved (TestNcmCatalog *test, gconstpointer pdata);
 void test_ncm_catalog_errors (void);
 void test_ncm_catalog_double_separate (void);
 void test_ncm_catalog_shallow_dup (void);
+void test_ncm_catalog_new_from_rows (void);
 void test_ncm_catalog_errors_subprocess (void);
 
 gint
@@ -160,6 +161,7 @@ main (gint argc, gchar *argv[])
               &test_ncm_catalog_free);
   g_test_add_func ("/ncm/catalog/double_separate", &test_ncm_catalog_double_separate);
   g_test_add_func ("/ncm/catalog/shallow_dup", &test_ncm_catalog_shallow_dup);
+  g_test_add_func ("/ncm/catalog/new_from_rows", &test_ncm_catalog_new_from_rows);
 
   g_test_run ();
 
@@ -1075,6 +1077,124 @@ test_ncm_catalog_shallow_dup (void)
   g_assert_cmpfloat (ncm_catalog_get (src, "w", 1, NULL), ==, 4.0);
 
   ncm_catalog_free (copy);
+  ncm_catalog_free (src);
+}
+
+/* ncm_catalog_new_from_rows() on a catalog with a column of each type and metadata */
+void
+test_ncm_catalog_new_from_rows (void)
+{
+  const gchar *strv[]             = {"ra", "dec", "id", "w", "flag", NULL};
+  const NcmCatalogColType types[] = {
+    NCM_CATALOG_COL_TYPE_DOUBLE, NCM_CATALOG_COL_TYPE_DOUBLE,
+    NCM_CATALOG_COL_TYPE_INT, NCM_CATALOG_COL_TYPE_DOUBLE_SEPARATE, NCM_CATALOG_COL_TYPE_BOOL
+  };
+  const guint len    = 7;
+  const guint kept[] = {1, 2, 5};
+  const guint n_kept = G_N_ELEMENTS (kept);
+  NcmCatalog *src    = ncm_catalog_new_full (len, (GStrv) strv, types, 5);
+  NcmVarDict *meta   = ncm_var_dict_new ();
+  GArray *keep       = g_array_sized_new (FALSE, TRUE, sizeof (gboolean), len);
+  GError *error      = NULL;
+  NcmCatalog *sub;
+  guint i, k;
+
+  ncm_var_dict_set_double (meta, "cluster_z", 0.234);
+  ncm_catalog_set_meta (src, meta);
+
+  for (i = 0; i < len; i++)
+  {
+    ncm_catalog_set (src, "ra", i, 10.0 + i, NULL);
+    ncm_catalog_set (src, "dec", i, -1.0 * i, NULL);
+    ncm_catalog_set_int (src, "id", i, 1000 + i, NULL);
+    ncm_catalog_set (src, "w", i, 0.5 * i, NULL);
+    ncm_catalog_set_bool (src, "flag", i, (i % 2) == 1, NULL);
+  }
+
+  g_array_set_size (keep, len);
+
+  for (k = 0; k < n_kept; k++)
+    g_array_index (keep, gboolean, kept[k]) = TRUE;
+
+  sub = ncm_catalog_new_from_rows (src, keep, &error);
+  g_assert_no_error (error);
+  g_assert_true (G_OBJECT_TYPE (sub) == G_OBJECT_TYPE (src));
+  g_assert_cmpuint (ncm_catalog_len (sub), ==, n_kept);
+  g_assert_cmpuint (ncm_catalog_ncols (sub), ==, ncm_catalog_ncols (src));
+  g_assert_true (ncm_catalog_peek_data (sub) != ncm_catalog_peek_data (src));
+  g_assert_true (ncm_catalog_peek_meta (sub) == meta);
+
+  for (i = 0; i < 5; i++)
+  {
+    g_assert_cmpstr (ncm_catalog_peek_columns (sub)[i], ==, strv[i]);
+    g_assert_cmpint (ncm_catalog_get_col_type (sub, strv[i], NULL), ==, types[i]);
+  }
+
+  for (k = 0; k < n_kept; k++)
+  {
+    i = kept[k];
+
+    g_assert_cmpfloat (ncm_catalog_get (sub, "ra", k, NULL), ==, 10.0 + i);
+    g_assert_cmpfloat (ncm_catalog_get (sub, "dec", k, NULL), ==, -1.0 * i);
+    g_assert_cmpint (ncm_catalog_get_int (sub, "id", k, NULL), ==, 1000 + i);
+    g_assert_cmpfloat (ncm_catalog_get (sub, "w", k, NULL), ==, 0.5 * i);
+    g_assert_true (ncm_catalog_get_bool (sub, "flag", k, NULL) == ((i % 2) == 1));
+  }
+
+  /* Storage of its own: a write to either catalog does not reach the other */
+  ncm_catalog_set (sub, "ra", 0, -5.0, NULL);
+  ncm_catalog_set_int (sub, "id", 0, -5, NULL);
+  ncm_catalog_set (sub, "w", 0, -5.0, NULL);
+  ncm_catalog_set_bool (sub, "flag", 0, FALSE, NULL);
+  g_assert_cmpfloat (ncm_catalog_get (src, "ra", kept[0], NULL), ==, 10.0 + kept[0]);
+  g_assert_cmpint (ncm_catalog_get_int (src, "id", kept[0], NULL), ==, 1000 + kept[0]);
+  g_assert_cmpfloat (ncm_catalog_get (src, "w", kept[0], NULL), ==, 0.5 * kept[0]);
+  g_assert_true (ncm_catalog_get_bool (src, "flag", kept[0], NULL));
+
+  ncm_catalog_set (src, "dec", kept[1], 77.0, NULL);
+  g_assert_cmpfloat (ncm_catalog_get (sub, "dec", 1, NULL), ==, -1.0 * kept[1]);
+
+  NCM_TEST_FREE (ncm_catalog_free, sub);
+
+  /* Every row kept: the rows of the source */
+  for (i = 0; i < len; i++)
+    g_array_index (keep, gboolean, i) = TRUE;
+
+  sub = ncm_catalog_new_from_rows (src, keep, &error);
+  g_assert_no_error (error);
+  g_assert_cmpuint (ncm_catalog_len (sub), ==, len);
+
+  {
+    gchar *hash_src = ncm_catalog_get_data_hash (src);
+    gchar *hash_sub = ncm_catalog_get_data_hash (sub);
+
+    g_assert_cmpstr (hash_src, ==, hash_sub);
+    g_free (hash_src);
+    g_free (hash_sub);
+  }
+
+  NCM_TEST_FREE (ncm_catalog_free, sub);
+
+  /* No row kept: a catalog without rows */
+  for (i = 0; i < len; i++)
+    g_array_index (keep, gboolean, i) = FALSE;
+
+  sub = ncm_catalog_new_from_rows (src, keep, &error);
+  g_assert_no_error (error);
+  g_assert_cmpuint (ncm_catalog_len (sub), ==, 0);
+  NCM_TEST_FREE (ncm_catalog_free, sub);
+
+  /* One entry less than the number of rows */
+  g_array_set_size (keep, len - 1);
+  g_array_index (keep, gboolean, 0) = TRUE;
+
+  sub = ncm_catalog_new_from_rows (src, keep, &error);
+  g_assert_null (sub);
+  g_assert_error (error, NCM_CATALOG_ERROR, NCM_CATALOG_ERROR_ROW_OUT_OF_RANGE);
+  g_clear_error (&error);
+
+  g_array_unref (keep);
+  ncm_var_dict_unref (meta);
   ncm_catalog_free (src);
 }
 

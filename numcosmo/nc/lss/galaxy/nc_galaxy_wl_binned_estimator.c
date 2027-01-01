@@ -881,62 +881,36 @@ _nc_wlbe_drop_invalid (NcGalaxyWLObsBinned *binned, const NcGalaxyWLBinnedEstima
 {
   const guint n_bins = nc_galaxy_wl_obs_binned_len (binned);
   NcmMatrix *cov     = nc_galaxy_wl_obs_binned_peek_cov (binned);
+  GArray *keep       = g_array_new (FALSE, FALSE, sizeof (gboolean));
   guint n_valid      = 0;
-  guint b, b2;
+  guint b;
 
   g_array_set_size (compact, n_bins);
 
   for (b = 0; b < n_bins; b++)
   {
-    const gdouble value = nc_galaxy_wl_obs_binned_get (binned, NC_GALAXY_WL_OBS_BINNED_COL_VALUE, b);
-    const gdouble var   = ncm_matrix_get (cov, b, b);
+    const gdouble value  = nc_galaxy_wl_obs_binned_get (binned, NC_GALAXY_WL_OBS_BINNED_COL_VALUE, b);
+    const gdouble var    = ncm_matrix_get (cov, b, b);
+    const gboolean valid = gsl_finite (value) && gsl_finite (var) && (var > 0.0);
 
-    if (gsl_finite (value) && gsl_finite (var) && (var > 0.0))
-      g_array_index (compact, guint, b) = n_valid++;
-    else
-      g_array_index (compact, guint, b) = G_MAXUINT;
+    g_array_append_val (keep, valid);
+    g_array_index (compact, guint, b) = valid ? n_valid++ : G_MAXUINT;
   }
-
-  if (n_valid == n_bins)
-    return binned;
 
   if (n_valid == 0)
     g_error ("nc_galaxy_wl_binned_estimator_build: no bin has a finite value and variance.");
 
+  if (n_valid < n_bins)
   {
-    GStrv cols                 = ncm_catalog_peek_columns (NCM_CATALOG (binned));
-    NcGalaxyWLObsBinned *valid = g_object_new (NC_TYPE_GALAXY_WL_OBS_BINNED, "columns", cols, "len", n_valid, NULL);
-    NcmMatrix *cov_valid       = ncm_matrix_new (n_valid, n_valid);
-    guint c;
+    NcmCatalog *valid = ncm_catalog_new_from_rows (NCM_CATALOG (binned), keep, NULL);
 
-    for (b = 0; b < n_bins; b++)
-    {
-      const guint bc = g_array_index (compact, guint, b);
-
-      if (bc == G_MAXUINT)
-        continue;
-
-      for (c = 0; cols[c] != NULL; c++)
-        nc_galaxy_wl_obs_binned_set (valid, cols[c], bc, nc_galaxy_wl_obs_binned_get (binned, cols[c], b));
-
-      for (b2 = 0; b2 < n_bins; b2++)
-      {
-        const guint bc2 = g_array_index (compact, guint, b2);
-
-        if (bc2 != G_MAXUINT)
-          ncm_matrix_set (cov_valid, bc, bc2, ncm_matrix_get (cov, b, b2));
-      }
-    }
-
-    nc_galaxy_wl_obs_binned_set_cov (valid, cov_valid);
-    nc_galaxy_wl_obs_binned_set_z_cluster (valid, nc_galaxy_wl_obs_binned_get_z_cluster (binned));
-    nc_galaxy_wl_obs_binned_set_estimator (valid, nc_galaxy_wl_obs_binned_peek_estimator (binned));
-
-    ncm_matrix_free (cov_valid);
     nc_galaxy_wl_obs_binned_free (binned);
-
-    return valid;
+    binned = NC_GALAXY_WL_OBS_BINNED (valid);
   }
+
+  g_array_unref (keep);
+
+  return binned;
 }
 
 /**

@@ -38,6 +38,10 @@
  * It does not generate or sample anything: it is a container assembled by
  * higher-level code from the existing sampling machinery.
  *
+ * The catalog returned by ncm_catalog_new_from_rows() has the kind and the linkage columns of
+ * its source. Parent ids that are row indices of the source, as
+ * #NcHaloCatalogMemberGenerator writes for a host without an id column, do not apply to it.
+ *
  */
 
 #ifdef HAVE_CONFIG_H
@@ -146,20 +150,39 @@ _nc_halo_catalog_finalize (GObject *object)
   G_OBJECT_CLASS (nc_halo_catalog_parent_class)->finalize (object);
 }
 
-static NcmCatalog *
-_nc_halo_catalog_shallow_dup (NcmCatalog *catalog)
+/* Gives @dst the kind and the linkage columns of @src */
+static void
+_nc_halo_catalog_copy_linkage (NcmCatalog *src, NcmCatalog *dst)
 {
-  NcHaloCatalogPrivate * const self  = nc_halo_catalog_get_instance_private (NC_HALO_CATALOG (catalog));
-  NcmCatalog *dup                    = NCM_CATALOG_CLASS (nc_halo_catalog_parent_class)->shallow_dup (catalog);
-  NcHaloCatalogPrivate * const dself = nc_halo_catalog_get_instance_private (NC_HALO_CATALOG (dup));
+  NcHaloCatalogPrivate * const self  = nc_halo_catalog_get_instance_private (NC_HALO_CATALOG (src));
+  NcHaloCatalogPrivate * const dself = nc_halo_catalog_get_instance_private (NC_HALO_CATALOG (dst));
 
   dself->kind = self->kind;
   g_free (dself->id_col);
   g_free (dself->parent_id_col);
   dself->id_col        = g_strdup (self->id_col);
   dself->parent_id_col = g_strdup (self->parent_id_col);
+}
+
+static NcmCatalog *
+_nc_halo_catalog_shallow_dup (NcmCatalog *catalog)
+{
+  NcmCatalog *dup = NCM_CATALOG_CLASS (nc_halo_catalog_parent_class)->shallow_dup (catalog);
+
+  _nc_halo_catalog_copy_linkage (catalog, dup);
 
   return dup;
+}
+
+static NcmCatalog *
+_nc_halo_catalog_new_from_rows (NcmCatalog *catalog, GArray *keep, GError **error)
+{
+  NcmCatalog *sub = NCM_CATALOG_CLASS (nc_halo_catalog_parent_class)->new_from_rows (catalog, keep, error);
+
+  if (sub != NULL)
+    _nc_halo_catalog_copy_linkage (catalog, sub);
+
+  return sub;
 }
 
 static void
@@ -168,10 +191,11 @@ nc_halo_catalog_class_init (NcHaloCatalogClass *klass)
   GObjectClass *object_class     = G_OBJECT_CLASS (klass);
   NcmCatalogClass *catalog_class = NCM_CATALOG_CLASS (klass);
 
-  object_class->set_property = &_nc_halo_catalog_set_property;
-  object_class->get_property = &_nc_halo_catalog_get_property;
-  object_class->finalize     = &_nc_halo_catalog_finalize;
-  catalog_class->shallow_dup = &_nc_halo_catalog_shallow_dup;
+  object_class->set_property   = &_nc_halo_catalog_set_property;
+  object_class->get_property   = &_nc_halo_catalog_get_property;
+  object_class->finalize       = &_nc_halo_catalog_finalize;
+  catalog_class->shallow_dup   = &_nc_halo_catalog_shallow_dup;
+  catalog_class->new_from_rows = &_nc_halo_catalog_new_from_rows;
 
   /**
    * NcHaloCatalog:kind:
