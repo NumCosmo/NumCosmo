@@ -311,7 +311,7 @@ test_nc_galaxy_wl_obs_new_pz (TestNcGalaxyWLObs *test, gconstpointer pdata)
   GStrv col_names          = g_strsplit ("ra dec pz", " ", -1);
   guint nrows              = 100;
 
-  test->obs = nc_galaxy_wl_obs_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET, coord, nrows, col_names, test_double_cols, g_strv_length (col_names));
+  test->obs = nc_galaxy_wl_obs_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE, coord, nrows, col_names, test_double_cols, g_strv_length (col_names));
   g_assert_nonnull (test->obs);
   g_assert_true (NC_IS_GALAXY_WL_OBS (test->obs));
   g_assert_true (NCM_IS_CATALOG (test->obs));
