@@ -1381,9 +1381,12 @@ _ncm_serialize_from_node (NcmSerialize *ser, struct fy_node *root)
 
                   g_assert (G_IS_PARAM_SPEC_VARIANT (pspec));
                   {
-                    GError *error       = NULL;
-                    gchar *prop_val_str = fy_emit_node_to_string (prop_val, FYECF_WIDTH_INF | FYECF_MODE_FLOW_ONELINE);
-                    GVariant *var       = g_variant_parse (pspec_var->type, prop_val_str, NULL, NULL, &error);
+                    GError *error = NULL;
+                    /* A string is the GVariant text; the emitter would add its quotes */
+                    gchar *prop_val_str = fy_node_is_scalar (prop_val) ?
+                                          g_strdup (fy_node_get_scalar0 (prop_val)) :
+                                          fy_emit_node_to_string (prop_val, FYECF_WIDTH_INF | FYECF_MODE_FLOW_ONELINE);
+                    GVariant *var = g_variant_parse (pspec_var->type, prop_val_str, NULL, NULL, &error);
 
                     if (error != NULL)
                       g_error ("_ncm_serialize_from_node: cannot parse property `%s' value `%s': %s.", names[i], prop_val_str, error->message);
@@ -3245,6 +3248,20 @@ ncm_serialize_variant_to_yaml (NcmSerialize *ser, GVariant *var_obj)
   }
 }
 
+/* Whether the GVariant text of @val without its type is also a YAML flow sequence: an array
+ * without elements, or an array, of any depth, of numbers or booleans */
+static gboolean
+_ncm_serialize_variant_is_yaml (GVariant *val)
+{
+  const gchar *type   = g_variant_get_type_string (val);
+  const gsize n_array = strspn (type, "a");
+
+  if (n_array == 0)
+    return FALSE;
+
+  return (g_variant_n_children (val) == 0) || ((strlen (type) == n_array + 1) && (strchr ("bnqiuxtd", type[n_array]) != NULL));
+}
+
 static struct fy_node *
 
 _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVariant *var_obj)
@@ -3307,8 +3324,9 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
                             properties);
 
     {
-      GVariantIter *p_iter = g_variant_iter_new (params_var);
-      GVariant *var        = NULL;
+      GObjectClass *obj_class = g_type_is_a (gtype, G_TYPE_OBJECT) ? g_type_class_ref (gtype) : NULL;
+      GVariantIter *p_iter    = g_variant_iter_new (params_var);
+      GVariant *var           = NULL;
       guint i;
 
       while ((var = g_variant_iter_next_value (p_iter)))
@@ -3318,8 +3336,17 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
         GVariant *val          = g_variant_get_variant (var_val);
         const gchar *prop_name = g_variant_get_string (var_key, NULL);
         struct fy_node *value  = NULL;
+        GParamSpec *pspec      = (obj_class != NULL) ? g_object_class_find_property (obj_class, prop_name) : NULL;
 
-        if (g_variant_is_of_type (val, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_ARRAY_TYPE)))
+        if ((pspec != NULL) && g_type_is_a (pspec->value_type, G_TYPE_VARIANT) && !_ncm_serialize_variant_is_yaml (val))
+        {
+          /* A variant property: the GVariant text, with its types, in one YAML string */
+          gchar *str = g_variant_print (val, TRUE);
+
+          value = fy_node_create_scalar_copy (doc, str, FY_NT);
+          g_free (str);
+        }
+        else if (g_variant_is_of_type (val, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_ARRAY_TYPE)))
         {
           const guint n = g_variant_n_children (val);
 
@@ -3406,7 +3433,27 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
         {
           gchar *str = g_variant_print (val, FALSE);
 
-          value = fy_node_build_from_malloc_string (doc, str, FY_NT);
+          if (g_variant_is_of_type (val, G_VARIANT_TYPE (NCM_SERIALIZE_STRV_TYPE)) && (strchr (str, '\\') != NULL))
+          {
+            /* The reader takes each string as it is in the YAML, without the escapes of the GVariant text */
+            const gsize n = g_variant_n_children (val);
+
+            value = fy_node_create_sequence (doc);
+
+            for (i = 0; i < n; i++)
+            {
+              const gchar *item = NULL;
+
+              g_variant_get_child (val, i, "&s", &item);
+              fy_node_sequence_append (value, fy_node_create_scalar_copy (doc, item, FY_NT));
+            }
+
+            g_free (str);
+          }
+          else
+          {
+            value = fy_node_build_from_malloc_string (doc, str, FY_NT);
+          }
         }
 
         fy_node_mapping_append (properties,
@@ -3420,6 +3467,7 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
       }
 
       g_variant_iter_free (p_iter);
+      g_clear_pointer (&obj_class, g_type_class_unref);
     }
   }
 
@@ -3485,7 +3533,9 @@ ncm_serialize_to_string (NcmSerialize *ser, GObject *obj, gboolean valid_variant
  * @ser: a #NcmSerialize
  * @obj: a #GObject
  *
- * Serializes @obj to YAML.
+ * Serializes @obj to YAML. A #GVariant property is written as a sequence when its value is
+ * an array of numbers or booleans, or an array without elements, and otherwise as one string
+ * that holds the GVariant text.
  *
  * Returns: (transfer full): the YAML string.
  */

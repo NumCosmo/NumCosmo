@@ -70,6 +70,7 @@ void test_ncm_catalog_errors (void);
 void test_ncm_catalog_double_separate (void);
 void test_ncm_catalog_shallow_dup (void);
 void test_ncm_catalog_new_from_rows (void);
+void test_ncm_catalog_yaml (void);
 void test_ncm_catalog_errors_subprocess (void);
 
 gint
@@ -162,6 +163,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/catalog/double_separate", &test_ncm_catalog_double_separate);
   g_test_add_func ("/ncm/catalog/shallow_dup", &test_ncm_catalog_shallow_dup);
   g_test_add_func ("/ncm/catalog/new_from_rows", &test_ncm_catalog_new_from_rows);
+  g_test_add_func ("/ncm/catalog/yaml", &test_ncm_catalog_yaml);
 
   g_test_run ();
 
@@ -1213,5 +1215,68 @@ test_ncm_catalog_new_from_rows (void)
   g_array_unref (keep);
   ncm_var_dict_unref (meta);
   ncm_catalog_free (src);
+}
+
+/*
+ * A catalog with a column of each type is read back from YAML, with rows and without. A
+ * property that is an array of numbers, or has no elements, is a YAML sequence. A column
+ * name keeps its backslash.
+ */
+void
+test_ncm_catalog_yaml (void)
+{
+  const gchar *strv[]             = {"x", "id", "w\\1", "flag", NULL};
+  const NcmCatalogColType types[] = {
+    NCM_CATALOG_COL_TYPE_DOUBLE, NCM_CATALOG_COL_TYPE_INT,
+    NCM_CATALOG_COL_TYPE_DOUBLE_SEPARATE, NCM_CATALOG_COL_TYPE_BOOL
+  };
+  const guint lens[] = {0, 300};
+  NcmSerialize *ser  = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  guint i, k;
+
+  for (k = 0; k < G_N_ELEMENTS (lens); k++)
+  {
+    NcmCatalog *src = ncm_catalog_new_full (lens[k], (GStrv) strv, types, 4);
+    gchar *hash, *hash_dup, *yaml;
+    NcmCatalog *dup;
+
+    for (i = 0; i < lens[k]; i++)
+    {
+      ncm_catalog_set (src, "x", i, 1.0 / (i + 3.0), NULL);
+      ncm_catalog_set_int (src, "id", i, G_MAXINT64 - i, NULL);
+      ncm_catalog_set (src, "w\\1", i, -1.0e-30 / (i + 7.0), NULL);
+      ncm_catalog_set_bool (src, "flag", i, (i % 2) == 1, NULL);
+    }
+
+    yaml     = ncm_serialize_to_yaml (ser, G_OBJECT (src));
+    dup      = NCM_CATALOG (ncm_serialize_from_yaml (ser, yaml));
+    hash     = ncm_catalog_get_data_hash (src);
+    hash_dup = ncm_catalog_get_data_hash (dup);
+
+    g_assert_cmpuint (ncm_catalog_len (dup), ==, lens[k]);
+    g_assert_cmpstr (hash_dup, ==, hash);
+    g_assert_true (g_regex_match_simple ("col-types: *\\[", yaml, 0, 0));
+
+    for (i = 0; i < 4; i++)
+      g_assert_cmpstr (ncm_catalog_peek_columns (dup)[i], ==, strv[i]);
+
+    g_free (yaml);
+    g_free (hash);
+    g_free (hash_dup);
+    NCM_TEST_FREE (ncm_catalog_free, dup);
+    NCM_TEST_FREE (ncm_catalog_free, src);
+  }
+
+  {
+    NcmCatalog *src = ncm_catalog_new (2, (GStrv) strv);
+    gchar *yaml     = ncm_serialize_to_yaml (ser, G_OBJECT (src));
+
+    g_assert_true (g_regex_match_simple ("col-data: *\\[ *\\]", yaml, 0, 0));
+
+    g_free (yaml);
+    NCM_TEST_FREE (ncm_catalog_free, src);
+  }
+
+  ncm_serialize_free (ser);
 }
 

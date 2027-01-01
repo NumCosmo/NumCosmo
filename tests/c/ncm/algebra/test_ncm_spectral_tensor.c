@@ -1254,12 +1254,25 @@ test_ncm_spectral_tensor_edges_rule (TestNcmSpectralTensor *test, gconstpointer 
 void
 test_ncm_spectral_tensor_serialize (TestNcmSpectralTensor *test, gconstpointer pdata)
 {
+  /* The tree as GVariant text without quotes and without types */
+  const gchar *plain     = "NcmSpectralTensor:\n  n-vars: 2\n  tree: ([0.0, 0.0], [1.0, 1.0], [], [])\n";
   NcmSerialize *ser      = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
   NcmSpectralTensor *dup = NCM_SPECTRAL_TENSOR (ncm_serialize_dup_obj (ser, G_OBJECT (test->st)));
+  gchar *yaml            = ncm_serialize_to_yaml (ser, G_OBJECT (test->st));
+  NcmSpectralTensor *st;
 
   _assert_same_tables (test, test->st, dup);
-
   ncm_spectral_tensor_free (dup);
+
+  st = NCM_SPECTRAL_TENSOR (ncm_serialize_from_yaml (ser, yaml));
+  _assert_same_tables (test, test->st, st);
+  ncm_spectral_tensor_free (st);
+
+  st = NCM_SPECTRAL_TENSOR (ncm_serialize_from_yaml (ser, plain));
+  g_assert_cmpuint (ncm_spectral_tensor_get_n_vars (st), ==, 2);
+  ncm_spectral_tensor_free (st);
+
+  g_free (yaml);
   ncm_serialize_free (ser);
 }
 
