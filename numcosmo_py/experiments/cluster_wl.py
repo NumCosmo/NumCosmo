@@ -423,6 +423,7 @@ DEFAULT_SHAPE_SPECTRAL_INTERP_COMPRESS_FRAC = 1.0e-2
 DEFAULT_SHAPE_SPECTRAL_INTERP_POP_LEVEL_MIN = 2
 DEFAULT_SHAPE_SPECTRAL_INTERP_POP_LEVEL_CAP = 5
 DEFAULT_SHAPE_SPECTRAL_INTERP_POP_ONE_INTEGRAL = True
+DEFAULT_SHAPE_SPECTRAL_INTERP_FIXED_TOL = 1.0e-10
 DEFAULT_SHAPE_SPECTRAL_LINE_ABSTOL = 0.0
 
 
@@ -452,6 +453,9 @@ class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
         DEFAULT_SHAPE_SPECTRAL_INTERP_POP_LEVEL_CAP
     )
     interp_pop_one_integral: bool = DEFAULT_SHAPE_SPECTRAL_INTERP_POP_ONE_INTEGRAL
+    interp_fixed_tol: Annotated[float, Field(ge=0.0, le=1.0e-3)] = (
+        DEFAULT_SHAPE_SPECTRAL_INTERP_FIXED_TOL
+    )
     line_abstol: Annotated[float, Field(ge=0.0, le=1.0)] = (
         DEFAULT_SHAPE_SPECTRAL_LINE_ABSTOL
     )
@@ -477,6 +481,7 @@ class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
                 f"{DEFAULT_SHAPE_SPECTRAL_INTERP_POP_LEVEL_CAP}, "
                 "interp_pop_one_integral="
                 f"{DEFAULT_SHAPE_SPECTRAL_INTERP_POP_ONE_INTEGRAL}, "
+                f"interp_fixed_tol={DEFAULT_SHAPE_SPECTRAL_INTERP_FIXED_TOL}, "
                 f"line_abstol={DEFAULT_SHAPE_SPECTRAL_LINE_ABSTOL}"
             ),
         ]
@@ -493,6 +498,7 @@ class GalaxyShapeFactorGenSpectral(GalaxyShapeFactorGenBase):
             interp_pop_level_min=self.interp_pop_level_min,
             interp_pop_level_cap=self.interp_pop_level_cap,
             interp_pop_one_integral=self.interp_pop_one_integral,
+            interp_fixed_tol=self.interp_fixed_tol,
             line_abstol=self.line_abstol,
         )
 

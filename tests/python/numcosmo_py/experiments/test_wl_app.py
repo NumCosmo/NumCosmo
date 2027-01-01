@@ -990,7 +990,7 @@ def test_cluster_wl_app_generate_spectral_interp(experiment_file):
             "--shape-factor=spectral interp_g_max=0.2 interp_abstol=1e-4 "
             "interp_min_radial_panels=4 interp_trim_frac=1e-3 "
             "interp_compress_frac=0.05 interp_pop_level_min=1 interp_pop_level_cap=4 "
-            "interp_pop_one_integral=false line_abstol=1e-6",
+            "interp_pop_one_integral=false interp_fixed_tol=1e-9 line_abstol=1e-6",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -1010,6 +1010,7 @@ def test_cluster_wl_app_generate_spectral_interp(experiment_file):
     assert factor.props.interp_pop_level_min == 1
     assert factor.props.interp_pop_level_cap == 4
     assert not factor.props.interp_pop_one_integral
+    assert factor.props.interp_fixed_tol == pytest.approx(1e-9)
     assert factor.props.line_abstol == pytest.approx(1e-6)
 
 
