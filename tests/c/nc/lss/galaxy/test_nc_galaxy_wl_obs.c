@@ -702,6 +702,21 @@ test_nc_galaxy_wl_obs_shape_interp (TestNcGalaxyWLObs *test, gconstpointer pdata
   g_variant_unref (obs_ser);
   ncm_serialize_reset (ser, FALSE);
 
+  /* A shallow duplicate of a catalog whose interpolants were not used yet has them until
+   * its own rows change */
+  obs_shallow = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (obs_dup)));
+  ncm_catalog_replace_data_by_copy (NCM_CATALOG (obs_shallow));
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (obs_shallow, 0)));
+  ncm_catalog_set (NCM_CATALOG (obs_shallow), "z", 1, 1.0, NULL);
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (obs_shallow, 0));
+  nc_galaxy_wl_obs_free (obs_shallow);
+
+  obs_shallow = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (obs_dup)));
+  ncm_catalog_replace_data_by_copy (NCM_CATALOG (obs_shallow));
+  ncm_catalog_set (NCM_CATALOG (obs_shallow), "z", 1, 1.0, NULL);
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (obs_shallow, 0));
+  nc_galaxy_wl_obs_free (obs_shallow);
+
   g_assert_cmpfloat (ncm_catalog_get (NCM_CATALOG (obs_dup), "z", 0, NULL), ==, 0.5);
 
   for (i = 0; i < len; i++)
@@ -709,9 +724,16 @@ test_nc_galaxy_wl_obs_shape_interp (TestNcGalaxyWLObs *test, gconstpointer pdata
 
   g_assert_true (NC_IS_GALAXY_SHAPE_POP_GAUSS (ncm_obj_dict_str_peek (nc_galaxy_wl_obs_peek_shape_interp_source (obs_dup), "shape-pop")));
 
-  /* A shallow duplicate shares the interpolants */
+  /* A shallow duplicate shares the interpolants until its own rows change */
   obs_shallow = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (test->obs)));
   g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (obs_shallow, 0) == gsi_0);
+  nc_galaxy_wl_obs_free (obs_shallow);
+
+  obs_shallow = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (test->obs)));
+  ncm_catalog_replace_data_by_copy (NCM_CATALOG (obs_shallow));
+  ncm_catalog_set (NCM_CATALOG (obs_shallow), "z", 1, 1.0, NULL);
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (obs_shallow, 0));
+  g_assert_true (nc_galaxy_wl_obs_peek_shape_interp (test->obs, 0) == gsi_0);
   nc_galaxy_wl_obs_free (obs_shallow);
 
   /* A change of the rows makes them stale, in both catalogs independently */
@@ -722,6 +744,11 @@ test_nc_galaxy_wl_obs_shape_interp (TestNcGalaxyWLObs *test, gconstpointer pdata
 
   g_object_get (obs_dup, "shape-interp", &prop, NULL);
   g_assert_null (prop);
+
+  /* A shallow duplicate of a stale catalog has none */
+  obs_shallow = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (obs_dup)));
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (obs_shallow, 0));
+  nc_galaxy_wl_obs_free (obs_shallow);
 
   /* A stale catalog serializes no interpolants */
   obs_ser = ncm_serialize_to_variant (ser, G_OBJECT (obs_dup));
@@ -1253,16 +1280,20 @@ test_nc_galaxy_wl_obs_typed_columns (void)
 
 /*
  * A shallow duplicate keeps the frame, the ellipticity convention, the p(z) objects and the
- * Chebyshev grid of the source.
+ * Chebyshev grid of the source; the grid until other values are written to its own rows.
+ * The grid of a source that received it through the property and has not read it yet is
+ * kept in the same way, and the grid of a source whose rows changed after it was set is not
+ * copied.
  */
 static void
 test_nc_galaxy_wl_obs_shallow_dup (TestNcGalaxyWLObs *test, gconstpointer pdata)
 {
-  NcmVector *zv = ncm_vector_new (8);
-  NcmVector *pv = ncm_vector_new (8);
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcmVector *zv     = ncm_vector_new (8);
+  NcmVector *pv     = ncm_vector_new (8);
   NcGalaxyWLObsChebGrid *grid;
   NcGalaxyPzBSplineSqrt *pz;
-  NcGalaxyWLObs *dup;
+  NcGalaxyWLObs *dup, *obs_prop;
   guint k;
 
   for (k = 0; k < 8; k++)
@@ -1286,7 +1317,41 @@ test_nc_galaxy_wl_obs_shallow_dup (TestNcGalaxyWLObs *test, gconstpointer pdata)
   g_assert_true (nc_galaxy_wl_obs_peek_cheb_grid (dup) == grid);
   g_assert_true (ncm_catalog_peek_data (NCM_CATALOG (dup)) == ncm_catalog_peek_data (NCM_CATALOG (test->obs)));
 
+  /* Other values in the rows of the duplicate drop its grid and keep that of the source */
+  ncm_catalog_replace_data_by_copy (NCM_CATALOG (dup));
+  ncm_catalog_set (NCM_CATALOG (dup), "ra", 1, 1.0, NULL);
+  g_assert_null (nc_galaxy_wl_obs_peek_cheb_grid (dup));
+  g_assert_true (nc_galaxy_wl_obs_peek_cheb_grid (test->obs) == grid);
+
   NCM_TEST_FREE (nc_galaxy_wl_obs_free, dup);
+
+  /*
+   * A source that received its grid through the property and has not read it yet: the
+   * duplicate has the grid, and a duplicate whose rows change before it reads the grid
+   * drops it.
+   */
+  obs_prop = NC_GALAXY_WL_OBS (ncm_serialize_dup_obj (ser, G_OBJECT (test->obs)));
+
+  dup = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (obs_prop)));
+  g_assert_true (NC_IS_GALAXY_WL_OBS_CHEB_GRID (nc_galaxy_wl_obs_peek_cheb_grid (dup)));
+  NCM_TEST_FREE (nc_galaxy_wl_obs_free, dup);
+
+  dup = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (obs_prop)));
+  ncm_catalog_replace_data_by_copy (NCM_CATALOG (dup));
+  ncm_catalog_set (NCM_CATALOG (dup), "ra", 1, ncm_catalog_get (NCM_CATALOG (dup), "ra", 1, NULL) + 1.0, NULL);
+  g_assert_null (nc_galaxy_wl_obs_peek_cheb_grid (dup));
+  g_assert_true (NC_IS_GALAXY_WL_OBS_CHEB_GRID (nc_galaxy_wl_obs_peek_cheb_grid (obs_prop)));
+  NCM_TEST_FREE (nc_galaxy_wl_obs_free, dup);
+
+  nc_galaxy_wl_obs_free (obs_prop);
+
+  /* A source whose rows changed after the grid was set: the duplicate has no grid */
+  ncm_catalog_set (NCM_CATALOG (test->obs), "ra", 1, ncm_catalog_get (NCM_CATALOG (test->obs), "ra", 1, NULL) + 1.0, NULL);
+  dup = NC_GALAXY_WL_OBS (ncm_catalog_shallow_dup (NCM_CATALOG (test->obs)));
+  g_assert_null (nc_galaxy_wl_obs_peek_cheb_grid (dup));
+
+  NCM_TEST_FREE (nc_galaxy_wl_obs_free, dup);
+  ncm_serialize_free (ser);
   nc_galaxy_wl_obs_cheb_grid_free (grid);
   nc_galaxy_pz_free (NC_GALAXY_PZ (pz));
   ncm_vector_free (zv);

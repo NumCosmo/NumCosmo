@@ -767,6 +767,7 @@ data_tests = [
             '/nc/data_cluster_wl_factor/shape_interp/memory',
             '/nc/data_cluster_wl_factor/shape_interp/range',
             '/nc/data_cluster_wl_factor/shape_interp/model_change',
+            '/nc/data_cluster_wl_factor/shape_interp/shared_duplicate',
             '/nc/data_cluster_wl_factor/shape_interp/mask',
             '/nc/data_cluster_wl_factor/shape_interp/free_pop',
             '/nc/data_cluster_wl_factor/shape_interp/new_pop',

@@ -231,8 +231,10 @@ _nc_galaxy_wl_obs_finalize (GObject *object)
 /*
  * A catalog that references the columns of @catalog (see ncm_catalog_shallow_dup()), with
  * its ellipticity convention and frame, references to its p(z) objects and its interpolants
- * and CHEB_WEIGHTS grid. The tables are checked against the rows of the copy at their first
- * use, as after deserialization.
+ * and CHEB_WEIGHTS grid. A table is checked here against the rows of the copy, which are
+ * the rows of @catalog, so that a later change of the rows of the copy drops it. A table
+ * whose rows changed in @catalog after it was set is not copied. Nothing is written to
+ * @catalog: copies of one catalog can be made concurrently.
  */
 static NcmCatalog *
 _nc_galaxy_wl_obs_shallow_dup (NcmCatalog *catalog)
@@ -255,11 +257,19 @@ _nc_galaxy_wl_obs_shallow_dup (NcmCatalog *catalog)
 
   g_array_unref (keys);
 
-  if (self->shape_interp != NULL)
-    dself->shape_interp = g_object_ref (self->shape_interp);
+  if ((self->shape_interp != NULL) &&
+      ((self->shape_interp_key == NCM_CATALOG_KEY_PENDING) || (self->shape_interp_key == ncm_catalog_get_key (catalog))))
+  {
+    dself->shape_interp = nc_galaxy_wl_obs_shape_interp_ref (self->shape_interp);
+    _nc_galaxy_wl_obs_shape_interp_current (NC_GALAXY_WL_OBS (dup));
+  }
 
-  if (self->cheb_grid != NULL)
+  if ((self->cheb_grid != NULL) &&
+      ((self->cheb_grid_key == NCM_CATALOG_KEY_PENDING) || (self->cheb_grid_key == ncm_catalog_get_key (catalog))))
+  {
     dself->cheb_grid = nc_galaxy_wl_obs_cheb_grid_ref (self->cheb_grid);
+    _nc_galaxy_wl_obs_cheb_grid_current (NC_GALAXY_WL_OBS (dup));
+  }
 
   return dup;
 }

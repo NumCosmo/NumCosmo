@@ -66,6 +66,7 @@ static void _test_nc_data_cluster_wl_factor_shape_interp_build (TestNcDataCluste
 void test_nc_data_cluster_wl_factor_shape_interp_memory (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_range (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_model_change (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_shape_interp_shared_duplicate (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_mask (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_free_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_shape_interp_new_pop (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata);
@@ -93,6 +94,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/model_change", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
               &test_nc_data_cluster_wl_factor_shape_interp_model_change,
+              &test_nc_data_cluster_wl_factor_shape_interp_free);
+  g_test_add ("/nc/data_cluster_wl_factor/shape_interp/shared_duplicate", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
+              &test_nc_data_cluster_wl_factor_shape_interp_new,
+              &test_nc_data_cluster_wl_factor_shape_interp_shared_duplicate,
               &test_nc_data_cluster_wl_factor_shape_interp_free);
   g_test_add ("/nc/data_cluster_wl_factor/shape_interp/mask", TestNcDataClusterWLFactorShapeInterp, GINT_TO_POINTER (TRUE),
               &test_nc_data_cluster_wl_factor_shape_interp_new,
@@ -472,6 +477,55 @@ test_nc_data_cluster_wl_factor_shape_interp_model_change (TestNcDataClusterWLFac
   g_assert_cmpfloat (m2lnL_built, ==, m2lnL_loaded);
 
   nc_galaxy_wl_obs_shape_interp_free (si);
+}
+
+/*
+ * A duplicate notified as shared that resamples a catalog with interpolants writes its
+ * realization to a catalog of its own, which has no interpolant, and evaluates -2 ln L of
+ * the realization. The shared catalog keeps its interpolants and the dataset that reads it
+ * its -2 ln L, bit for bit.
+ */
+void
+test_nc_data_cluster_wl_factor_shape_interp_shared_duplicate (TestNcDataClusterWLFactorShapeInterp *test, gconstpointer pdata)
+{
+  NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_KEEP_SHARED);
+  NcmDataset *dset  = ncm_dataset_new ();
+  NcmRNG *rng       = ncm_rng_seeded_new (NULL, SHAPE_INTERP_SEED + 1);
+  NcGalaxyWLObs *private_obs;
+  NcDataClusterWLFactor *dup;
+  gdouble m2lnL_shared, m2lnL_after, m2lnL_dup;
+  guint i;
+
+  _test_nc_data_cluster_wl_factor_shape_interp_build (test, NULL, test->obs);
+  ncm_data_m2lnL_val (NCM_DATA (test->dcwlf), test->mset, &m2lnL_shared);
+
+  ncm_dataset_append_data (dset, NCM_DATA (test->dcwlf));
+  ncm_dataset_register_shared (dset, ser);
+  dup = NC_DATA_CLUSTER_WL_FACTOR (ncm_serialize_dup_obj (ser, G_OBJECT (test->dcwlf)));
+  ncm_data_notify_shared_duplicate (NCM_DATA (dup));
+  g_assert_true (nc_data_cluster_wl_factor_peek_obs (dup) == test->obs);
+
+  ncm_data_resample (NCM_DATA (dup), test->mset, rng);
+  private_obs = nc_data_cluster_wl_factor_peek_obs (dup);
+  g_assert_true (private_obs != test->obs);
+
+  for (i = 0; i < SHAPE_INTERP_NROWS; i++)
+  {
+    g_assert_null (nc_galaxy_wl_obs_peek_shape_interp (private_obs, i));
+    g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (test->obs, i)));
+  }
+
+  ncm_data_m2lnL_val (NCM_DATA (dup), test->mset, &m2lnL_dup);
+  g_assert_true (gsl_finite (m2lnL_dup));
+  g_assert_cmpfloat (m2lnL_dup, !=, m2lnL_shared);
+
+  ncm_data_m2lnL_val (NCM_DATA (test->dcwlf), test->mset, &m2lnL_after);
+  g_assert_cmpfloat (m2lnL_after, ==, m2lnL_shared);
+
+  nc_data_cluster_wl_factor_free (dup);
+  ncm_dataset_free (dset);
+  ncm_serialize_free (ser);
+  ncm_rng_free (rng);
 }
 
 /*
