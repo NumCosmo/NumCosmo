@@ -468,7 +468,7 @@ _ncm_catalog_set_data (NcmCatalog *catalog, NcmMatrix *data)
   if (self->constructed)
   {
     /* The stored form of a matrix without rows does not record its number of columns */
-    if ((ncm_matrix_nrows (data) == 0) && (ncm_matrix_ncols (data) == 0) && (self->n_double > 0))
+    if ((self->len == 0) && (ncm_matrix_nrows (data) == 0) && (ncm_matrix_ncols (data) == 0) && (self->n_double > 0))
     {
       NcmMatrix *no_rows = ncm_matrix_new (0, self->n_double);
 

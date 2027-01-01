@@ -719,6 +719,7 @@ test_ncm_catalog_errors (void)
 {
   const gchar *cases[][2] = {
     {"data_cols",  "*the catalog has 3 double columns, but the matrix has 2*"},
+    {"data_empty", "*the catalog has 3 double columns, but the matrix has 0*"},
     {"data_null",  "*the data matrix of a catalog cannot be unset*"},
     {"rows",       "*the catalog has 4 rows and columns outside the matrix, but the matrix has 5 rows*"},
     {"int_len",    "*column `dec' has 3 values for 4 rows*"},
@@ -794,6 +795,8 @@ test_ncm_catalog_errors_subprocess (void)
 
     if (g_strcmp0 (which, "data_cols") == 0)
       g_object_set (catalog, "data", ncm_matrix_new (4, 2), NULL);
+    else if (g_strcmp0 (which, "data_empty") == 0)
+      g_object_set (catalog, "data", ncm_matrix_new (0, 0), NULL);
     else
       g_object_set (catalog, "data", NULL, NULL);
   }
