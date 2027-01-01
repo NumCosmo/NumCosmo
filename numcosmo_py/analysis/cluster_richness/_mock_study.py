@@ -25,6 +25,8 @@ model and analyzing them to assess parameter biases and uncertainties.
 from pathlib import Path
 
 import numpy as np
+from astropy.io import fits
+from astropy.table import Table
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
@@ -39,6 +41,7 @@ from ._parameters import (
     dup_model,
     get_model_param_names,
     model_params_as_list,
+    model_params_to_dict,
 )
 from ._utils import PARAM_FORMAT
 
@@ -72,6 +75,7 @@ class MockStudy:
         db_path: Path = Path("bestfits.db"),
         recompute: bool = False,
         console: Console | None = None,
+        ignore_truncation: bool = False,
     ):
         """Initialize mock study.
 
@@ -97,6 +101,9 @@ class MockStudy:
         :param recompute: Force recomputation of all bestfits, ignoring cached values
             (default: False)
         :param console: Rich console for output (default: None, creates new Console)
+        :param ignore_truncation: If True, the mocks are still generated from the
+            truncated model and selected by each cut, but fitted with a likelihood
+            that ignores the truncation at the cut (default: False)
         """
         self.model_fiducial = model_fiducial
         self.data = data
@@ -110,6 +117,7 @@ class MockStudy:
         self.file_prefix = file_prefix
         self.base_dir = base_dir if base_dir is not None else Path(".")
         self.mock_results: list[dict[float, CutAnalysisResult]] = []
+        self.mock_seeds: list[int] = []
         self.fiducial_results = fiducial_results
         self.verbose = verbose
         # Ensure db_path is in base_dir if it's a relative path
@@ -119,6 +127,7 @@ class MockStudy:
         self.recompute = recompute
         self.cached_bestfits: dict[tuple[int, float], Nc.ClusterMassRichness] = {}
         self.console = console if console is not None else _get_default_console()
+        self.ignore_truncation = ignore_truncation
 
     def _generate_mock(self, mock_seed: int) -> ClusterData:
         """Generate a single mock realization.
@@ -389,9 +398,11 @@ class MockStudy:
                     sample_desc=f"Mock Seed: {int(mock_seed)}",
                     verbose=False,
                     console=self.console,
+                    ignore_truncation=self.ignore_truncation,
                 )
                 results = analyzer.analyze(model_init=self.model_fiducial)
                 self.mock_results.append(results)
+                self.mock_seeds.append(mock_seed)
 
                 # Save bestfits to database with transaction wrapping
                 for cut in self.cuts:
@@ -422,6 +433,80 @@ class MockStudy:
                 live.update(display_content)
 
         self.console.print("[green]Mock study complete![/green]")
+
+    def save_bestfits_fits(self, filename: Path, overwrite: bool = True) -> Path:
+        """Save the mock best-fit parameters of every cut to a FITS file.
+
+        The file has one binary table HDU per cut, named ``CUT_<richness>``
+        (e.g. ``CUT_10``, ``CUT_12p5``), with one row per mock and the columns
+        ``mock_seed``, ``richness_cut``, ``lnR_cut``, ``n_clusters``, ``m2lnL``
+        followed by one column per free parameter. The cut is also stored in the
+        header of each cut HDU as ``LNRCUT`` (ln richness) and ``RICHCUT``
+        (richness). A final ``TRUTH`` HDU holds a
+        single row with the fiducial parameters used to generate the mocks. The
+        primary header ``LIKTRUNC`` says whether the fits used the truncated
+        likelihood (False when ``ignore_truncation`` was set).
+
+        :param filename: Output FITS file; relative paths are taken in base_dir
+        :param overwrite: Whether to overwrite an existing file (default: True)
+        :return: The path the file was written to
+        """
+        filename = Path(filename)
+        if not filename.is_absolute():
+            filename = self.base_dir / filename
+
+        model = self.model_fiducial
+        param_names = [
+            model.param_name(i)
+            for i in range(model.sparam_len())
+            if model.param_get_ftype(i) != Ncm.ParamType.FIXED
+        ]
+        fiducial = model_params_to_dict(model)
+
+        primary = fits.PrimaryHDU()
+        primary.header["NMOCKS"] = (len(self.mock_results), "Number of mocks")
+        primary.header["NCUTS"] = (len(self.cuts), "Number of richness cuts")
+        primary.header["MODEL"] = (type(model).__name__, "Richness model type")
+        primary.header["LIKTRUNC"] = (
+            not self.ignore_truncation,
+            "Likelihood truncated at the cut",
+        )
+        hdus: list[fits.PrimaryHDU | fits.BinTableHDU] = [primary]
+
+        for cut in sorted(self.cuts):
+            rows = [
+                (seed, result[cut])
+                for seed, result in zip(self.mock_seeds, self.mock_results)
+                if cut in result
+            ]
+            columns: dict[str, np.ndarray] = {
+                "mock_seed": np.array([seed for seed, _ in rows], dtype=np.int64),
+                "richness_cut": np.full(len(rows), np.exp(cut), dtype=np.float64),
+                "lnR_cut": np.full(len(rows), cut, dtype=np.float64),
+                "n_clusters": np.array(
+                    [res.n_clusters for _, res in rows], dtype=np.int64
+                ),
+                "m2lnL": np.array([res.m2lnL for _, res in rows], dtype=np.float64),
+            }
+            bestfit_dicts = [model_params_to_dict(res.bestfit) for _, res in rows]
+            for name in param_names:
+                columns[name] = np.array(
+                    [bf[name] for bf in bestfit_dicts], dtype=np.float64
+                )
+
+            hdu = fits.BinTableHDU(
+                Table(columns), name=f"CUT_{np.exp(cut):g}".replace(".", "p")
+            )
+            hdu.header["LNRCUT"] = (float(cut), "ln(richness) cut")
+            hdu.header["RICHCUT"] = (float(np.exp(cut)), "Richness cut")
+            hdus.append(hdu)
+
+        truth = Table({name: np.array([fiducial[name]]) for name in param_names})
+        hdus.append(fits.BinTableHDU(truth, name="TRUTH"))
+
+        filename.parent.mkdir(parents=True, exist_ok=True)
+        fits.HDUList(hdus).writeto(filename, overwrite=overwrite)
+        return filename
 
     def compute_gof_statistics(self) -> dict[float, dict[str, float]]:
         """Compute goodness-of-fit (GOF) statistics using parametric bootstrap.

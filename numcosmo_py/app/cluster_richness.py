@@ -225,6 +225,29 @@ class RunClusterRichnessAnalysis(AppLogging):
         ),
     ] = False
 
+    save_mock_bestfits: Annotated[
+        bool,
+        typer.Option(
+            "--save-mock-bestfits",
+            help=(
+                "Save the mock best-fits of every cut to "
+                "'{output_prefix}_mock_bestfits.fits' (one HDU per cut, one row "
+                "per mock, plus a TRUTH HDU with the fiducial parameters); "
+            ),
+        ),
+    ] = False
+
+    mock_ignore_truncation: Annotated[
+        bool,
+        typer.Option(
+            "--mock-ignore-truncation",
+            help=(
+                "Fit the mocks with a likelihood that ignores the truncation at the "
+                "richness cut (plain Gaussian)."
+            ),
+        ),
+    ] = False
+
     run_diagnostics: Annotated[
         bool,
         typer.Option(
@@ -467,6 +490,14 @@ class RunClusterRichnessAnalysis(AppLogging):
             return
 
         self.console.print("\n[bold magenta]PHASE 2: Mock Study[/bold magenta]")
+        mock_prefix = f"{self.output_prefix}_mock"
+        db_path = Path("bestfits.db")
+        if self.mock_ignore_truncation:
+            self.console.print(
+                "[yellow]Mocks fitted ignoring the likelihood truncation at the "
+                "cut.[/yellow]"
+            )
+            
         mock_study = MockStudy(
             model_fiducial,
             data,
@@ -475,12 +506,20 @@ class RunClusterRichnessAnalysis(AppLogging):
             n_bootstrap=self.n_bootstrap,
             n_mcmc_steps=self.n_mcmc_steps,
             n_mcmc_burnin=self.n_mcmc_burnin,
-            file_prefix=f"{self.output_prefix}_mock",
+            file_prefix=mock_prefix,
             base_dir=self.output_dir,
             fiducial_results=real_results,
+            db_path=db_path,
             console=self.console,
+            ignore_truncation=self.mock_ignore_truncation,
         )
         mock_study.run(seed=self.seed)
+
+        if self.save_mock_bestfits:
+            bestfits_file = mock_study.save_bestfits_fits(
+                Path(f"{mock_prefix}_bestfits.fits")
+            )
+            self.console.print(f"[green]Mock best-fits saved to {bestfits_file}[/green]")
 
         # GOF Analysis
         self.console.print(
