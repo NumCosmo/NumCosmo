@@ -372,6 +372,30 @@ test_nc_data_cluster_wl_binned_properties (TestNcDataClusterWLBinned *test, gcon
   nc_galaxy_wl_binned_estimator_delta_sigma_free (est_ds);
 }
 
+/* ncm_catalog_shallow_dup() keeps the state of a profile, with and without members */
+static void
+test_nc_data_cluster_wl_binned_shallow_dup (TestNcDataClusterWLBinned *test, gconstpointer pdata)
+{
+  NcGalaxyWLBinnedEstimator *est = _test_estimator (GINT_TO_POINTER (0));
+  NcGalaxyWLObsBinned *binned    = nc_galaxy_wl_binned_estimator_build (est, test->mset, test->obs, test->edges);
+  NcGalaxyWLObsBinned *dup       = NC_GALAXY_WL_OBS_BINNED (ncm_catalog_shallow_dup (NCM_CATALOG (binned)));
+
+  g_assert_cmpfloat (nc_galaxy_wl_obs_binned_get_z_cluster (dup), ==, TEST_Z_CL);
+  g_assert_cmpstr (nc_galaxy_wl_obs_binned_peek_estimator (dup), ==, "delta_sigma");
+  g_assert_true (nc_galaxy_wl_obs_binned_peek_cov (dup) == nc_galaxy_wl_obs_binned_peek_cov (binned));
+  g_assert_true (nc_galaxy_wl_obs_binned_peek_source (dup) == test->obs);
+  g_assert_true (nc_galaxy_wl_obs_binned_peek_members (dup) == nc_galaxy_wl_obs_binned_peek_members (binned));
+  NCM_TEST_FREE (nc_galaxy_wl_obs_binned_free, dup);
+
+  nc_galaxy_wl_obs_binned_set_members (binned, NULL, NULL);
+  dup = NC_GALAXY_WL_OBS_BINNED (ncm_catalog_shallow_dup (NCM_CATALOG (binned)));
+  g_assert_false (nc_galaxy_wl_obs_binned_has_members (dup));
+  NCM_TEST_FREE (nc_galaxy_wl_obs_binned_free, dup);
+
+  nc_galaxy_wl_obs_binned_free (binned);
+  nc_galaxy_wl_binned_estimator_free (est);
+}
+
 static NcGalaxyWLObsBinned *
 _test_external_profile (void)
 {
@@ -517,6 +541,8 @@ main (gint argc, gchar *argv[])
               &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_refs, &test_nc_data_cluster_wl_binned_free);
   g_test_add ("/nc/data_cluster_wl_binned/properties", TestNcDataClusterWLBinned, NULL,
               &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_properties, &test_nc_data_cluster_wl_binned_free);
+  g_test_add ("/nc/data_cluster_wl_binned/shallow_dup", TestNcDataClusterWLBinned, NULL,
+              &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_shallow_dup, &test_nc_data_cluster_wl_binned_free);
   g_test_add ("/nc/data_cluster_wl_binned/external", TestNcDataClusterWLBinned, NULL,
               &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_external, &test_nc_data_cluster_wl_binned_free);
   g_test_add ("/nc/data_cluster_wl_binned/pitfalls", TestNcDataClusterWLBinned, NULL,

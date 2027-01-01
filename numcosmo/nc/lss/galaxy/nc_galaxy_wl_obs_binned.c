@@ -50,6 +50,9 @@
  * $o_b$ the offset column. A profile built from external arrays has neither. See the
  * <a href="../../theory/nc/lss/galaxy/wl_binned_profile.html#expected-value-of-an-estimator">Binned Cluster Weak-Lensing Profiles</a>
  * theory page.
+ *
+ * The profile returned by ncm_catalog_shallow_dup() shares the covariance, the source catalog
+ * and the members catalog, and has the same cluster redshift and estimator name.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -178,15 +181,34 @@ _nc_galaxy_wl_obs_binned_finalize (GObject *object)
   G_OBJECT_CLASS (nc_galaxy_wl_obs_binned_parent_class)->finalize (object);
 }
 
+static NcmCatalog *
+_nc_galaxy_wl_obs_binned_shallow_dup (NcmCatalog *catalog)
+{
+  NcGalaxyWLObsBinned *binned = NC_GALAXY_WL_OBS_BINNED (catalog);
+  NcmCatalog *cat             = NCM_CATALOG_CLASS (nc_galaxy_wl_obs_binned_parent_class)->shallow_dup (catalog);
+  NcGalaxyWLObsBinned *dup    = NC_GALAXY_WL_OBS_BINNED (cat);
+
+  nc_galaxy_wl_obs_binned_set_z_cluster (dup, binned->z_cluster);
+  nc_galaxy_wl_obs_binned_set_estimator (dup, binned->estimator);
+  nc_galaxy_wl_obs_binned_set_members (dup, binned->source, binned->members);
+
+  if (binned->cov != NULL)
+    nc_galaxy_wl_obs_binned_set_cov (dup, binned->cov);
+
+  return cat;
+}
+
 static void
 nc_galaxy_wl_obs_binned_class_init (NcGalaxyWLObsBinnedClass *klass)
 {
-  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+  GObjectClass *object_class     = G_OBJECT_CLASS (klass);
+  NcmCatalogClass *catalog_class = NCM_CATALOG_CLASS (klass);
 
   object_class->set_property = &_nc_galaxy_wl_obs_binned_set_property;
   object_class->get_property = &_nc_galaxy_wl_obs_binned_get_property;
   object_class->dispose      = &_nc_galaxy_wl_obs_binned_dispose;
   object_class->finalize     = &_nc_galaxy_wl_obs_binned_finalize;
+  catalog_class->shallow_dup = &_nc_galaxy_wl_obs_binned_shallow_dup;
 
   /**
    * NcGalaxyWLObsBinned:cov:
