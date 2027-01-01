@@ -578,8 +578,9 @@ ncm_matrix_as_vector (NcmMatrix *cm)
  * @cm: a #NcmMatrix
  * @var: a #GVariant of type `aad`
  *
- * Sets the elements of @cm to those of @var. A matrix without elements is allocated with
- * the shape of @var. Aborts if @var has another type or shape.
+ * Sets the elements of @cm to those of @var. A 0 x 0 matrix is allocated with the shape of
+ * @var. A @var without rows does not record a number of columns: it leaves a matrix without
+ * rows as it is. Aborts if @var has another type or shape.
  */
 void
 ncm_matrix_set_from_variant (NcmMatrix *cm, GVariant *var)
@@ -591,15 +592,20 @@ ncm_matrix_set_from_variant (NcmMatrix *cm, GVariant *var)
   }
   else
   {
-    GVariant *row = g_variant_get_child_value (var, 0);
-    guint nrows   = g_variant_n_children (var);
-    guint ncols   = g_variant_n_children (row);
+    const guint nrows = g_variant_n_children (var);
+    guint ncols       = ncm_matrix_ncols (cm);
+    GVariant *row;
     guint i;
 
-    g_variant_unref (row);
+    if (nrows > 0)
+    {
+      row   = g_variant_get_child_value (var, 0);
+      ncols = g_variant_n_children (row);
+      g_variant_unref (row);
+    }
 
     /* Sometimes we receive a NcmMatrix in the process of instantiation. */
-    if ((ncm_matrix_nrows (cm) == 0) && (ncm_matrix_ncols (cm) == 0))
+    if ((nrows > 0) && (ncm_matrix_nrows (cm) == 0) && (ncm_matrix_ncols (cm) == 0))
     {
       gdouble *d = g_slice_alloc (sizeof (gdouble) * nrows * ncols);
 
@@ -634,6 +640,9 @@ ncm_matrix_set_from_variant (NcmMatrix *cm, GVariant *var)
 /**
  * ncm_matrix_get_variant:
  * @cm: a #NcmMatrix
+ *
+ * The variant of a matrix without rows is an empty array, which does not record the number of
+ * columns.
  *
  * Returns: (transfer full): a #GVariant of type `aad` with a copy of the elements.
  */
@@ -675,20 +684,16 @@ ncm_matrix_peek_variant (NcmMatrix *cm)
   GVariant *var;
   GVariant **rows = g_new (GVariant *, nrows);
   guint row_size  = ncols * sizeof (gdouble);
-  guint i         = 0;
+  guint i;
 
-  rows[i] = g_variant_new_from_data (G_VARIANT_TYPE ("ad"),
-                                     ncm_matrix_ptr (cm, i, 0),
-                                     row_size,
-                                     TRUE,
-                                     (GDestroyNotify) & ncm_matrix_free,
-                                     ncm_matrix_ref (cm));
-
-  for (i = 1; i < nrows; i++)
+  /* The first row holds the reference to @cm */
+  for (i = 0; i < nrows; i++)
   {
     rows[i] = g_variant_new_from_data (G_VARIANT_TYPE ("ad"),
                                        ncm_matrix_ptr (cm, i, 0),
-                                       row_size, TRUE, NULL, NULL);
+                                       row_size, TRUE,
+                                       (i == 0) ? (GDestroyNotify) & ncm_matrix_free : NULL,
+                                       (i == 0) ? ncm_matrix_ref (cm) : NULL);
   }
 
   var = g_variant_new_array (G_VARIANT_TYPE ("ad"), rows, nrows);

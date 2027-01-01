@@ -77,6 +77,7 @@ void test_ncm_matrix_api_cholesky (void);
 void test_ncm_matrix_api_cor (void);
 void test_ncm_matrix_api_transpose_memcpy (void);
 void test_ncm_matrix_api_variant_empty (void);
+void test_ncm_matrix_api_variant_no_rows (void);
 void test_ncm_matrix_api_fast_get_tda (void);
 void test_ncm_matrix_api_nearPD (void);
 
@@ -223,6 +224,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/ncm/matrix/api/cor", &test_ncm_matrix_api_cor);
   g_test_add_func ("/ncm/matrix/api/transpose_memcpy", &test_ncm_matrix_api_transpose_memcpy);
   g_test_add_func ("/ncm/matrix/api/variant_empty", &test_ncm_matrix_api_variant_empty);
+  g_test_add_func ("/ncm/matrix/api/variant_no_rows", &test_ncm_matrix_api_variant_no_rows);
   g_test_add_func ("/ncm/matrix/api/fast_get_tda", &test_ncm_matrix_api_fast_get_tda);
   g_test_add_func ("/ncm/matrix/api/nearPD", &test_ncm_matrix_api_nearPD);
 
@@ -2114,6 +2116,33 @@ test_ncm_matrix_api_variant_empty (void)
   g_variant_unref (var);
   ncm_matrix_free (A);
   ncm_matrix_free (B);
+}
+
+/* Both variants of a matrix without rows are empty arrays; they are read into a 0 x 0 matrix
+ * and into a matrix without rows, which keeps its number of columns */
+void
+test_ncm_matrix_api_variant_no_rows (void)
+{
+  NcmMatrix *A     = ncm_matrix_new (0, 3);
+  GVariant *vars[] = {ncm_matrix_get_variant (A), ncm_matrix_peek_variant (A)};
+  guint k;
+
+  for (k = 0; k < G_N_ELEMENTS (vars); k++)
+  {
+    NcmMatrix *B = ncm_matrix_new_variant (vars[k]);
+
+    g_assert_cmpuint (g_variant_n_children (vars[k]), ==, 0);
+    g_assert_cmpuint (ncm_matrix_nrows (B), ==, 0);
+
+    ncm_matrix_set_from_variant (A, vars[k]);
+    g_assert_cmpuint (ncm_matrix_nrows (A), ==, 0);
+    g_assert_cmpuint (ncm_matrix_ncols (A), ==, 3);
+
+    ncm_matrix_free (B);
+    g_variant_unref (vars[k]);
+  }
+
+  NCM_TEST_FREE (ncm_matrix_free, A);
 }
 
 void

@@ -1182,6 +1182,20 @@ test_ncm_catalog_new_from_rows (void)
   sub = ncm_catalog_new_from_rows (src, keep, &error);
   g_assert_no_error (error);
   g_assert_cmpuint (ncm_catalog_len (sub), ==, 0);
+
+  /* It keeps its columns through serialization */
+  {
+    NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+    NcmCatalog *dup   = NCM_CATALOG (ncm_serialize_dup_obj (ser, G_OBJECT (sub)));
+
+    g_assert_cmpuint (ncm_catalog_len (dup), ==, 0);
+    g_assert_cmpuint (ncm_catalog_ncols (dup), ==, ncm_catalog_ncols (src));
+    g_assert_cmpuint (ncm_matrix_ncols (ncm_catalog_peek_data (dup)), ==, 2);
+
+    NCM_TEST_FREE (ncm_catalog_free, dup);
+    ncm_serialize_free (ser);
+  }
+
   NCM_TEST_FREE (ncm_catalog_free, sub);
 
   /* One entry less than the number of rows */

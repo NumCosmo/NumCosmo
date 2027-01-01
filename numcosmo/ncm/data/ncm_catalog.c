@@ -467,6 +467,17 @@ _ncm_catalog_set_data (NcmCatalog *catalog, NcmMatrix *data)
   /* Before construction the column types are not known yet, so constructed checks the size */
   if (self->constructed)
   {
+    /* The stored form of a matrix without rows does not record its number of columns */
+    if ((ncm_matrix_nrows (data) == 0) && (ncm_matrix_ncols (data) == 0) && (self->n_double > 0))
+    {
+      NcmMatrix *no_rows = ncm_matrix_new (0, self->n_double);
+
+      _ncm_catalog_set_data (catalog, no_rows);
+      ncm_matrix_free (no_rows);
+
+      return;
+    }
+
     if (ncm_matrix_ncols (data) != self->n_double)
       g_error ("_ncm_catalog_set_data: the catalog has %u double columns, but the matrix has %u.",
                self->n_double, ncm_matrix_ncols (data));
