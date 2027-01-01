@@ -1692,6 +1692,46 @@ test_ncm_var_dict_to_from (TestNcmVarDict *test, gconstpointer pdata)
   ncm_var_dict_set_object (vd, "v", ser, G_OBJECT (v));
   ncm_var_dict_set_object_array (vd, "oa", ser, oa);
 
+  /* An array without elements is read back by the getter of its type, and its key is kept */
+  {
+    GArray *no_ints       = g_array_new (FALSE, FALSE, sizeof (gint));
+    GArray *no_doubles    = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    GArray *no_booleans   = g_array_new (FALSE, FALSE, sizeof (gboolean));
+    NcmObjArray *empty_oa = ncm_obj_array_new ();
+    NcmVarDict *vd_empty  = ncm_var_dict_new ();
+    GArray *got[3]        = {NULL, NULL, NULL};
+    NcmObjArray *got_oa   = NULL;
+    NcmVarDict *vd0;
+    guint k;
+
+    ncm_var_dict_set_int_array (vd_empty, "iarr", no_ints);
+    ncm_var_dict_set_double_array (vd_empty, "darr", no_doubles);
+    ncm_var_dict_set_boolean_array (vd_empty, "barr", no_booleans);
+    ncm_var_dict_set_object_array (vd_empty, "oa", ser, empty_oa);
+
+    vd0 = to_from (vd_empty);
+    g_assert_cmpuint (ncm_var_dict_len (vd0), ==, 4);
+    g_assert_true (ncm_var_dict_get_int_array (vd0, "iarr", &got[0]));
+    g_assert_true (ncm_var_dict_get_double_array (vd0, "darr", &got[1]));
+    g_assert_true (ncm_var_dict_get_boolean_array (vd0, "barr", &got[2]));
+    g_assert_true (ncm_var_dict_get_object_array (vd0, "oa", ser, &got_oa));
+    g_assert_cmpuint (ncm_obj_array_len (got_oa), ==, 0);
+
+    for (k = 0; k < 3; k++)
+    {
+      g_assert_cmpuint (got[k]->len, ==, 0);
+      g_array_unref (got[k]);
+    }
+
+    ncm_obj_array_unref (got_oa);
+    ncm_obj_array_unref (empty_oa);
+    g_array_unref (no_ints);
+    g_array_unref (no_doubles);
+    g_array_unref (no_booleans);
+    ncm_var_dict_unref (vd0);
+    ncm_var_dict_unref (vd_empty);
+  }
+
   {
     NcmVarDict *vd0 = to_from (vd);
 

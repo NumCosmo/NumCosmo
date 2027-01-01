@@ -1268,11 +1268,36 @@ test_ncm_catalog_yaml (void)
   }
 
   {
-    NcmCatalog *src = ncm_catalog_new (2, (GStrv) strv);
-    gchar *yaml     = ncm_serialize_to_yaml (ser, G_OBJECT (src));
+    NcmCatalog *src  = ncm_catalog_new (2, (GStrv) strv);
+    NcmVarDict *meta = ncm_var_dict_new ();
+    GArray *empty    = g_array_new (FALSE, FALSE, sizeof (gdouble));
+    NcmVector *v     = ncm_vector_new (3);
+    GArray *got      = NULL;
+    GObject *obj;
+    NcmCatalog *dup;
+    gchar *yaml;
 
+    /* Metadata with an array without elements and with an object */
+    ncm_vector_set_all (v, 1.5);
+    ncm_var_dict_set_double_array (meta, "empty", empty);
+    ncm_var_dict_set_object (meta, "object", ser, G_OBJECT (v));
+    ncm_catalog_set_meta (src, meta);
+
+    yaml = ncm_serialize_to_yaml (ser, G_OBJECT (src));
     g_assert_true (g_regex_match_simple ("col-data: *\\[ *\\]", yaml, 0, 0));
 
+    dup = NCM_CATALOG (ncm_serialize_from_yaml (ser, yaml));
+    g_assert_true (ncm_var_dict_get_double_array (ncm_catalog_peek_meta (dup), "empty", &got));
+    g_assert_cmpuint (got->len, ==, 0);
+    g_assert_true (ncm_var_dict_get_object (ncm_catalog_peek_meta (dup), "object", ser, &obj));
+    g_assert_cmpfloat (ncm_vector_get (NCM_VECTOR (obj), 2), ==, 1.5);
+
+    g_object_unref (obj);
+    g_array_unref (got);
+    g_array_unref (empty);
+    ncm_vector_free (v);
+    ncm_var_dict_unref (meta);
+    NCM_TEST_FREE (ncm_catalog_free, dup);
     g_free (yaml);
     NCM_TEST_FREE (ncm_catalog_free, src);
   }
