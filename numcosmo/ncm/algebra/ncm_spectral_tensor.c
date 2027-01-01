@@ -2671,7 +2671,7 @@ _ncm_spectral_tensor_hosvd_fits (NcmSpectralTensorHOSVD *h, const guint *r, cons
 
 /*
  * The Tucker data (factors U_i^{k a} at k r_i + a, then the core) of the DENSE coefficients c
- * whose bound of the error is at most tol, written to data with the ranks in r, when it
+ * whose computed error is at most tol, written to data with the ranks in r, when it
  * holds fewer numbers than c; FALSE otherwise. The ranks follow one relative threshold eps
  * on the singular values of every unfolding: the largest eps in [1e-16, 1], by bisection on
  * log10 (eps) in 16 steps, whose error bound is at most tol.
@@ -2773,34 +2773,40 @@ _ncm_spectral_tensor_tucker_from_dense (const guint n_vars, const guint *K, cons
 
     if (_ncm_spectral_tensor_tucker_len (K, r, n_vars) < len)
     {
-      gdouble *d;
+      gboolean fits = TRUE;
 
-      /* h.core holds the core of the last ranks computed (if any): compute it for the chosen ones */
+      /*
+       * h.core holds the core of the last ranks computed, if any. For other chosen ranks the
+       * core is computed here, with their error: ranks accepted by the bounds of the singular
+       * values alone have no computed error yet, and the panel stays DENSE when it is above tol.
+       */
       if (memcmp (h.core_r, r, sizeof (guint) * n_vars) != 0)
       {
-        gdouble err;
-
         h.n_memo = 0;
-        err      = _ncm_spectral_tensor_hosvd_error (&h, r);
-        g_assert_cmpfloat (err, <=, tol);
+        fits     = (_ncm_spectral_tensor_hosvd_error (&h, r) <= tol);
       }
 
-      g_array_set_size (data, _ncm_spectral_tensor_tucker_len (K, r, n_vars));
-      d = &g_array_index (data, gdouble, 0);
-
-      for (i = 0; i < n_vars; i++)
+      if (fits)
       {
-        guint k, a;
+        gdouble *d;
 
-        for (k = 0; k < K[i]; k++)
-          for (a = 0; a < r[i]; a++)
-            d[(gsize) k * r[i] + a] = h.U[i][k + (gsize) K[i] * a];
+        g_array_set_size (data, _ncm_spectral_tensor_tucker_len (K, r, n_vars));
+        d = &g_array_index (data, gdouble, 0);
 
-        d += (gsize) K[i] * r[i];
+        for (i = 0; i < n_vars; i++)
+        {
+          guint k, a;
+
+          for (k = 0; k < K[i]; k++)
+            for (a = 0; a < r[i]; a++)
+              d[(gsize) k * r[i] + a] = h.U[i][k + (gsize) K[i] * a];
+
+          d += (gsize) K[i] * r[i];
+        }
+
+        memcpy (d, h.core, sizeof (gdouble) * _ncm_spectral_tensor_block_len (r, n_vars));
+        found = TRUE;
       }
-
-      memcpy (d, h.core, sizeof (gdouble) * _ncm_spectral_tensor_block_len (r, n_vars));
-      found = TRUE;
     }
   }
 
