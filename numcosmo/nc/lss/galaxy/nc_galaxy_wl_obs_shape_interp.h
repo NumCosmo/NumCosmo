@@ -30,7 +30,7 @@
 #include <glib-object.h>
 #include <numcosmo/build_cfg.h>
 #include <numcosmo/ncm/core/ncm_obj_array.h>
-#include <numcosmo/ncm/algebra/ncm_spectral_tensor.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_interp.h>
 
 G_BEGIN_DECLS
 
@@ -41,9 +41,10 @@ G_DECLARE_FINAL_TYPE (NcGalaxyWLObsShapeInterp, nc_galaxy_wl_obs_shape_interp, N
 /**
  * NcGalaxyWLObsShapeInterpError:
  * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FILE: A file cannot be created, read, written, renamed or removed, or its name is empty.
- * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT: A file does not hold what it should: it is empty, holds another type of object, refers to another file, or its records are truncated.
+ * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT: A file does not hold what it should: it is empty, holds another type of object, refers to another file, has another number of entries or an empty entry, or its records are truncated.
  * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_DATA_HASH: The file holds the interpolants of another data hash.
- * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE: The call is not valid in the state of the object.
+ * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE: The call is not valid in the state of the object, or its row is not below the number of entries.
+ * @NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_INCOMPLETE: The records of a file being written lack the interpolant of a row.
  *
  * Error codes returned by the #NcGalaxyWLObsShapeInterp class.
  *
@@ -54,21 +55,24 @@ typedef enum _NcGalaxyWLObsShapeInterpError /*< enum,prefix=NC_GALAXY_WL_OBS_SHA
   NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_FORMAT,
   NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_DATA_HASH,
   NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_STATE,
+  NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR_INCOMPLETE,
 } NcGalaxyWLObsShapeInterpError;
 
 GQuark nc_galaxy_wl_obs_shape_interp_error_quark (void);
 
 #define NC_GALAXY_WL_OBS_SHAPE_INTERP_ERROR (nc_galaxy_wl_obs_shape_interp_error_quark ())
 
-NcGalaxyWLObsShapeInterp *nc_galaxy_wl_obs_shape_interp_new (void);
-NcGalaxyWLObsShapeInterp *nc_galaxy_wl_obs_shape_interp_new_from_file (const gchar *filename, const gchar *data_hash, NcmObjDictStr *source);
-NcGalaxyWLObsShapeInterp *nc_galaxy_wl_obs_shape_interp_create_empty (const gchar *filename, GError **error);
+NcGalaxyWLObsShapeInterp *nc_galaxy_wl_obs_shape_interp_new (const guint len);
+NcGalaxyWLObsShapeInterp *nc_galaxy_wl_obs_shape_interp_new_from_file (const gchar *filename, const guint len, const gchar *data_hash, NcmObjDictStr *source);
+NcGalaxyWLObsShapeInterp *nc_galaxy_wl_obs_shape_interp_create_empty (const gchar *filename, const guint len, GError **error);
 NcGalaxyWLObsShapeInterp *nc_galaxy_wl_obs_shape_interp_ref (NcGalaxyWLObsShapeInterp *si);
 void nc_galaxy_wl_obs_shape_interp_free (NcGalaxyWLObsShapeInterp *si);
 void nc_galaxy_wl_obs_shape_interp_clear (NcGalaxyWLObsShapeInterp **si);
 
-void nc_galaxy_wl_obs_shape_interp_set_interp (NcGalaxyWLObsShapeInterp *si, const guint i, NcmSpectralTensor *st, GError **error);
-NcmSpectralTensor *nc_galaxy_wl_obs_shape_interp_peek_interp (NcGalaxyWLObsShapeInterp *si, const guint i, GError **error);
+void nc_galaxy_wl_obs_shape_interp_set_interp (NcGalaxyWLObsShapeInterp *si, const guint i, NcGalaxyShapeInterp *gsi, GError **error);
+NcGalaxyShapeInterp *nc_galaxy_wl_obs_shape_interp_peek_interp (NcGalaxyWLObsShapeInterp *si, const guint i, GError **error);
+guint nc_galaxy_wl_obs_shape_interp_len (NcGalaxyWLObsShapeInterp *si);
+gboolean nc_galaxy_wl_obs_shape_interp_is_complete (NcGalaxyWLObsShapeInterp *si, gchar **reason);
 void nc_galaxy_wl_obs_shape_interp_set_source (NcGalaxyWLObsShapeInterp *si, NcmObjDictStr *source, GError **error);
 NcmObjDictStr *nc_galaxy_wl_obs_shape_interp_peek_source (NcGalaxyWLObsShapeInterp *si);
 void nc_galaxy_wl_obs_shape_interp_set_data_hash (NcGalaxyWLObsShapeInterp *si, const gchar *data_hash, GError **error);

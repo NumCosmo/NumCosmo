@@ -86,6 +86,8 @@ void test_nc_data_cluster_wl_factor_cheb_share (TestNcDataClusterWLFactorCheb *t
 void test_nc_data_cluster_wl_factor_private_copy_types (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_required_columns (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_cheb_stored (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_cheb_write_mask (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
+void test_nc_data_cluster_wl_factor_set_obs_same (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata);
 void test_nc_data_cluster_wl_factor_cheb_stored_errors (void);
 void test_nc_data_cluster_wl_factor_cheb_stored_errors_subprocess (void);
 
@@ -134,6 +136,14 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/data_cluster_wl_factor/cheb/stored", TestNcDataClusterWLFactorCheb, &test_catalog_default,
               &test_nc_data_cluster_wl_factor_cheb_new,
               &test_nc_data_cluster_wl_factor_cheb_stored,
+              &test_nc_data_cluster_wl_factor_cheb_free);
+  g_test_add ("/nc/data_cluster_wl_factor/cheb/write/mask", TestNcDataClusterWLFactorCheb, &test_catalog_default,
+              &test_nc_data_cluster_wl_factor_cheb_new,
+              &test_nc_data_cluster_wl_factor_cheb_write_mask,
+              &test_nc_data_cluster_wl_factor_cheb_free);
+  g_test_add ("/nc/data_cluster_wl_factor/set_obs/same", TestNcDataClusterWLFactorCheb, &test_catalog_default,
+              &test_nc_data_cluster_wl_factor_cheb_new,
+              &test_nc_data_cluster_wl_factor_set_obs_same,
               &test_nc_data_cluster_wl_factor_cheb_free);
   g_test_add_func ("/nc/data_cluster_wl_factor/cheb/stored/errors", &test_nc_data_cluster_wl_factor_cheb_stored_errors);
   g_test_add_func ("/nc/data_cluster_wl_factor/cheb/stored/errors/subprocess", &test_nc_data_cluster_wl_factor_cheb_stored_errors_subprocess);
@@ -317,7 +327,7 @@ test_nc_data_cluster_wl_factor_cheb_properties (TestNcDataClusterWLFactorCheb *t
 
   g_assert_cmpfloat (nc_data_cluster_wl_factor_get_cheb_tol (test->dcwlf), ==, 1.0e-8);
   g_assert_cmpuint (nc_data_cluster_wl_factor_get_cheb_level_min (test->dcwlf), ==, 2);
-  g_assert_nonnull (strstr (ncm_data_get_desc (NCM_DATA (test->dcwlf)), "cheb_tol=1e-08, cheb_level_min=2"));
+  g_assert_nonnull (strstr (ncm_data_peek_desc (NCM_DATA (test->dcwlf)), "cheb_tol=1e-08, cheb_level_min=2"));
 
   nc_data_cluster_wl_factor_set_cheb_tol (test->dcwlf, 1.0e-10);
   nc_data_cluster_wl_factor_set_cheb_level_min (test->dcwlf, 5);
@@ -617,6 +627,128 @@ test_nc_data_cluster_wl_factor_cheb_stored (TestNcDataClusterWLFactorCheb *test,
   ncm_vector_free (altered);
   nc_data_cluster_wl_factor_free (dup);
   ncm_serialize_free (ser);
+}
+
+/*
+ * A dataset with a mask is prepared for the likelihood, then for every row by
+ * nc_data_cluster_wl_factor_write_cheb_grid() into a copy of its catalog, then evaluated
+ * again: its values are the same, bit for bit, under CHEB_WEIGHTS and LNINT, and the grid
+ * written has every row, equal to the one written from the dataset without the mask. With
+ * the grid written into its own catalog, the values are again the same.
+ */
+void
+test_nc_data_cluster_wl_factor_cheb_write_mask (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata)
+{
+  const NcDataClusterWLIntegMethod methods[2] = {NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS, NC_DATA_CLUSTER_WL_INTEG_METHOD_LNINT};
+  NcmSerialize *ser                           = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
+  NcGalaxyWLObs *obs_full                     = NC_GALAXY_WL_OBS (ncm_serialize_dup_obj (ser, G_OBJECT (test->obs)));
+  NcGalaxyWLObs *obs_mask                     = NC_GALAXY_WL_OBS (ncm_serialize_dup_obj (ser, G_OBJECT (test->obs)));
+  GArray *keep                                = g_array_new (FALSE, FALSE, sizeof (gboolean));
+  NcmVector *before[2], *after[2];
+  NcGalaxyWLObsChebGrid *grid_full, *grid_mask;
+  guint n_keep = 0;
+  guint i, k;
+
+  nc_data_cluster_wl_factor_write_cheb_grid (test->dcwlf, test->mset, obs_full);
+
+  for (i = 0; i < TEST_NROWS; i++)
+  {
+    const gboolean keep_i = (i % 3 != 1);
+
+    g_array_append_val (keep, keep_i);
+    n_keep += keep_i ? 1 : 0;
+  }
+
+  nc_data_cluster_wl_factor_set_mask (test->dcwlf, keep);
+  g_assert_cmpuint (ncm_data_get_length (NCM_DATA (test->dcwlf)), ==, n_keep);
+
+  for (k = 0; k < 2; k++)
+  {
+    before[k] = ncm_vector_new (n_keep);
+    after[k]  = ncm_vector_new (n_keep);
+    nc_data_cluster_wl_factor_set_integ_method (test->dcwlf, methods[k]);
+    nc_data_cluster_wl_factor_eval_m2lnP_gal (test->dcwlf, test->mset, before[k]);
+  }
+
+  nc_data_cluster_wl_factor_set_integ_method (test->dcwlf, NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS);
+  nc_data_cluster_wl_factor_write_cheb_grid (test->dcwlf, test->mset, obs_mask);
+
+  grid_full = nc_galaxy_wl_obs_peek_cheb_grid (obs_full);
+  grid_mask = nc_galaxy_wl_obs_peek_cheb_grid (obs_mask);
+  g_assert_cmpuint (nc_galaxy_wl_obs_cheb_grid_len (grid_mask), ==, TEST_NROWS);
+  g_assert_null (nc_galaxy_wl_obs_peek_cheb_grid (test->obs));
+
+  for (i = 0; i < TEST_NROWS; i++)
+  {
+    const gdouble *w_f, *z_f, *norms_f, *w_m, *z_m, *norms_m;
+    const guint n_f = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (grid_full, i, &w_f, &z_f, &norms_f);
+    const guint n_m = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (grid_mask, i, &w_m, &z_m, &norms_m);
+    guint j;
+
+    g_assert_cmpuint (n_m, ==, n_f);
+
+    for (j = 0; j < 3; j++)
+      g_assert_cmpfloat (norms_m[j], ==, norms_f[j]);
+
+    for (j = 0; j <= n_f; j++)
+      g_assert_cmpfloat (z_m[j], ==, z_f[j]);
+
+    for (j = 0; (n_f > 0) && (j < nc_galaxy_wl_obs_cheb_grid_get_n_weights (grid_full)); j++)
+      g_assert_cmpfloat (w_m[j], ==, w_f[j]);
+  }
+
+  /* After the preparation of every row, and after the grid of its own catalog is stored */
+  for (i = 0; i < 2; i++)
+  {
+    for (k = 0; k < 2; k++)
+    {
+      guint j;
+
+      nc_data_cluster_wl_factor_set_integ_method (test->dcwlf, methods[k]);
+      nc_data_cluster_wl_factor_eval_m2lnP_gal (test->dcwlf, test->mset, after[k]);
+
+      for (j = 0; j < n_keep; j++)
+        g_assert_cmpfloat (ncm_vector_get (after[k], j), ==, ncm_vector_get (before[k], j));
+    }
+
+    nc_data_cluster_wl_factor_set_integ_method (test->dcwlf, NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS);
+    nc_data_cluster_wl_factor_write_cheb_grid (test->dcwlf, test->mset, test->obs);
+    g_assert_nonnull (nc_galaxy_wl_obs_peek_cheb_grid (test->obs));
+  }
+
+  for (k = 0; k < 2; k++)
+  {
+    ncm_vector_free (before[k]);
+    ncm_vector_free (after[k]);
+  }
+
+  g_array_unref (keep);
+  nc_galaxy_wl_obs_free (obs_full);
+  nc_galaxy_wl_obs_free (obs_mask);
+  ncm_serialize_free (ser);
+}
+
+/*
+ * nc_data_cluster_wl_factor_set_obs() with the catalog the dataset already holds, of which
+ * the dataset has the only reference: the catalog is kept and the values are the same.
+ */
+void
+test_nc_data_cluster_wl_factor_set_obs_same (TestNcDataClusterWLFactorCheb *test, gconstpointer pdata)
+{
+  NcmVector *before = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS);
+  NcmVector *after;
+
+  /* The reference of the fixture is released: the dataset holds the catalog alone */
+  nc_galaxy_wl_obs_clear (&test->obs);
+  nc_data_cluster_wl_factor_set_obs (test->dcwlf, nc_data_cluster_wl_factor_peek_obs (test->dcwlf));
+  g_assert_true (NC_IS_GALAXY_WL_OBS (nc_data_cluster_wl_factor_peek_obs (test->dcwlf)));
+  g_assert_cmpuint (ncm_catalog_len (NCM_CATALOG (nc_data_cluster_wl_factor_peek_obs (test->dcwlf))), ==, TEST_NROWS);
+
+  after = _test_eval (test->dcwlf, test->mset, NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS);
+  _test_assert_equal (after, before);
+
+  ncm_vector_free (before);
+  ncm_vector_free (after);
 }
 
 void

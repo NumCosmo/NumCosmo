@@ -34,11 +34,9 @@
 #include <numcosmo/build_cfg.h>
 #include <numcosmo/ncm/model/ncm_mset.h>
 #include <numcosmo/nc/lss/wl/nc_wl_cluster_lens.h>
-#include <numcosmo/nc/lss/wl/nc_wl_surface_mass_density.h>
 #include <numcosmo/nc/lss/halo/nc_halo_density_profile.h>
 #include <numcosmo/nc/background/nc_hicosmo.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_position_factor.h>
-#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_factor.h>
 
 G_BEGIN_DECLS
 
@@ -70,13 +68,7 @@ guint64 nc_galaxy_halo_wl_get_radius_hash (NcGalaxyHaloWL *hwl);
 guint64 nc_galaxy_halo_wl_get_profile_hash (NcGalaxyHaloWL *hwl);
 void nc_galaxy_halo_wl_update_data_radius (NcGalaxyHaloWL *hwl, NcGalaxyHaloWLData *data, NcGalaxyPositionFactorData *pos_data);
 void nc_galaxy_halo_wl_update_data_profile (NcGalaxyHaloWL *hwl, NcHaloDensityProfile *dp, NcGalaxyHaloWLData *data);
-
-void nc_galaxy_halo_wl_prepare_bound (NcGalaxyHaloWL *hwl, NcmMSet *mset);
-gboolean nc_galaxy_halo_wl_bound_ready (NcGalaxyHaloWL *hwl);
-gboolean nc_galaxy_halo_wl_bound_holds (NcGalaxyHaloWL *hwl);
-gdouble nc_galaxy_halo_wl_get_radius_min (NcGalaxyHaloWL *hwl, NcGalaxyHaloWLData *data);
-void nc_galaxy_halo_wl_eval_bound (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *smd, NcHICosmo *cosmo, const gdouble R_min, const gdouble z_s, gdouble *kappa, gdouble *g_t);
-void nc_galaxy_halo_wl_set_shape_bound (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *smd, NcHICosmo *cosmo, NcGalaxyHaloWLData *data, const gdouble z_max, NcGalaxyShapeFactorData *s_data);
+gdouble nc_galaxy_halo_wl_projected_radius (NcGalaxyHaloWL *hwl, const gdouble theta);
 
 G_END_DECLS
 

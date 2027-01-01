@@ -764,11 +764,15 @@ data_tests = [
         'name': 'nc_data_cluster_wl_factor_shape_interp',
         'sources': ['nc/data/test_nc_data_cluster_wl_factor_shape_interp.c'],
         'paths': [
-            '/nc/data_cluster_wl_factor/shape_interp/write',
-            '/nc/data_cluster_wl_factor/shape_interp/shape_factor',
+            '/nc/data_cluster_wl_factor/shape_interp/memory',
+            '/nc/data_cluster_wl_factor/shape_interp/range',
+            '/nc/data_cluster_wl_factor/shape_interp/model_change',
+            '/nc/data_cluster_wl_factor/shape_interp/shared_duplicate',
+            '/nc/data_cluster_wl_factor/shape_interp/mask',
             '/nc/data_cluster_wl_factor/shape_interp/free_pop',
             '/nc/data_cluster_wl_factor/shape_interp/new_pop',
             '/nc/data_cluster_wl_factor/shape_interp/file',
+            '/nc/data_cluster_wl_factor/shape_interp/traps',
         ],
     },
     {
@@ -883,6 +887,14 @@ galaxy_tests = [
     {
         'name': 'nc_galaxy_wl_obs_shape_interp',
         'sources': ['nc/lss/galaxy/test_nc_galaxy_wl_obs_shape_interp.c'],
+    },
+    {
+        'name': 'nc_galaxy_shape_interp',
+        'sources': ['nc/lss/galaxy/test_nc_galaxy_shape_interp.c'],
+    },
+    {
+        'name': 'nc_galaxy_shape_interp_range',
+        'sources': ['nc/lss/galaxy/test_nc_galaxy_shape_interp_range.c'],
     },
     {
         'name': 'nc_galaxy_wl_obs_cheb_grid',

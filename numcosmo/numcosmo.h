@@ -182,6 +182,10 @@
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_selfunc.h>
 
 /* Galaxy / Galaxy sample distributions */
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_interp.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_interp_range.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_interp_range_const.h>
+#include <numcosmo/nc/lss/galaxy/nc_galaxy_shape_interp_range_halo.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_wl_obs.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_wl_obs_shape_interp.h>
 #include <numcosmo/nc/lss/galaxy/nc_galaxy_wl_obs_cheb_grid.h>

@@ -6133,6 +6133,12 @@ class DataClusterWLFactor(NumCosmoMath.Data):
         init: bool = ...,
         long_desc: str = ...,
     ) -> None: ...
+    def build_shape_interp(
+        self,
+        mset: NumCosmoMath.MSet,
+        range: typing.Optional[GalaxyShapeInterpRange],
+        si: GalaxyWLObsShapeInterp,
+    ) -> int: ...
     @staticmethod
     def clear(dcwlf: DataClusterWLFactor) -> None: ...
     def data_prepare(self, mset: NumCosmoMath.MSet) -> None: ...
@@ -6168,10 +6174,6 @@ class DataClusterWLFactor(NumCosmoMath.Data):
     def set_prec(self, prec: float) -> None: ...
     def set_resample_flag(self, resample_flag: DataClusterWLResampleFlag) -> None: ...
     def write_cheb_grid(self, mset: NumCosmoMath.MSet, obs: GalaxyWLObs) -> None: ...
-    def write_shape_interp(self, mset: NumCosmoMath.MSet, obs: GalaxyWLObs) -> None: ...
-    def write_shape_interp_file(
-        self, mset: NumCosmoMath.MSet, obs: GalaxyWLObs, filename: str
-    ) -> None: ...
 
 class DataClusterWLFactorClass(GObject.GPointer):
     r"""
@@ -8422,31 +8424,17 @@ class GalaxyHaloWL(GObject.Object):
 
     props: Props = ...
     def __init__(self, lens: WLClusterLens = ...) -> None: ...
-    def bound_holds(self) -> bool: ...
-    def bound_ready(self) -> bool: ...
     @staticmethod
     def clear(hwl: GalaxyHaloWL) -> None: ...
-    def eval_bound(
-        self, smd: WLSurfaceMassDensity, cosmo: HICosmo, R_min: float, z_s: float
-    ) -> typing.Tuple[float, float]: ...
     def free(self) -> None: ...
     def get_profile_hash(self) -> int: ...
     def get_radius_hash(self) -> int: ...
-    def get_radius_min(self, data: GalaxyHaloWLData) -> float: ...
     @classmethod
     def new(cls, lens: WLClusterLens) -> GalaxyHaloWL: ...
     def peek_lens(self) -> WLClusterLens: ...
     def prepare(self, mset: NumCosmoMath.MSet) -> None: ...
-    def prepare_bound(self, mset: NumCosmoMath.MSet) -> None: ...
+    def projected_radius(self, theta: float) -> float: ...
     def ref(self) -> GalaxyHaloWL: ...
-    def set_shape_bound(
-        self,
-        smd: typing.Optional[WLSurfaceMassDensity],
-        cosmo: HICosmo,
-        data: GalaxyHaloWLData,
-        z_max: float,
-        s_data: GalaxyShapeFactorData,
-    ) -> None: ...
     def update_data_profile(
         self, dp: HaloDensityProfile, data: GalaxyHaloWLData
     ) -> None: ...
@@ -9965,12 +9953,6 @@ class GalaxyShapeFactorData(GObject.GBoxed):
     c1: float = ...
     c2: float = ...
     m: float = ...
-    bound_ready: bool = ...
-    bound_holds: bool = ...
-    bound_z_cl: float = ...
-    bound_R_min: float = ...
-    bound_kappa: float = ...
-    bound_g_t: float = ...
     pdata: None = ...
     pdata_destroy: typing.Callable[[None], None] = ...
     pdata_read_row: typing.Callable[[GalaxyShapeFactorData, GalaxyWLObs, int], None] = (
@@ -10390,8 +10372,6 @@ class GalaxyShapeFactorSpectral(GalaxyShapeFactorIntrinsic):
         Whether the populations of a call share one integral per shear
       interp-compress-frac -> gdouble: interp-compress-frac
         Fraction of interp-abstol given to the compression of the interpolant
-      restrict-range -> gboolean: restrict-range
-        Whether the interpolant covers only the shears a galaxy reaches
       line-abstol -> gdouble: line-abstol
         Absolute tolerance on ln P of the table along the line of the shears
 
@@ -10414,7 +10394,6 @@ class GalaxyShapeFactorSpectral(GalaxyShapeFactorIntrinsic):
         interp_trim_frac: float
         line_abstol: float
         reltol: float
-        restrict_range: bool
         ellip_conv: GalaxyWLObsEllipConv
 
     props: Props = ...
@@ -10430,18 +10409,13 @@ class GalaxyShapeFactorSpectral(GalaxyShapeFactorIntrinsic):
         interp_trim_frac: float = ...,
         line_abstol: float = ...,
         reltol: float = ...,
-        restrict_range: bool = ...,
         ellip_conv: GalaxyWLObsEllipConv = ...,
     ) -> None: ...
     def build_interp(
-        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData, z_max: float
-    ) -> None: ...
+        self, mset: NumCosmoMath.MSet, data: GalaxyShapeFactorData, g_star: float
+    ) -> GalaxyShapeInterp: ...
     @staticmethod
     def clear(gsfs: GalaxyShapeFactorSpectral) -> None: ...
-    @staticmethod
-    def data_take_interp(
-        data: GalaxyShapeFactorData,
-    ) -> typing.Optional[NumCosmoMath.SpectralTensor]: ...
     def eval_ln_direct(
         self,
         pop: GalaxyShapePop,
@@ -10470,10 +10444,10 @@ class GalaxyShapeFactorSpectral(GalaxyShapeFactorIntrinsic):
     def get_interp_pop_level_cap(self) -> int: ...
     def get_interp_pop_level_min(self) -> int: ...
     def get_interp_pop_one_integral(self) -> bool: ...
+    def get_interp_source(self, pop: GalaxyShapePop) -> NumCosmoMath.ObjDictStr: ...
     def get_interp_trim_frac(self) -> float: ...
     def get_line_abstol(self) -> float: ...
     def get_reltol(self) -> float: ...
-    def get_restrict_range(self) -> bool: ...
     @classmethod
     def new(cls, ellip_conv: GalaxyWLObsEllipConv) -> GalaxyShapeFactorSpectral: ...
     def ref(self) -> GalaxyShapeFactorSpectral: ...
@@ -10486,9 +10460,7 @@ class GalaxyShapeFactorSpectral(GalaxyShapeFactorIntrinsic):
     def set_interp_pop_one_integral(self, one_integral: bool) -> None: ...
     def set_interp_trim_frac(self, f: float) -> None: ...
     def set_line_abstol(self, abstol: float) -> None: ...
-    def set_obs_source(self, pop: GalaxyShapePop, obs: GalaxyWLObs) -> None: ...
     def set_reltol(self, reltol: float) -> None: ...
-    def set_restrict_range(self, restrict_range: bool) -> None: ...
 
 class GalaxyShapeFactorSpectralClass(GObject.GPointer):
     r"""
@@ -10603,6 +10575,244 @@ class GalaxyShapeFactorWtGClass(GObject.GPointer):
     """
 
     parent_class: GalaxyShapeFactorClass = ...
+
+class GalaxyShapeInterp(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterp(**properties)
+        new(tensor:NumCosmoMath.SpectralTensor, center:float, frame_cos:float, frame_sin:float) -> NumCosmo.GalaxyShapeInterp
+
+    Object NcGalaxyShapeInterp
+
+    Properties from NcGalaxyShapeInterp:
+      tensor -> NcmSpectralTensor: Tensor
+        Table of ln P in (rho, psi) and the population variables
+      center -> gdouble: Center
+        Center of the coordinates of the shear
+      frame-cos -> gdouble: Frame cosine
+        Cosine of the phase of the observed ellipticity
+      frame-sin -> gdouble: Frame sine
+        Sine of the phase of the observed ellipticity
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        center: float
+        frame_cos: float
+        frame_sin: float
+        tensor: NumCosmoMath.SpectralTensor
+
+    props: Props = ...
+    def __init__(
+        self,
+        center: float = ...,
+        frame_cos: float = ...,
+        frame_sin: float = ...,
+        tensor: NumCosmoMath.SpectralTensor = ...,
+    ) -> None: ...
+    @staticmethod
+    def clear(gsi: GalaxyShapeInterp) -> None: ...
+    def eval(
+        self,
+        g_1: float,
+        g_2: float,
+        pop: typing.Optional[typing.Sequence[float] | npt.NDArray[np.float64]] = None,
+    ) -> float: ...
+    def eval_array(
+        self,
+        g: typing.Sequence[float] | npt.NDArray[np.float64],
+        pop: typing.Sequence[float] | npt.NDArray[np.float64],
+        work: typing.Sequence[float] | npt.NDArray[np.float64],
+    ) -> list[float]: ...
+    def free(self) -> None: ...
+    def get_g_max(self) -> float: ...
+    def get_n_pop(self) -> int: ...
+    def get_pop_range(self, i: int) -> typing.Tuple[float, float]: ...
+    def in_range(self, g_1: float, g_2: float) -> bool: ...
+    @classmethod
+    def new(
+        cls,
+        tensor: NumCosmoMath.SpectralTensor,
+        center: float,
+        frame_cos: float,
+        frame_sin: float,
+    ) -> GalaxyShapeInterp: ...
+    def peek_tensor(self) -> NumCosmoMath.SpectralTensor: ...
+    def ref(self) -> GalaxyShapeInterp: ...
+
+class GalaxyShapeInterpClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
+
+class GalaxyShapeInterpRange(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRange(**properties)
+
+    Object NcGalaxyShapeInterpRange
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    parent_instance: GObject.Object = ...
+    @staticmethod
+    def clear(range: GalaxyShapeInterpRange) -> None: ...
+    def do_eval(
+        self,
+        mset: NumCosmoMath.MSet,
+        hwl: GalaxyHaloWL,
+        zf: GalaxyRedshiftFactor,
+        pos_data: GalaxyPositionFactorData,
+        z_data: GalaxyRedshiftFactorData,
+        h_data: GalaxyHaloWLData,
+        s_data: GalaxyShapeFactorData,
+    ) -> float: ...
+    def do_prepare(self, mset: NumCosmoMath.MSet, hwl: GalaxyHaloWL) -> None: ...
+    def eval(
+        self,
+        mset: NumCosmoMath.MSet,
+        hwl: GalaxyHaloWL,
+        zf: GalaxyRedshiftFactor,
+        pos_data: GalaxyPositionFactorData,
+        z_data: GalaxyRedshiftFactorData,
+        h_data: GalaxyHaloWLData,
+        s_data: GalaxyShapeFactorData,
+    ) -> float: ...
+    def free(self) -> None: ...
+    def prepare(self, mset: NumCosmoMath.MSet, hwl: GalaxyHaloWL) -> None: ...
+    def ref(self) -> GalaxyShapeInterpRange: ...
+
+class GalaxyShapeInterpRangeClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
+    prepare: typing.Callable[
+        [GalaxyShapeInterpRange, NumCosmoMath.MSet, GalaxyHaloWL], None
+    ] = ...
+    eval: typing.Callable[
+        [
+            GalaxyShapeInterpRange,
+            NumCosmoMath.MSet,
+            GalaxyHaloWL,
+            GalaxyRedshiftFactor,
+            GalaxyPositionFactorData,
+            GalaxyRedshiftFactorData,
+            GalaxyHaloWLData,
+            GalaxyShapeFactorData,
+        ],
+        float,
+    ] = ...
+    padding: list[None] = ...
+
+class GalaxyShapeInterpRangeConst(GalaxyShapeInterpRange):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeConst(**properties)
+        new(g_max:float) -> NumCosmo.GalaxyShapeInterpRangeConst
+
+    Object NcGalaxyShapeInterpRangeConst
+
+    Properties from NcGalaxyShapeInterpRangeConst:
+      g-max -> gdouble: g max
+        Largest |g| the interpolant of every galaxy must cover
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        g_max: float
+
+    props: Props = ...
+    def __init__(self, g_max: float = ...) -> None: ...
+    @staticmethod
+    def clear(rconst: GalaxyShapeInterpRangeConst) -> None: ...
+    def free(self) -> None: ...
+    def get_g_max(self) -> float: ...
+    @classmethod
+    def new(cls, g_max: float) -> GalaxyShapeInterpRangeConst: ...
+    def ref(self) -> GalaxyShapeInterpRangeConst: ...
+    def set_g_max(self, g_max: float) -> None: ...
+
+class GalaxyShapeInterpRangeConstClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeConstClass()
+    """
+
+    parent_class: GalaxyShapeInterpRangeClass = ...
+
+class GalaxyShapeInterpRangeHalo(GalaxyShapeInterpRange):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeHalo(**properties)
+        new() -> NumCosmo.GalaxyShapeInterpRangeHalo
+
+    Object NcGalaxyShapeInterpRangeHalo
+
+    Properties from NcGalaxyShapeInterpRangeHalo:
+      n-cdelta -> guint: Number of cDelta values
+        Number of values of a free cDelta between its limits
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        n_cdelta: int
+
+    props: Props = ...
+    def __init__(self, n_cdelta: int = ...) -> None: ...
+    @staticmethod
+    def clear(rhalo: GalaxyShapeInterpRangeHalo) -> None: ...
+    def free(self) -> None: ...
+    def get_n_cdelta(self) -> int: ...
+    @classmethod
+    def new(cls) -> GalaxyShapeInterpRangeHalo: ...
+    def ref(self) -> GalaxyShapeInterpRangeHalo: ...
+    def set_n_cdelta(self, n_cdelta: int) -> None: ...
+
+class GalaxyShapeInterpRangeHaloClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        GalaxyShapeInterpRangeHaloClass()
+    """
+
+    parent_class: GalaxyShapeInterpRangeClass = ...
 
 class GalaxyShapePop(NumCosmoMath.Model):
     r"""
@@ -11584,7 +11794,7 @@ class GalaxyWLObs(NumCosmoMath.Catalog):
         coord: WLEllipticityFrame
         ellip_conv: GalaxyWLObsEllipConv
         pz: NumCosmoMath.ObjDictInt
-        shape_interp: GalaxyWLObsShapeInterp
+        shape_interp: typing.Optional[GalaxyWLObsShapeInterp]
         col_data: GLib.Variant
         col_types: GLib.Variant
         columns: list[str]
@@ -11599,7 +11809,7 @@ class GalaxyWLObs(NumCosmoMath.Catalog):
         coord: WLEllipticityFrame = ...,
         ellip_conv: GalaxyWLObsEllipConv = ...,
         pz: NumCosmoMath.ObjDictInt = ...,
-        shape_interp: GalaxyWLObsShapeInterp = ...,
+        shape_interp: typing.Optional[GalaxyWLObsShapeInterp] = ...,
         col_data: GLib.Variant = ...,
         col_types: GLib.Variant = ...,
         columns: typing.Sequence[str] = ...,
@@ -11627,9 +11837,7 @@ class GalaxyWLObs(NumCosmoMath.Catalog):
     def new_from_file(cls, filename: str) -> GalaxyWLObs: ...
     def peek_cheb_grid(self) -> typing.Optional[GalaxyWLObsChebGrid]: ...
     def peek_pz(self, i: int) -> typing.Optional[GalaxyPz]: ...
-    def peek_shape_interp(
-        self, i: int
-    ) -> typing.Optional[NumCosmoMath.SpectralTensor]: ...
+    def peek_shape_interp(self, i: int) -> typing.Optional[GalaxyShapeInterp]: ...
     def peek_shape_interp_source(self) -> typing.Optional[NumCosmoMath.ObjDictStr]: ...
     def pz_cdf_array(self, z: float) -> list[float]: ...
     def ref(self) -> GalaxyWLObs: ...
@@ -11638,8 +11846,9 @@ class GalaxyWLObs(NumCosmoMath.Catalog):
     ) -> None: ...
     def set_coord(self, coord: WLEllipticityFrame) -> None: ...
     def set_pz(self, i: int, pz: GalaxyPz) -> None: ...
-    def set_shape_interp(self, i: int, st: NumCosmoMath.SpectralTensor) -> None: ...
-    def set_shape_interp_source(self, source: NumCosmoMath.ObjDictStr) -> None: ...
+    def set_shape_interp(
+        self, si: typing.Optional[GalaxyWLObsShapeInterp] = None
+    ) -> None: ...
 
 class GalaxyWLObsBinned(NumCosmoMath.Catalog):
     r"""
@@ -11889,13 +12098,15 @@ class GalaxyWLObsShapeInterp(GObject.Object):
     ::
 
         GalaxyWLObsShapeInterp(**properties)
-        new() -> NumCosmo.GalaxyWLObsShapeInterp
-        new_from_file(filename:str, data_hash:str, source:NumCosmoMath.ObjDictStr=None) -> NumCosmo.GalaxyWLObsShapeInterp
+        new(len:int) -> NumCosmo.GalaxyWLObsShapeInterp
+        new_from_file(filename:str, len:int, data_hash:str, source:NumCosmoMath.ObjDictStr=None) -> NumCosmo.GalaxyWLObsShapeInterp
 
     Object NcGalaxyWLObsShapeInterp
 
     Properties from NcGalaxyWLObsShapeInterp:
-      interp -> NcmObjDictInt: Interpolants
+      len -> guint: Length
+        Number of entries, one per row of the catalog
+      interp -> NcmObjArray: Interpolants
         Interpolants of ln P in g of the galaxies
       source -> NcmObjDictStr: Source
         Record of what built the interpolants
@@ -11911,7 +12122,8 @@ class GalaxyWLObsShapeInterp(GObject.Object):
     class Props:
         data_hash: str
         filename: str
-        interp: NumCosmoMath.ObjDictInt
+        interp: NumCosmoMath.ObjArray
+        len: int
         source: NumCosmoMath.ObjDictStr
 
     props: Props = ...
@@ -11919,31 +12131,35 @@ class GalaxyWLObsShapeInterp(GObject.Object):
         self,
         data_hash: str = ...,
         filename: str = ...,
-        interp: NumCosmoMath.ObjDictInt = ...,
+        interp: NumCosmoMath.ObjArray = ...,
+        len: int = ...,
         source: NumCosmoMath.ObjDictStr = ...,
     ) -> None: ...
     @staticmethod
     def clear(si: GalaxyWLObsShapeInterp) -> None: ...
     def close(self) -> None: ...
     @staticmethod
-    def create_empty(filename: str) -> GalaxyWLObsShapeInterp: ...
+    def create_empty(filename: str, len: int) -> GalaxyWLObsShapeInterp: ...
     def free(self) -> None: ...
+    def is_complete(self) -> typing.Tuple[bool, str]: ...
+    def len(self) -> int: ...
     @classmethod
-    def new(cls) -> GalaxyWLObsShapeInterp: ...
+    def new(cls, len: int) -> GalaxyWLObsShapeInterp: ...
     @classmethod
     def new_from_file(
         cls,
         filename: str,
+        len: int,
         data_hash: str,
         source: typing.Optional[NumCosmoMath.ObjDictStr] = None,
     ) -> GalaxyWLObsShapeInterp: ...
     def peek_data_hash(self) -> typing.Optional[str]: ...
     def peek_filename(self) -> typing.Optional[str]: ...
-    def peek_interp(self, i: int) -> typing.Optional[NumCosmoMath.SpectralTensor]: ...
+    def peek_interp(self, i: int) -> typing.Optional[GalaxyShapeInterp]: ...
     def peek_source(self) -> typing.Optional[NumCosmoMath.ObjDictStr]: ...
     def ref(self) -> GalaxyWLObsShapeInterp: ...
     def set_data_hash(self, data_hash: str) -> None: ...
-    def set_interp(self, i: int, st: NumCosmoMath.SpectralTensor) -> None: ...
+    def set_interp(self, i: int, gsi: GalaxyShapeInterp) -> None: ...
     def set_source(self, source: NumCosmoMath.ObjDictStr) -> None: ...
 
 class GalaxyWLObsShapeInterpClass(GObject.GPointer):
@@ -29614,6 +29830,7 @@ class GalaxyWLObsShapeInterpError(GObject.GEnum):
     DATA_HASH: GalaxyWLObsShapeInterpError = ...
     FILE: GalaxyWLObsShapeInterpError = ...
     FORMAT: GalaxyWLObsShapeInterpError = ...
+    INCOMPLETE: GalaxyWLObsShapeInterpError = ...
     STATE: GalaxyWLObsShapeInterpError = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...

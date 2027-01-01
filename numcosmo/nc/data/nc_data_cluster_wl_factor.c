@@ -58,6 +58,11 @@
  * describes the current rows, so the copies a sampler makes of a dataset on a shared catalog
  * read one grid; otherwise it builds its own, in parallel, at prepare.
  *
+ * With a #NcGalaxyShapeFactorSpectral, nc_data_cluster_wl_factor_build_shape_interp()
+ * builds the interpolants of $\ln P$ of every row of the catalog (#NcGalaxyWLObsShapeInterp).
+ * The dataset builds none at prepare: its galaxies read those stored with its catalog
+ * (#NcGalaxyWLObs:shape-interp).
+ *
  * nc_data_cluster_wl_factor_data_prepare() precomputes the galaxies in
  * parallel with OpenMP (thread count from `OMP_NUM_THREADS`), including the
  * redshift grid, for every position, redshift and shape factor. The
@@ -122,6 +127,7 @@ typedef struct _NcDataClusterWLFactorGalaxy
   NcGalaxyRedshiftFactorData *z_data;
   NcGalaxyHaloWLData *h_data;
   NcGalaxyShapeFactorData *s_data;
+  guint row; /* its row of the catalog */
 } NcDataClusterWLFactorGalaxy;
 
 typedef struct _NcDataClusterWLFactorIntArg
@@ -186,11 +192,13 @@ typedef struct _NcDataClusterWLFactorPrivate
 {
   NcGalaxyWLObs *obs;
 
-  /* keep: one gboolean per row of obs, whether the likelihood uses it, or NULL for every
-   * row (NcDataClusterWLFactor:mask); mask: the rows it keeps, increasing (guint), derived
-   * from keep. set_mask() replaces both arrays and never changes them. */
+  /*
+   * keep: one gboolean per row of obs, whether the likelihood uses it, or NULL for every
+   * row (NcDataClusterWLFactor:mask), and n_keep, the number of rows it keeps. set_mask()
+   * replaces the array and never changes it.
+   */
   GArray *keep;
-  GArray *mask;
+  guint n_keep;
   NcGalaxyPositionFactor *position_factor;
   NcGalaxyRedshiftFactor *redshift_factor;
   NcGalaxyShapeFactor *shape_factor;
@@ -252,8 +260,15 @@ typedef struct _NcDataClusterWLFactorPrivate
   NcGalaxyPositionFactorIntegrand *integ_pos_lin;
   NcGalaxyRedshiftFactorIntegrand *integ_z_lin;
 
-  /* The parts of each galaxy under the mask */
+  /*
+   * The parts of each galaxy of the rows the array was prepared for, in row order
+   * (_nc_data_cluster_wl_factor_prepare_galaxies()). gal_keep is the selection of that
+   * call, NULL for every row, and gal_changed the changes of the galaxies that the prepare
+   * of the likelihood has not used yet (NcDataClusterWLFactorGalChange).
+   */
   GArray *galaxies; /* element type: NcDataClusterWLFactorGalaxy */
+  GArray *gal_keep;
+  guint gal_changed;
 
   /* The weak-lensing quantities of the galaxies around the halo, with its lens */
   NcGalaxyHaloWL *halo_wl;
@@ -349,7 +364,6 @@ G_DEFINE_TYPE_WITH_PRIVATE (NcDataClusterWLFactor, nc_data_cluster_wl_factor, NC
  */
 typedef void (*NcDataClusterWLFactorStep) (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal, guint gal_i);
 
-static inline guint _nc_data_cluster_wl_factor_row (NcDataClusterWLFactorPrivate *self, const guint gal_i);
 static inline NcDataClusterWLFactorGalaxy *_galaxy_at (NcDataClusterWLFactorPrivate *self, const guint gal_i);
 static void _galaxy_init (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal);
 static void _galaxy_read_row (NcDataClusterWLFactorGalaxy *gal, NcGalaxyWLObs *obs, const guint row);
@@ -535,7 +549,7 @@ _step_cheb_grid (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataCluste
 
   ncm_vector_set (z_nodes, 0, z_lo);
 
-  nc_galaxy_wl_obs_cheb_grid_set_galaxy (self->cheb_grid, _nc_data_cluster_wl_factor_row (self, gal_i), n_total, w, z_nodes, norm, bg_norm, fg_norm);
+  nc_galaxy_wl_obs_cheb_grid_set_galaxy (self->cheb_grid, gal->row, n_total, w, z_nodes, norm, bg_norm, fg_norm);
   g_ptr_array_index (self->z_nodes, gal_i) = _cheb_grid_view (self, gal_i);
 
   ncm_vector_free (z_nodes);
@@ -546,21 +560,13 @@ _step_cheb_grid (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataCluste
 
 /*
  * Calls nc_galaxy_shape_factor_data_prepare() for one galaxy with the mset and the
- * galaxy's data, after setting the shear bound of the galaxy through #NcGalaxyHaloWL, so
- * a shape factor that caches something depending on both builds it here instead of
- * lazily in the evaluation. Runs after the halo radius and shape update steps, whose results it
- * may read. z_hi bounds the galaxy's redshift support under every integration method.
+ * galaxy's data, so a shape factor that caches something depending on both builds it here
+ * instead of lazily in the evaluation. Runs after the shape update step, whose results it
+ * may read.
  */
 static void
 _step_shape_data_prepare (NcDataClusterWLFactorPrivate *self, NcmMSet *mset, NcDataClusterWLFactorGalaxy *gal, guint gal_i)
 {
-  NcHICosmo *cosmo            = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
-  NcWLSurfaceMassDensity *smd = NC_WL_SURFACE_MASS_DENSITY (ncm_mset_peek (mset, nc_wl_surface_mass_density_id ()));
-  gdouble z_lo, z_hi;
-
-  nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
-
-  nc_galaxy_halo_wl_set_shape_bound (self->halo_wl, smd, cosmo, gal->h_data, z_hi, gal->s_data);
   nc_galaxy_shape_factor_data_prepare (self->shape_factor, mset, gal->s_data);
 }
 
@@ -624,21 +630,14 @@ _z_nodes_free_entry (gpointer z_nodes)
     ncm_vector_free ((NcmVector *) z_nodes);
 }
 
-/* The number of galaxies of the likelihood: the rows of the mask, or of obs */
+/* The number of galaxies of the likelihood: the rows the mask keeps, or those of obs */
 static guint
 _nc_data_cluster_wl_factor_n_rows (NcDataClusterWLFactorPrivate *self)
 {
-  if (self->mask != NULL)
-    return self->mask->len;
+  if (self->keep != NULL)
+    return self->n_keep;
 
   return (self->obs != NULL) ? ncm_catalog_len (NCM_CATALOG (self->obs)) : 0;
-}
-
-/* The row of obs of galaxy gal_i */
-static inline guint
-_nc_data_cluster_wl_factor_row (NcDataClusterWLFactorPrivate *self, const guint gal_i)
-{
-  return (self->mask != NULL) ? g_array_index (self->mask, guint, gal_i) : gal_i;
 }
 
 static inline NcDataClusterWLFactorGalaxy *
@@ -647,21 +646,12 @@ _galaxy_at (NcDataClusterWLFactorPrivate *self, const guint gal_i)
   return &g_array_index (self->galaxies, NcDataClusterWLFactorGalaxy, gal_i);
 }
 
-/* Aborts unless the mask has one entry per row of obs */
-static void
-_nc_data_cluster_wl_factor_check_mask (NcDataClusterWLFactorPrivate *self)
-{
-  if ((self->keep != NULL) && (self->obs != NULL) && (self->keep->len != ncm_catalog_len (NCM_CATALOG (self->obs))))
-    g_error ("nc_data_cluster_wl_factor: the mask has %u entries, but the catalog has %u rows.",
-             self->keep->len, ncm_catalog_len (NCM_CATALOG (self->obs)));
-}
-
 /* The view of galaxy gal_i's nodes in its row of the grid: the anchor z_lo and its nodes */
 static NcmVector *
 _cheb_grid_view (NcDataClusterWLFactorPrivate *self, const guint gal_i)
 {
   const gdouble *w, *z_nodes, *norms;
-  const guint n_total = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (self->cheb_grid, _nc_data_cluster_wl_factor_row (self, gal_i), &w, &z_nodes, &norms);
+  const guint n_total = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (self->cheb_grid, _galaxy_at (self, gal_i)->row, &w, &z_nodes, &norms);
 
   return (NcmVector *) ncm_vector_const_new_data (z_nodes, n_total + 1, 1);
 }
@@ -775,7 +765,7 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
 
   self->obs             = NULL;
   self->keep            = NULL;
-  self->mask            = NULL;
+  self->n_keep          = 0;
   self->position_factor = NULL;
   self->redshift_factor = NULL;
   self->shape_factor    = NULL;
@@ -788,6 +778,8 @@ nc_data_cluster_wl_factor_init (NcDataClusterWLFactor *dcwlf)
 
   self->galaxies = g_array_new (FALSE, TRUE, sizeof (NcDataClusterWLFactorGalaxy));
   g_array_set_clear_func (self->galaxies, &_galaxy_clear);
+  self->gal_keep    = NULL;
+  self->gal_changed = 0;
 
   self->obs_changed        = TRUE; /* the very first prepare() always rebuilds */
   self->z_top              = 0.0;
@@ -1068,7 +1060,7 @@ _nc_data_cluster_wl_factor_finalize (GObject *object)
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
 
   g_clear_pointer (&self->keep, g_array_unref);
-  g_clear_pointer (&self->mask, g_array_unref);
+  g_clear_pointer (&self->gal_keep, g_array_unref);
 
   /* Chain up: end */
   G_OBJECT_CLASS (nc_data_cluster_wl_factor_parent_class)->finalize (object);
@@ -1092,22 +1084,42 @@ _nc_data_cluster_wl_factor_constructed (GObject *object)
   }
 }
 
-/* Creates the parts of every galaxy under the mask and reads them from its row of @obs */
+/*
+ * Creates the parts of the galaxy of every row of @obs that @keep selects, every row when
+ * @keep is NULL, in row order, and reads them from its row. A selection that does not have
+ * one entry per row aborts.
+ */
 static void
-_nc_data_cluster_wl_factor_load_obs (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, NcGalaxyWLObs *obs)
+_nc_data_cluster_wl_factor_load_obs (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, NcGalaxyWLObs *obs, GArray *keep)
 {
-  guint i;
+  const guint n_rows = ncm_catalog_len (NCM_CATALOG (obs));
+  guint n_gal        = n_rows;
+  guint row, i;
 
   g_array_set_size (self->galaxies, 0);
-  _nc_data_cluster_wl_factor_check_mask (self);
-  g_array_set_size (self->galaxies, _nc_data_cluster_wl_factor_n_rows (self));
 
-  for (i = 0; i < self->galaxies->len; i++)
+  if (keep != NULL)
   {
-    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, i);
+    if (keep->len != n_rows)
+      g_error ("nc_data_cluster_wl_factor: the mask has %u entries, but the catalog has %u rows.",
+               keep->len, n_rows);
 
-    _galaxy_init (self, mset, gal);
-    _galaxy_read_row (gal, obs, _nc_data_cluster_wl_factor_row (self, i));
+    for (row = 0, n_gal = 0; row < n_rows; row++)
+      n_gal += g_array_index (keep, gboolean, row) ? 1 : 0;
+  }
+
+  g_array_set_size (self->galaxies, n_gal);
+
+  for (row = 0, i = 0; row < n_rows; row++)
+  {
+    if ((keep == NULL) || g_array_index (keep, gboolean, row))
+    {
+      NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, i++);
+
+      _galaxy_init (self, mset, gal);
+      gal->row = row;
+      _galaxy_read_row (gal, obs, row);
+    }
   }
 }
 
@@ -1175,81 +1187,48 @@ _nc_data_cluster_wl_factor_rotation (NcGalaxyShapeFactorData *s_data, NcGalaxyHa
   }
 }
 
+/* The changes of the galaxies in a call of _nc_data_cluster_wl_factor_prepare_galaxies() */
+typedef enum _NcDataClusterWLFactorGalChange
+{
+  NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_LOADED = 1 << 0, /* the rows were loaded */
+  NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_POS    = 1 << 1, /* the position data */
+  NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_Z      = 1 << 2, /* the redshift data */
+  NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_SHAPE  = 1 << 3, /* the shape values */
+  NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_RADIUS = 1 << 4, /* R and e^{2 i phi} */
+} NcDataClusterWLFactorGalChange;
+
+static void _nc_data_cluster_wl_factor_prepare_galaxies (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, GArray *keep, const gboolean parallel);
+static void _nc_data_cluster_wl_factor_run_steps (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, const NcDataClusterWLFactorStep *steps, const guint n_steps, const gboolean parallel, const gboolean cheb_build);
+
+/*
+ * The prepare of the likelihood: the galaxies of the rows of the mask
+ * (_nc_data_cluster_wl_factor_prepare_galaxies()), then what only the likelihood needs: the
+ * integrands, Sigma and its mean at the radius of each galaxy, what the shape factor
+ * prepares per galaxy, the CHEB_WEIGHTS grid of its rows when the catalog stores none, and
+ * the 1/Sigma_cr table of the lens.
+ */
 static void
 _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
 {
   NcDataClusterWLFactor *dcwlf              = NC_DATA_CLUSTER_WL_FACTOR (data);
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
-  GError *error                             = NULL;
-  gboolean pos_changed, z_changed, shape_changed, grid_changed;
+  gboolean obs_was_changed, z_changed, shape_changed, grid_changed;
   gboolean halo_radius_changed, halo_profile_changed, lens_geometry_changed;
-  NcDataClusterWLFactorStep steps[9];
+  NcDataClusterWLFactorStep steps[3];
   guint n_steps       = 0;
   gboolean cheb_build = FALSE;
 
   self->resampling = ncm_data_is_resampling (data);
 
-  /* The cluster redshift, read by the split integration and the redshift grid */
-  {
-    NcHICosmo *cosmo   = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
-    NcHaloPosition *hp = NC_HALO_POSITION (ncm_mset_peek (mset, nc_halo_position_id ()));
+  _nc_data_cluster_wl_factor_prepare_galaxies (self, mset, self->keep, self->force_data_prepare);
 
-    g_assert_nonnull (cosmo);
-    g_assert_nonnull (hp);
-
-    nc_halo_position_prepare_if_needed (hp, cosmo);
-    self->z_cl = nc_halo_position_get_redshift (hp);
-  }
-
-  if (!nc_galaxy_shape_factor_check_obs (self->shape_factor, self->obs, &error))
-    g_error ("nc_data_cluster_wl_factor_prepare: %s", error->message);
-
-  /* Captured before self->obs_changed is reset to FALSE just below: the change flags
-   * computed further down all need to know whether obs was replaced *this* cycle, and
-   * must read that fact through this local -- reading self->obs_changed itself at that
-   * point would always see FALSE. A pure obs swap changes no NcmModel, so obs_was_changed
-   * is the only thing that signals that the grid must be taken again. */
-  const gboolean obs_was_changed = self->obs_changed;
-
-  if (obs_was_changed)
-  {
-    _nc_data_cluster_wl_factor_load_obs (self, mset, self->obs);
-    self->obs_changed = FALSE;
-    self->z_top       = _nc_data_cluster_wl_factor_z_top (self, mset);
-  }
-
-  _nc_data_cluster_wl_factor_require_zf (self, mset);
-
-  nc_galaxy_position_factor_prepare (self->position_factor, mset);
-  nc_galaxy_redshift_factor_prepare (self->redshift_factor, mset);
-  nc_galaxy_shape_factor_prepare (self->shape_factor, mset);
-
-  /*
-   * Creates the #NcGalaxyHaloWL, again when the #NcDistance of the surface mass density is
-   * another object, and prepares it; its lens uses that distance, whose range
-   * _nc_data_cluster_wl_factor_require_zf() set.
-   */
-  {
-    NcWLSurfaceMassDensity *smd = NC_WL_SURFACE_MASS_DENSITY (ncm_mset_peek (mset, nc_wl_surface_mass_density_id ()));
-
-    if ((self->halo_wl == NULL) || (nc_wl_cluster_lens_peek_distance (nc_galaxy_halo_wl_peek_lens (self->halo_wl)) != smd->dist))
-    {
-      NcWLClusterLens *lens = nc_wl_cluster_lens_new (smd->dist);
-
-      nc_galaxy_halo_wl_clear (&self->halo_wl);
-      self->halo_wl = nc_galaxy_halo_wl_new (lens);
-      nc_wl_cluster_lens_free (lens);
-
-      /* The hashes of the new objects count from zero, so equal values would not mean the
-       * same state: 0 is below any count after a prepare, and every halo step and the lens
-       * table run again */
-      self->halo_radius_hash   = 0;
-      self->halo_profile_hash  = 0;
-      self->lens_geometry_hash = 0;
-    }
-
-    nc_galaxy_halo_wl_prepare (self->halo_wl, mset);
-  }
+  /* The changes since the last prepare of the likelihood, which may include those of a
+   * build of tables that prepared the galaxies in between */
+  obs_was_changed     = (self->gal_changed & NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_LOADED) != 0;
+  z_changed           = (self->gal_changed & NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_Z) != 0;
+  shape_changed       = (self->gal_changed & NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_SHAPE) != 0;
+  halo_radius_changed = (self->gal_changed & NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_RADIUS) != 0;
+  self->gal_changed   = 0;
 
   /* z-integrands: built once, re-prepared unconditionally every cycle (see
    * the class documentation for why this is decoupled from obs_changed and
@@ -1312,7 +1291,6 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
   ncm_integral_nd_set_reltol (self->cub_intnd, self->prec);
 
   /*
-   * halo_radius_changed:   R and e^{2 i phi} of the galaxies (halo_position/cosmo).
    * halo_profile_changed:  Sigma and mean Sigma at R (the profile, its mass summary,
    *                        halo_position, cosmo).
    * lens_geometry_changed: the lens' 1/Sigma_cr table (cosmo, z_cl).
@@ -1323,11 +1301,6 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
    *                        which leave the grid unchanged. The resampling prepare() feeds
    *                        resample() only and takes no grid.
    */
-  pos_changed   = obs_was_changed || (nc_galaxy_position_factor_get_hash (self->position_factor) != self->pos_hash);
-  z_changed     = obs_was_changed || (nc_galaxy_redshift_factor_get_hash (self->redshift_factor) != self->z_hash);
-  shape_changed = obs_was_changed || (nc_galaxy_shape_factor_get_model_hash (self->shape_factor) != self->shape_model_hash);
-
-  halo_radius_changed   = obs_was_changed || (nc_galaxy_halo_wl_get_radius_hash (self->halo_wl) != self->halo_radius_hash);
   halo_profile_changed  = halo_radius_changed || (nc_galaxy_halo_wl_get_profile_hash (self->halo_wl) != self->halo_profile_hash);
   lens_geometry_changed = obs_was_changed || (nc_wl_cluster_lens_get_geometry_hash (nc_galaxy_halo_wl_peek_lens (self->halo_wl)) != self->lens_geometry_hash);
 
@@ -1337,119 +1310,36 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
   grid_changed = (self->integ_method == NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS) &&
                  (self->cheb_grid == NULL) && !self->resampling;
 
-  self->pos_hash           = nc_galaxy_position_factor_get_hash (self->position_factor);
-  self->z_hash             = nc_galaxy_redshift_factor_get_hash (self->redshift_factor);
-  self->shape_model_hash   = nc_galaxy_shape_factor_get_model_hash (self->shape_factor);
-  self->halo_radius_hash   = nc_galaxy_halo_wl_get_radius_hash (self->halo_wl);
   self->halo_profile_hash  = nc_galaxy_halo_wl_get_profile_hash (self->halo_wl);
   self->lens_geometry_hash = nc_wl_cluster_lens_get_geometry_hash (nc_galaxy_halo_wl_peek_lens (self->halo_wl));
 
-  if (!pos_changed && !z_changed && !shape_changed && !grid_changed &&
-      !halo_radius_changed && !halo_profile_changed && !lens_geometry_changed && !self->force_data_prepare)
+  if (!z_changed && !shape_changed && !grid_changed && !halo_profile_changed && !lens_geometry_changed && !self->force_data_prepare)
     return;  /* nothing to do this cycle */
 
   if (grid_changed)
     cheb_build = _cheb_grid_take (self);
 
-  /* Specialize and choose once: no per-galaxy branch on any of these. Ordering
-   * matters: _step_halo_radius before _step_halo_profile (the profile is evaluated at the
-   * projected radius). */
-  if (pos_changed)
-    steps[n_steps++] = &_step_pos;
-
-  if (z_changed)
-    steps[n_steps++] = &_step_z;
-
-  if (halo_radius_changed)
-    steps[n_steps++] = &_step_halo_radius;
-
+  /* Specialize and choose once: no per-galaxy branch on any of these. The profile is
+   * evaluated at the projected radius that the galaxies already have. */
   if (halo_profile_changed)
     steps[n_steps++] = &_step_halo_profile;
 
-  if (shape_changed)
-    steps[n_steps++] = &_step_shape_update;
-
   /*
-   * _step_shape_data_prepare runs after the halo radius and shape update steps, whose results it
-   * reads. It is not gated on halo_radius_changed: what a shape factor precomputes here
-   * holds over the whole parameter box, so running it on every halo move would repeat
-   * per-galaxy work for a result that does not change. A shape factor whose cache
-   * depends on the current point must key it by value and refresh lazily, as it must for
-   * resample() anyway.
+   * _step_shape_data_prepare runs after the shape update step, whose results it reads. It
+   * is not gated on halo_radius_changed: a shape factor reads nothing of the halo.
    *
    * Skipped while resampling: nc_galaxy_shape_factor_gen_shear() never evaluates the
    * marginal, and resample() sets obs_changed, so the next prepare() runs this step on
    * the new data.
    */
   if ((z_changed || shape_changed || grid_changed || self->force_data_prepare) && !self->resampling)
-  {
-    nc_galaxy_halo_wl_prepare_bound (self->halo_wl, mset);
     steps[n_steps++] = &_step_shape_data_prepare;
-  }
 
   if (cheb_build)
     steps[n_steps++] = &_step_cheb_grid;
 
-
-  {
-    const guint n_gal       = self->galaxies->len;
-    const gboolean parallel = self->force_data_prepare || cheb_build;
-    guint gal_i;
-
-    /* Serial loop: runs every step for one galaxy at a time until a galaxy has run every
-     * step (in a grid build, a galaxy with background support, which reaches the
-     * redshift factor's moments), or for every galaxy when not parallel. Several models
-     * the factors reach update shared state lazily on the first call after their
-     * parameters change: the redshift population's derived
-     * constants, the splines of the numerically integrated density profiles and Cuba's
-     * settings. Those first calls must not come from several threads at once: the writes
-     * would race, and in the profile's case corrupt a shared spline. The serial galaxy
-     * performs all of them. */
-    for (gal_i = 0; gal_i < n_gal; gal_i++)
-    {
-      NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
-      guint j;
-
-      for (j = 0; j < n_steps; j++)
-        steps[j](self, mset, gal, gal_i);
-
-      if (parallel && (!cheb_build || (ncm_vector_len (g_ptr_array_index (self->z_nodes, gal_i)) > 1)))
-      {
-        gal_i++;
-        break;
-      }
-    }
-
-    /* Parallel loop over the remaining galaxies, from
-     * nc_data_cluster_wl_factor_data_prepare() or a CHEB_WEIGHTS grid build. Every
-     * position, redshift and shape factor supports this: their per-galaxy methods write
-     * only the galaxy's own data (see the thread safety note of #NcGalaxyShapeFactor,
-     * #NcGalaxyPositionFactor and #NcGalaxyRedshiftFactor), and each galaxy writes only
-     * its own row of the grid and its own view. Any other per-cycle prepare() of a fit is
-     * serial: it runs inside the sampler's own threads, where a nested region adds only
-     * overhead. */
-    if (parallel && (gal_i < n_gal))
-    {
-      const gint first = (gint) gal_i;
-      const gint last  = (gint) n_gal;
-      gint k;
-
-#ifdef _OPENMP
-      #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
-#endif /* _OPENMP */
-
-      for (k = first; k < last; k++)
-      {
-        NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, k);
-        guint j;
-
-        for (j = 0; j < n_steps; j++)
-          steps[j](self, mset, gal, (guint) k);
-      }
-    }
-
-    self->force_data_prepare = FALSE;
-  }
+  _nc_data_cluster_wl_factor_run_steps (self, mset, steps, n_steps, self->force_data_prepare || cheb_build, cheb_build);
+  self->force_data_prepare = FALSE;
 
   /* The lens' 1/Sigma_cr table up to the largest node of the grid, read by the
    * CHEB_WEIGHTS evaluation at the nodes behind the lens */
@@ -1462,6 +1352,191 @@ _nc_data_cluster_wl_factor_prepare (NcmData *data, NcmMSet *mset)
       nc_wl_cluster_lens_prepare_sigma_crit_inv (nc_galaxy_halo_wl_peek_lens (self->halo_wl),
                                                  NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ())),
                                                  self->grid_z_max);
+  }
+}
+
+/*
+ * Prepares the galaxies of the rows that @keep selects, every row when @keep is NULL, for
+ * the likelihood and for the builds of tables. It prepares what the galaxies share: the
+ * cluster redshift, the position, redshift and shape factors and the #NcGalaxyHaloWL. It
+ * loads the rows into the array of galaxies when the catalog was set, the rows were
+ * resampled or @keep is not the selection of the last call, which it records. It then runs,
+ * for each galaxy, the steps whose inputs changed: position, redshift, halo radius and shape
+ * values, in parallel after the first galaxy when @parallel is set. The changes are added
+ * to self->gal_changed, which the prepare of the likelihood reads and clears.
+ */
+static void
+_nc_data_cluster_wl_factor_prepare_galaxies (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, GArray *keep, const gboolean parallel)
+{
+  GError *error = NULL;
+  gboolean pos_changed, z_changed, shape_changed, halo_radius_changed;
+  NcDataClusterWLFactorStep steps[4];
+  guint n_steps = 0;
+
+  /* The cluster redshift, read by the split integration and the redshift grid */
+  {
+    NcHICosmo *cosmo   = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
+    NcHaloPosition *hp = NC_HALO_POSITION (ncm_mset_peek (mset, nc_halo_position_id ()));
+
+    g_assert_nonnull (cosmo);
+    g_assert_nonnull (hp);
+
+    nc_halo_position_prepare_if_needed (hp, cosmo);
+    self->z_cl = nc_halo_position_get_redshift (hp);
+  }
+
+  if (!nc_galaxy_shape_factor_check_obs (self->shape_factor, self->obs, &error))
+    g_error ("nc_data_cluster_wl_factor_prepare: %s", error->message);
+
+  /* Captured before self->obs_changed is reset to FALSE just below: the change flags
+   * computed further down all need to know whether the rows were loaded *this* cycle.
+   * A pure obs swap changes no NcmModel, so this is the only thing that signals that the
+   * grid must be taken again. */
+  const gboolean obs_was_changed = self->obs_changed || (keep != self->gal_keep);
+
+  if (obs_was_changed)
+  {
+    _nc_data_cluster_wl_factor_load_obs (self, mset, self->obs, keep);
+    self->obs_changed = FALSE;
+    self->z_top       = _nc_data_cluster_wl_factor_z_top (self, mset);
+
+    if (keep != NULL)
+      g_array_ref (keep);
+
+    g_clear_pointer (&self->gal_keep, g_array_unref);
+    self->gal_keep = keep;
+  }
+
+  _nc_data_cluster_wl_factor_require_zf (self, mset);
+
+  nc_galaxy_position_factor_prepare (self->position_factor, mset);
+  nc_galaxy_redshift_factor_prepare (self->redshift_factor, mset);
+  nc_galaxy_shape_factor_prepare (self->shape_factor, mset);
+
+  /*
+   * Creates the #NcGalaxyHaloWL, again when the #NcDistance of the surface mass density is
+   * another object, and prepares it; its lens uses that distance, whose range
+   * _nc_data_cluster_wl_factor_require_zf() set.
+   */
+  {
+    NcWLSurfaceMassDensity *smd = NC_WL_SURFACE_MASS_DENSITY (ncm_mset_peek (mset, nc_wl_surface_mass_density_id ()));
+
+    if ((self->halo_wl == NULL) || (nc_wl_cluster_lens_peek_distance (nc_galaxy_halo_wl_peek_lens (self->halo_wl)) != smd->dist))
+    {
+      NcWLClusterLens *lens = nc_wl_cluster_lens_new (smd->dist);
+
+      nc_galaxy_halo_wl_clear (&self->halo_wl);
+      self->halo_wl = nc_galaxy_halo_wl_new (lens);
+      nc_wl_cluster_lens_free (lens);
+
+      /* The hashes of the new objects count from zero, so equal values would not mean the
+       * same state: 0 is below any count after a prepare, and every halo step and the lens
+       * table run again */
+      self->halo_radius_hash   = 0;
+      self->halo_profile_hash  = 0;
+      self->lens_geometry_hash = 0;
+    }
+
+    nc_galaxy_halo_wl_prepare (self->halo_wl, mset);
+  }
+
+  /* halo_radius_changed: R and e^{2 i phi} of the galaxies (halo_position/cosmo). */
+  pos_changed         = obs_was_changed || (nc_galaxy_position_factor_get_hash (self->position_factor) != self->pos_hash);
+  z_changed           = obs_was_changed || (nc_galaxy_redshift_factor_get_hash (self->redshift_factor) != self->z_hash);
+  shape_changed       = obs_was_changed || (nc_galaxy_shape_factor_get_model_hash (self->shape_factor) != self->shape_model_hash);
+  halo_radius_changed = obs_was_changed || (nc_galaxy_halo_wl_get_radius_hash (self->halo_wl) != self->halo_radius_hash);
+
+  self->pos_hash         = nc_galaxy_position_factor_get_hash (self->position_factor);
+  self->z_hash           = nc_galaxy_redshift_factor_get_hash (self->redshift_factor);
+  self->shape_model_hash = nc_galaxy_shape_factor_get_model_hash (self->shape_factor);
+  self->halo_radius_hash = nc_galaxy_halo_wl_get_radius_hash (self->halo_wl);
+
+  self->gal_changed |= (obs_was_changed ? NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_LOADED : 0) |
+                       (pos_changed ? NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_POS : 0) |
+                       (z_changed ? NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_Z : 0) |
+                       (shape_changed ? NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_SHAPE : 0) |
+                       (halo_radius_changed ? NC_DATA_CLUSTER_WL_FACTOR_GAL_CHANGE_RADIUS : 0);
+
+  /* Specialize and choose once: no per-galaxy branch on any of these. */
+  if (pos_changed)
+    steps[n_steps++] = &_step_pos;
+
+  if (z_changed)
+    steps[n_steps++] = &_step_z;
+
+  if (halo_radius_changed)
+    steps[n_steps++] = &_step_halo_radius;
+
+  if (shape_changed)
+    steps[n_steps++] = &_step_shape_update;
+
+  _nc_data_cluster_wl_factor_run_steps (self, mset, steps, n_steps, parallel, FALSE);
+}
+
+/*
+ * Runs the @n_steps steps of @steps, in order, for every galaxy of the array, in parallel
+ * after the first galaxies when @parallel is set. With @cheb_build the steps include the
+ * build of the CHEB_WEIGHTS grid.
+ */
+static void
+_nc_data_cluster_wl_factor_run_steps (NcDataClusterWLFactorPrivate * const self, NcmMSet *mset, const NcDataClusterWLFactorStep *steps, const guint n_steps, const gboolean parallel, const gboolean cheb_build)
+{
+  const guint n_gal = self->galaxies->len;
+  guint gal_i;
+
+  if (n_steps == 0)
+    return;
+
+  /* Serial loop: runs every step for one galaxy at a time until a galaxy has run every
+   * step (in a grid build, a galaxy with background support, which reaches the
+   * redshift factor's moments), or for every galaxy when not parallel. Several models
+   * the factors reach update shared state lazily on the first call after their
+   * parameters change: the redshift population's derived
+   * constants, the splines of the numerically integrated density profiles and Cuba's
+   * settings. Those first calls must not come from several threads at once: the writes
+   * would race, and in the profile's case corrupt a shared spline. The serial galaxy
+   * performs all of them. */
+  for (gal_i = 0; gal_i < n_gal; gal_i++)
+  {
+    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
+    guint j;
+
+    for (j = 0; j < n_steps; j++)
+      steps[j](self, mset, gal, gal_i);
+
+    if (parallel && (!cheb_build || (ncm_vector_len (g_ptr_array_index (self->z_nodes, gal_i)) > 1)))
+    {
+      gal_i++;
+      break;
+    }
+  }
+
+  /* Parallel loop over the remaining galaxies, from
+   * nc_data_cluster_wl_factor_data_prepare(), a CHEB_WEIGHTS grid build or a build of
+   * tables. Every position, redshift and shape factor supports this: their per-galaxy
+   * methods write only the galaxy's own data (see the thread safety note of
+   * #NcGalaxyShapeFactor, #NcGalaxyPositionFactor and #NcGalaxyRedshiftFactor), and each
+   * galaxy writes only its own row of the grid and its own view. Any other per-cycle
+   * prepare() of a fit is serial: it runs inside the sampler's own threads, where a nested
+   * region adds only overhead. */
+  if (parallel && (gal_i < n_gal))
+  {
+    const gint first = (gint) gal_i;
+    const gint last  = (gint) n_gal;
+    gint k;
+
+#ifdef _OPENMP
+    #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
+#endif /* _OPENMP */
+
+    for (k = first; k < last; k++)
+    {
+      NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, k);
+      guint j;
+
+      for (j = 0; j < n_steps; j++)
+        steps[j](self, mset, gal, (guint) k);
+    }
   }
 }
 
@@ -1807,7 +1882,7 @@ _nc_data_cluster_wl_factor_eval_m2lnP_cheb (NcDataClusterWLFactor *dcwlf, NcmMSe
     NcmVector *z_nodes               = g_ptr_array_index (self->z_nodes, gal_i);
     const gdouble int_pos            = nc_galaxy_position_factor_integrand_eval (self->integ_pos_lin, gal->pos_data);
     const gdouble *w, *z, *norms;
-    const guint n_total = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (self->cheb_grid, _nc_data_cluster_wl_factor_row (self, gal_i), &w, &z, &norms);
+    const guint n_total = nc_galaxy_wl_obs_cheb_grid_peek_galaxy (self->cheb_grid, gal->row, &w, &z, &norms);
     const gdouble norm  = norms[0];
     const gdouble mass  = norms[1] + norms[2];
     gdouble m2lnP_gal_i = NC_GALAXY_LOW_PROB;
@@ -2074,7 +2149,7 @@ _nc_data_cluster_wl_factor_resample (NcmData *data, NcmMSet *mset, NcmRNG *rng)
 
       nc_galaxy_shape_factor_gen_shear (self->shape_factor, mset, s_data, lensed, g_1, g_2, rot_re, rot_im, rng);
     }
-    _galaxy_write_row (gal, self->obs, _nc_data_cluster_wl_factor_row (self, gal_i));
+    _galaxy_write_row (gal, self->obs, gal->row);
   }
 
   /* ncm_data_resample() calls prepare() *before* this function runs, using whatever
@@ -2442,7 +2517,8 @@ nc_data_cluster_wl_factor_set_prec (NcDataClusterWLFactor *dcwlf, gdouble prec)
  * @obs: a #NcGalaxyWLObs
  *
  * Sets the observables catalog @obs, triggering a structural rebuild of the
- * per-galaxy data cache on the next prepare() call.
+ * per-galaxy data cache on the next prepare() call, also when @obs is the catalog the
+ * dataset already holds.
  *
  * ncm_data_resample() writes the realization into @obs, except in a duplicate notified by
  * ncm_data_notify_shared_duplicate(), as the clones #NcmFitMC makes of a dataset: then this
@@ -2455,8 +2531,10 @@ nc_data_cluster_wl_factor_set_obs (NcDataClusterWLFactor *dcwlf, NcGalaxyWLObs *
 {
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
 
+  /* The new reference first: obs may be the catalog the dataset holds */
+  nc_galaxy_wl_obs_ref (obs);
   nc_galaxy_wl_obs_clear (&self->obs);
-  self->obs         = nc_galaxy_wl_obs_ref (obs);
+  self->obs         = obs;
   self->len         = _nc_data_cluster_wl_factor_n_rows (self);
   self->obs_changed = TRUE;
 
@@ -2525,26 +2603,23 @@ nc_data_cluster_wl_factor_set_mask (NcDataClusterWLFactor *dcwlf, GArray *keep)
   guint i;
 
   g_clear_pointer (&self->keep, g_array_unref);
-  g_clear_pointer (&self->mask, g_array_unref);
+  self->n_keep = 0;
 
   if (keep != NULL)
   {
     const guint n_rows = keep->len;
 
     self->keep = g_array_sized_new (FALSE, FALSE, sizeof (gboolean), n_rows);
-    self->mask = g_array_new (FALSE, FALSE, sizeof (guint));
 
     for (i = 0; i < n_rows; i++)
     {
       const gboolean keep_i = (g_array_index (keep, gboolean, i) != FALSE);
 
       g_array_append_val (self->keep, keep_i);
-
-      if (keep_i)
-        g_array_append_val (self->mask, i);
+      self->n_keep += keep_i ? 1 : 0;
     }
 
-    if (self->mask->len == 0)
+    if (self->n_keep == 0)
       g_error ("nc_data_cluster_wl_factor_set_mask: the mask keeps none of the %u rows.", n_rows);
   }
 
@@ -2711,65 +2786,105 @@ nc_data_cluster_wl_factor_data_prepare (NcDataClusterWLFactor *dcwlf, NcmMSet *m
 }
 
 /**
- * nc_data_cluster_wl_factor_write_shape_interp:
+ * nc_data_cluster_wl_factor_build_shape_interp:
  * @dcwlf: a #NcDataClusterWLFactor
  * @mset: a #NcmMSet
- * @obs: a #NcGalaxyWLObs with the rows of the catalog of @dcwlf
+ * @range: (nullable): a #NcGalaxyShapeInterpRange, or %NULL for no bound
+ * @si: a #NcGalaxyWLObsShapeInterp with one entry per row of the catalog of @dcwlf
  *
- * Prepares the per-galaxy data with nc_data_cluster_wl_factor_data_prepare(), builds the
- * interpolant of every galaxy with nc_galaxy_shape_factor_spectral_build_interp(), in
- * parallel, writes them into @obs (#NcGalaxyWLObs:shape-interp) and records the shape factor
- * and the population of @mset that built them
- * (nc_galaxy_shape_factor_spectral_set_obs_source()). The columns of @obs are not written;
- * @obs may be the catalog of @dcwlf (nc_data_cluster_wl_factor_peek_obs()). A fit that reads
- * the rows of @obs uses the interpolants; it never builds them. The free parameters of the
- * population are variables of the interpolants, over their bounds.
+ * Builds into @si the interpolant of $\ln P$ of every row of the catalog of @dcwlf, whether
+ * or not @dcwlf has a mask (#NcDataClusterWLFactor:mask). The range of each interpolant is
+ * $|g| \le \min(g_\star, g_\mathrm{max})$, with $g_\star$ the value of @range for the galaxy,
+ * evaluated for every galaxy before the builds, and $g_\mathrm{max}$ the value of
+ * #NcGalaxyShapeFactorSpectral:interp-g-max. The interpolants are built in parallel by
+ * nc_galaxy_shape_factor_spectral_build_interp() and each is released once
+ * nc_galaxy_wl_obs_shape_interp_set_interp() has it. The call sets the record of @si
+ * (nc_galaxy_shape_factor_spectral_get_interp_source()) and its data hash, the one of the
+ * rows of the catalog. The free parameters of the population of @mset are variables of the
+ * interpolants, over their bounds.
  *
- * The shape factor must be a #NcGalaxyShapeFactorSpectral and @obs must have as many rows as
- * the catalog of @dcwlf; otherwise the call aborts.
+ * The caller creates @si in memory (nc_galaxy_wl_obs_shape_interp_new()) or to write a file
+ * (nc_galaxy_wl_obs_shape_interp_create_empty(), which the caller closes after the call), and
+ * sets it into a catalog (nc_galaxy_wl_obs_set_shape_interp()). Nothing is set into the
+ * catalog of @dcwlf and @dcwlf keeps no interpolant: when its own catalog receives @si, it
+ * reads the interpolants after nc_data_cluster_wl_factor_set_obs() is called again with that
+ * catalog.
+ *
+ * The shape factor must be a #NcGalaxyShapeFactorSpectral and @si must have as many entries
+ * as the catalog of @dcwlf has rows; otherwise, on a value of @range that is NaN, zero or
+ * negative, or when an interpolant cannot be written, the call aborts.
+ *
+ * Returns: the number of galaxies with $g_\star < g_\mathrm{max}$.
  */
-void
-nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs)
+guint
+nc_data_cluster_wl_factor_build_shape_interp (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyShapeInterpRange *range, NcGalaxyWLObsShapeInterp *si)
 {
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
   NcmModel *pop                             = ncm_mset_peek (mset, nc_galaxy_shape_pop_id ());
+  GArray *g_star                            = g_array_new (FALSE, FALSE, sizeof (gdouble));
+  guint n_below                             = 0;
   NcGalaxyShapeFactorSpectral *gsfs;
-  gint gal_s;
+  NcmObjDictStr *source;
+  gchar *data_hash;
+  gdouble g_max;
   guint gal_i;
+  gint gal_s;
 
   if (!NC_IS_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor))
-    g_error ("nc_data_cluster_wl_factor_write_shape_interp: the shape factor %s is not a NcGalaxyShapeFactorSpectral.",
+    g_error ("nc_data_cluster_wl_factor_build_shape_interp: the shape factor %s is not a NcGalaxyShapeFactorSpectral.",
              G_OBJECT_TYPE_NAME (self->shape_factor));
 
-  gsfs = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor);
-  nc_data_cluster_wl_factor_data_prepare (dcwlf, mset);
+  gsfs  = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor);
+  g_max = nc_galaxy_shape_factor_spectral_get_interp_g_max (gsfs);
 
-  if (ncm_catalog_len (NCM_CATALOG (obs)) != ncm_catalog_len (NCM_CATALOG (self->obs)))
-    g_error ("nc_data_cluster_wl_factor_write_shape_interp: the catalog has %u rows, that of the dataset %u.",
-             ncm_catalog_len (NCM_CATALOG (obs)), ncm_catalog_len (NCM_CATALOG (self->obs)));
+  _nc_data_cluster_wl_factor_prepare_galaxies (self, mset, NULL, TRUE);
+
+  if (nc_galaxy_wl_obs_shape_interp_len (si) != self->galaxies->len)
+    g_error ("nc_data_cluster_wl_factor_build_shape_interp: the interpolants have %u entries, the catalog %u rows.",
+             nc_galaxy_wl_obs_shape_interp_len (si), self->galaxies->len);
+
+  g_array_set_size (g_star, self->galaxies->len);
+
+  if (range != NULL)
+    nc_galaxy_shape_interp_range_prepare (range, mset, self->halo_wl);
+
+  for (gal_i = 0; gal_i < self->galaxies->len; gal_i++)
+  {
+    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
+    const gdouble g_star_i           = (range == NULL) ? GSL_POSINF :
+                                       nc_galaxy_shape_interp_range_eval (range, mset, self->halo_wl, self->redshift_factor,
+                                                                          gal->pos_data, gal->z_data, gal->h_data, gal->s_data);
+
+    if (!(g_star_i > 0.0))
+      g_error ("nc_data_cluster_wl_factor_build_shape_interp: the range object gives the largest |g| % 22.15g to row %u, "
+               "it must be positive.", g_star_i, gal->row);
+
+    g_array_index (g_star, gdouble, gal_i) = g_star_i;
+    n_below                               += (g_star_i < g_max) ? 1 : 0;
+  }
 
   #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
 
   for (gal_s = 0; gal_s < (gint) self->galaxies->len; gal_s++)
   {
     NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_s);
-    NcGalaxyShapeFactorData *s_data  = gal->s_data;
-    gdouble z_lo, z_hi;
+    NcGalaxyShapeInterp *gsi         = nc_galaxy_shape_factor_spectral_build_interp (gsfs, mset, gal->s_data, g_array_index (g_star, gdouble, gal_s));
 
-    nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
-    nc_galaxy_shape_factor_spectral_build_interp (gsfs, mset, s_data, z_hi);
+    nc_galaxy_wl_obs_shape_interp_set_interp (si, gal->row, gsi, NULL);
+    nc_galaxy_shape_interp_free (gsi);
   }
 
-  /* Each galaxy goes to its own row: with a mask the other rows are left as they are */
-  for (gal_i = 0; gal_i < self->galaxies->len; gal_i++)
-  {
-    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_i);
-    NcGalaxyShapeFactorData *s_data  = gal->s_data;
+  source    = nc_galaxy_shape_factor_spectral_get_interp_source (gsfs, NC_GALAXY_SHAPE_POP (pop));
+  data_hash = ncm_catalog_get_data_hash (NCM_CATALOG (self->obs));
 
-    s_data->ldata_write_row (s_data, obs, _nc_data_cluster_wl_factor_row (self, gal_i));
-  }
+  nc_galaxy_wl_obs_shape_interp_set_source (si, source, NULL);
+  nc_galaxy_wl_obs_shape_interp_set_data_hash (si, data_hash, NULL);
 
-  nc_galaxy_shape_factor_spectral_set_obs_source (gsfs, NC_GALAXY_SHAPE_POP (pop), obs);
+  ncm_obj_dict_str_unref (source);
+  g_free (data_hash);
+  g_array_unref (g_star);
+
+  return n_below;
 }
 
 /**
@@ -2778,22 +2893,24 @@ nc_data_cluster_wl_factor_write_shape_interp (NcDataClusterWLFactor *dcwlf, NcmM
  * @mset: a #NcmMSet
  * @obs: a #NcGalaxyWLObs with the rows of the catalog of @dcwlf
  *
- * Builds the CHEB_WEIGHTS redshift grid of every galaxy with
- * nc_data_cluster_wl_factor_data_prepare(), in parallel, and stores it in @obs
+ * Builds the CHEB_WEIGHTS redshift grid of every row of the catalog of @dcwlf, in parallel,
+ * whether or not @dcwlf has a mask (#NcDataClusterWLFactor:mask), and stores it in @obs
  * (#NcGalaxyWLObs:cheb-grid) with the cluster redshift of @mset, the type of the redshift
- * factor and the data hash of the rows of @obs. A dataset on @obs under CHEB_WEIGHTS then
- * takes the grid from the catalog instead of building it. A grid already stored in @obs is
- * removed first; @obs may be the catalog of @dcwlf (nc_data_cluster_wl_factor_peek_obs()).
+ * factor and the data hash of the rows. A dataset on @obs under CHEB_WEIGHTS then takes the
+ * grid from the catalog instead of building it, with a mask the rows it keeps. A grid
+ * already stored in @obs is removed first; @obs may be the catalog of @dcwlf
+ * (nc_data_cluster_wl_factor_peek_obs()). @dcwlf keeps no grid: its next prepare takes the
+ * one of its catalog, or builds one when its catalog stores none.
  *
  * The integration method of @dcwlf must be %NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS, its
- * redshift factor must not depend on the model, it must have no mask
- * (#NcDataClusterWLFactor:mask), and @obs must have as many rows as the catalog of @dcwlf;
- * otherwise the call aborts. A dataset with a mask takes the rows of the stored grid it keeps.
+ * redshift factor must not depend on the model, and @obs must have as many rows as the
+ * catalog of @dcwlf; otherwise the call aborts.
  */
 void
 nc_data_cluster_wl_factor_write_cheb_grid (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs)
 {
   NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
+  const NcDataClusterWLFactorStep step      = &_step_cheb_grid;
 
   if (self->integ_method != NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS)
     g_error ("nc_data_cluster_wl_factor_write_cheb_grid: the integration method is not CHEB_WEIGHTS.");
@@ -2802,95 +2919,20 @@ nc_data_cluster_wl_factor_write_cheb_grid (NcDataClusterWLFactor *dcwlf, NcmMSet
     g_error ("nc_data_cluster_wl_factor_write_cheb_grid: the redshift factor %s depends on the model.",
              G_OBJECT_TYPE_NAME (self->redshift_factor));
 
-  if (self->keep != NULL)
-    g_error ("nc_data_cluster_wl_factor_write_cheb_grid: the dataset has a mask; the grid of a catalog "
-             "covers every row, so write it from a dataset without one.");
-
   nc_galaxy_wl_obs_set_cheb_grid (obs, NULL);
   _cheb_grid_clear (self);
-  nc_data_cluster_wl_factor_data_prepare (dcwlf, mset);
+  _nc_data_cluster_wl_factor_prepare_galaxies (self, mset, NULL, TRUE);
 
   if (ncm_catalog_len (NCM_CATALOG (obs)) != self->galaxies->len)
     g_error ("nc_data_cluster_wl_factor_write_cheb_grid: the catalog has %u rows, the dataset %u galaxies.",
              ncm_catalog_len (NCM_CATALOG (obs)), self->galaxies->len);
 
+  /* A grid stored in the catalog of the dataset, when obs is another catalog, is taken as it is */
+  if (_cheb_grid_take (self))
+    _nc_data_cluster_wl_factor_run_steps (self, mset, &step, 1, TRUE, TRUE);
+
   nc_galaxy_wl_obs_set_cheb_grid (obs, self->cheb_grid);
-}
-
-/**
- * nc_data_cluster_wl_factor_write_shape_interp_file:
- * @dcwlf: a #NcDataClusterWLFactor
- * @mset: a #NcmMSet
- * @obs: a #NcGalaxyWLObs with the rows of the catalog of @dcwlf
- * @filename: the file of the interpolants
- *
- * For a catalog whose interpolants should not be held in memory together, writes to
- * @filename the interpolant of every galaxy, the record of the shape factor and of the
- * population of @mset that built them, and the data hash of the rows of @obs, through a
- * #NcGalaxyWLObsShapeInterp created by nc_galaxy_wl_obs_shape_interp_create_empty(), and sets
- * that object, then backed by @filename, as #NcGalaxyWLObs:shape-interp of @obs. Serializing
- * @obs then writes the name of @filename and the record, not the interpolants. The galaxies
- * are built in parallel and each interpolant is freed once it is appended to the records
- * file, so the call keeps in memory only the interpolants being built, one per thread.
- *
- * The shape factor must be a #NcGalaxyShapeFactorSpectral, @dcwlf must have no mask
- * (nc_data_cluster_wl_factor_set_mask()) and @obs must have as many rows as the catalog of
- * @dcwlf; otherwise, or when a file cannot be written, the call aborts. A dataset with a mask
- * uses the interpolants of the rows it keeps from a file written for the whole catalog.
- */
-void
-nc_data_cluster_wl_factor_write_shape_interp_file (NcDataClusterWLFactor *dcwlf, NcmMSet *mset, NcGalaxyWLObs *obs, const gchar *filename)
-{
-  NcDataClusterWLFactorPrivate * const self = nc_data_cluster_wl_factor_get_instance_private (dcwlf);
-  NcmModel *pop                             = ncm_mset_peek (mset, nc_galaxy_shape_pop_id ());
-  NcGalaxyShapeFactorSpectral *gsfs;
-  NcGalaxyWLObsShapeInterp *si;
-  gint gal_s;
-
-  /* The file holds one interpolant per row of the catalog */
-  if (self->mask != NULL)
-    g_error ("nc_data_cluster_wl_factor_write_shape_interp_file: the dataset has a mask; the interpolants file "
-             "is written from a dataset that uses every row of the catalog.");
-
-  if (!NC_IS_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor))
-    g_error ("nc_data_cluster_wl_factor_write_shape_interp_file: the shape factor %s is not a NcGalaxyShapeFactorSpectral.",
-             G_OBJECT_TYPE_NAME (self->shape_factor));
-
-  gsfs = NC_GALAXY_SHAPE_FACTOR_SPECTRAL (self->shape_factor);
-  nc_data_cluster_wl_factor_data_prepare (dcwlf, mset);
-
-  if (ncm_catalog_len (NCM_CATALOG (obs)) != self->galaxies->len)
-    g_error ("nc_data_cluster_wl_factor_write_shape_interp_file: the catalog has %u rows, the dataset %u galaxies.",
-             ncm_catalog_len (NCM_CATALOG (obs)), self->galaxies->len);
-
-  si = nc_galaxy_wl_obs_shape_interp_create_empty (filename, NULL);
-
-  #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel ())
-
-  for (gal_s = 0; gal_s < (gint) self->galaxies->len; gal_s++)
-  {
-    NcDataClusterWLFactorGalaxy *gal = _galaxy_at (self, gal_s);
-    NcGalaxyShapeFactorData *s_data  = gal->s_data;
-    NcmSpectralTensor *st;
-    gdouble z_lo, z_hi;
-
-    nc_galaxy_redshift_factor_get_integ_lim (self->redshift_factor, mset, gal->z_data, &z_lo, &z_hi);
-    nc_galaxy_shape_factor_spectral_build_interp (gsfs, mset, s_data, z_hi);
-
-    st = nc_galaxy_shape_factor_spectral_data_take_interp (s_data);
-
-    if (st != NULL)
-    {
-      nc_galaxy_wl_obs_shape_interp_set_interp (si, gal_s, st, NULL);
-      ncm_spectral_tensor_free (st);
-    }
-  }
-
-  /* The record and the data hash are set on si by the shape factor, through obs */
-  g_object_set (obs, "shape-interp", si, NULL);
-  nc_galaxy_shape_factor_spectral_set_obs_source (gsfs, NC_GALAXY_SHAPE_POP (pop), obs);
-  nc_galaxy_wl_obs_shape_interp_close (si, NULL);
-  nc_galaxy_wl_obs_shape_interp_free (si);
+  _cheb_grid_clear (self);
 }
 
 /**

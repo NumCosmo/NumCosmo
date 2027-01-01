@@ -107,6 +107,8 @@ static const gchar *test_spectral_obs_mismatch_cases[][2] = {
   {"abstol",     "*built for other settings:*interp-abstol*"},
   {"trim_frac",  "*built for other settings:*interp-trim-frac*"},
   {"conv",       "*built for other settings:*the ellipticity convention*"},
+  {"g_max",      "*built for other settings:*interp-g-max*"},
+  {"frame",      "*built for other settings:*the frame of the interpolant*"},
   {"eval",       "*the interpolant of the galaxy does not hold for this evaluation*"},
 };
 
@@ -126,8 +128,8 @@ typedef struct _TestNcGalaxyShapeFactorSpectral
 } TestNcGalaxyShapeFactorSpectral;
 
 void test_nc_galaxy_shape_factor_spectral_new (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
-static NcGalaxyShapeFactorSpectral *_restrict_range_build (TestNcGalaxyShapeFactorSpectral *test, const gboolean restrict_range, const gdouble ra, NcGalaxyShapeFactorData **data);
-static void _test_set_shape_bound (NcmMSet *mset, NcGalaxyPositionFactorData *p_data, NcGalaxyShapeFactorData *s_data, const gdouble z_max);
+static NcGalaxyWLObs *_test_obs_interp_new (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFactorSpectral *gsfs, GPtrArray *data_array, const gdouble g_star);
+static void _test_build_interp (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFactorSpectral *gsfs, NcGalaxyShapeFactorData *data, const gdouble g_star, NcGalaxyShapeInterp **gsi);
 void test_nc_galaxy_shape_factor_spectral_free (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 
 void test_nc_galaxy_shape_factor_spectral_arb (void);
@@ -145,7 +147,9 @@ void test_nc_galaxy_shape_factor_spectral_eval_array (TestNcGalaxyShapeFactorSpe
 void test_nc_galaxy_shape_factor_spectral_eval_nodes (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_integ (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_shear (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
-void test_nc_galaxy_shape_factor_spectral_restrict_range (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
+void test_nc_galaxy_shape_factor_spectral_interp_g_star (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
+void test_nc_galaxy_shape_factor_spectral_interp_g_star_traps (void);
+void test_nc_galaxy_shape_factor_spectral_interp_g_star_subprocess (gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_eval_line (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_interp_data_prepare (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
@@ -205,10 +209,14 @@ main (gint argc, gchar *argv[])
               &test_nc_galaxy_shape_factor_spectral_new,
               &test_nc_galaxy_shape_factor_spectral_eval_shear,
               &test_nc_galaxy_shape_factor_spectral_free);
-  g_test_add ("/nc/galaxy_shape_factor_spectral/restrict_range", TestNcGalaxyShapeFactorSpectral, NULL,
+  g_test_add ("/nc/galaxy_shape_factor_spectral/interp/g_star", TestNcGalaxyShapeFactorSpectral, NULL,
               &test_nc_galaxy_shape_factor_spectral_new,
-              &test_nc_galaxy_shape_factor_spectral_restrict_range,
+              &test_nc_galaxy_shape_factor_spectral_interp_g_star,
               &test_nc_galaxy_shape_factor_spectral_free);
+  g_test_add_func ("/nc/galaxy_shape_factor_spectral/interp/g_star/traps", &test_nc_galaxy_shape_factor_spectral_interp_g_star_traps);
+  g_test_add_data_func ("/nc/galaxy_shape_factor_spectral/interp/g_star/nan/subprocess", "nan", &test_nc_galaxy_shape_factor_spectral_interp_g_star_subprocess);
+  g_test_add_data_func ("/nc/galaxy_shape_factor_spectral/interp/g_star/zero/subprocess", "zero", &test_nc_galaxy_shape_factor_spectral_interp_g_star_subprocess);
+  g_test_add_data_func ("/nc/galaxy_shape_factor_spectral/interp/g_star/negative/subprocess", "negative", &test_nc_galaxy_shape_factor_spectral_interp_g_star_subprocess);
   g_test_add ("/nc/galaxy_shape_factor_spectral/eval_array", TestNcGalaxyShapeFactorSpectral, NULL,
               &test_nc_galaxy_shape_factor_spectral_new,
               &test_nc_galaxy_shape_factor_spectral_eval_array,
@@ -318,6 +326,79 @@ _test_pop_free (NcGalaxyShapePop *pop, const guint idx, const gdouble lb, const 
   ncm_model_param_set_lower_bound (NCM_MODEL (pop), idx, lb);
   ncm_model_param_set_upper_bound (NCM_MODEL (pop), idx, ub);
   ncm_model_param_set_ftype (NCM_MODEL (pop), idx, NCM_PARAM_TYPE_FREE);
+}
+
+/*
+ * A catalog with one row per galaxy of data_array, with its columns written, and the
+ * interpolants that gsfs builds for them with the range |g| <= min (g_star, interp-g-max),
+ * the record of gsfs and of the population of test, and the data hash of the rows.
+ */
+static NcGalaxyWLObs *
+_test_obs_interp_new (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFactorSpectral *gsfs, GPtrArray *data_array, const gdouble g_star)
+{
+  NcGalaxyShapeFactor *gsf     = NC_GALAXY_SHAPE_FACTOR (gsfs);
+  NcGalaxyShapePop *pop        = NC_GALAXY_SHAPE_POP (ncm_mset_peek (test->mset, nc_galaxy_shape_pop_id ()));
+  GList *columns               = nc_galaxy_shape_factor_data_required_columns (g_ptr_array_index (data_array, 0));
+  GStrv col_names              = g_new0 (gchar *, g_list_length (columns) + 1);
+  NcGalaxyWLObsShapeInterp *si = nc_galaxy_wl_obs_shape_interp_new (data_array->len);
+  NcmObjDictStr *source        = nc_galaxy_shape_factor_spectral_get_interp_source (gsfs, pop);
+  NcGalaxyWLObs *obs;
+  gchar *hash;
+  GList *l;
+  guint i = 0;
+
+  for (l = columns; l != NULL; l = l->next)
+    col_names[i++] = g_strdup (l->data);
+
+  obs = nc_galaxy_wl_obs_new (nc_galaxy_shape_factor_get_ellip_conv (gsf), NC_WL_ELLIPTICITY_FRAME_CELESTIAL, data_array->len, col_names, test_double_cols, g_strv_length (col_names));
+
+  for (i = 0; i < data_array->len; i++)
+  {
+    NcGalaxyShapeFactorData *data = g_ptr_array_index (data_array, i);
+    NcGalaxyShapeInterp *gsi      = nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, g_star);
+
+    g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (gsi));
+    nc_galaxy_shape_factor_data_write_row (data, obs, i);
+    nc_galaxy_wl_obs_shape_interp_set_interp (si, i, gsi, NULL);
+    nc_galaxy_shape_interp_free (gsi);
+  }
+
+  hash = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
+  nc_galaxy_wl_obs_shape_interp_set_source (si, source, NULL);
+  nc_galaxy_wl_obs_shape_interp_set_data_hash (si, hash, NULL);
+  nc_galaxy_wl_obs_set_shape_interp (obs, si);
+
+  nc_galaxy_wl_obs_shape_interp_free (si);
+  ncm_obj_dict_str_unref (source);
+  g_strfreev (col_names);
+  g_list_free_full (columns, g_free);
+  g_free (hash);
+
+  return obs;
+}
+
+/*
+ * Builds the interpolant of the galaxy of data, with the range |g| <= min (g_star,
+ * interp-g-max), and makes the galaxy read it from the row of a catalog, as a fit reads it.
+ * The interpolant the galaxy held is replaced. gsi, when it is not NULL, receives a
+ * reference to the interpolant.
+ */
+static void
+_test_build_interp (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFactorSpectral *gsfs, NcGalaxyShapeFactorData *data, const gdouble g_star, NcGalaxyShapeInterp **gsi)
+{
+  GPtrArray *data_array = g_ptr_array_new ();
+  NcGalaxyWLObs *obs;
+
+  g_ptr_array_add (data_array, data);
+  obs = _test_obs_interp_new (test, gsfs, data_array, g_star);
+  g_assert_nonnull (nc_galaxy_wl_obs_peek_shape_interp (obs, 0));
+  data->ldata_read_row (data, obs, 0);
+
+  if (gsi != NULL)
+    *gsi = nc_galaxy_shape_interp_ref (nc_galaxy_wl_obs_peek_shape_interp (obs, 0));
+
+  nc_galaxy_wl_obs_free (obs);
+  g_ptr_array_unref (data_array);
 }
 
 void
@@ -781,7 +862,7 @@ test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *te
       nc_galaxy_shape_factor_data_set (gsf, data, e1, e2, s, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
       g_ptr_array_add (data_array, data);
       g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
-      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+      _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
       for (l = 0; l < G_N_ELEMENTS (abs_g); l++)
       {
@@ -814,7 +895,8 @@ test_nc_galaxy_shape_factor_spectral_interp (TestNcGalaxyShapeFactorSpectral *te
 }
 
 /*
- * A build follows the galaxy and the settings: after a change of the population parameters,
+ * A build follows the galaxy and the settings, and a galaxy that reads a new interpolant from
+ * its row uses it: after a change of the population parameters,
  * of eps_obs, of std_noise, of interp-abstol, of interp-g-max, of reltol, of
  * interp-min-radial-panels and of interp-trim-frac, a new build gives at one shear the
  * integral for the new values within the tolerance, and a value that differs from the one
@@ -842,7 +924,7 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
   g_ptr_array_add (data_array, data);
   g_ptr_array_add (data_array, bare);
   g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat_with_epsilon (ln_P, nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s), TEST_SPECTRAL_INTERP_TOL);
@@ -856,7 +938,7 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
   ln_P_prev = ln_P;
   ncm_model_param_set_by_name (NCM_MODEL (test->pop), "beta", 2.2, NULL);
   g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat_with_epsilon (ln_P, nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s), TEST_SPECTRAL_INTERP_TOL);
   g_assert_cmpfloat (fabs (ln_P - ln_P_prev), >, 1.0e-3);
@@ -866,7 +948,7 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
   e1        = 0.25;
   e2        = -0.3;
   nc_galaxy_shape_factor_data_set (gsf, data, e1, e2, s, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat_with_epsilon (ln_P, nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s), TEST_SPECTRAL_INTERP_TOL);
   g_assert_cmpfloat (fabs (ln_P - ln_P_prev), >, 1.0e-3);
@@ -875,7 +957,7 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
   ln_P_prev = ln_P;
   s         = 0.06;
   nc_galaxy_shape_factor_data_set (gsf, data, e1, e2, s, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat_with_epsilon (ln_P, nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s), TEST_SPECTRAL_INTERP_TOL);
   g_assert_cmpfloat (fabs (ln_P - ln_P_prev), >, 1.0e-3);
@@ -883,31 +965,31 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
   /* The tolerances and the range: a new interpolant, the same function */
   ln_P_prev = ln_P;
   nc_galaxy_shape_factor_spectral_set_interp_abstol (gsfs, 1.0e-3);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat (ln_P, !=, ln_P_prev);
   g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 1.0e-4);
 
   nc_galaxy_shape_factor_spectral_set_interp_abstol (gsfs, 1.0e-5);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2), ==, ln_P_prev);
 
   nc_galaxy_shape_factor_spectral_set_interp_g_max (gsfs, 0.2);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat (ln_P, !=, ln_P_prev);
   g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 2.0 * TEST_SPECTRAL_INTERP_TOL);
 
   ln_P_prev = ln_P;
   nc_galaxy_shape_factor_spectral_set_reltol (gsfs, 1.0e-7);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat (ln_P, !=, ln_P_prev);
   g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 2.0 * TEST_SPECTRAL_INTERP_TOL);
 
   ln_P_prev = ln_P;
   nc_galaxy_shape_factor_spectral_set_interp_min_radial_panels (gsfs, 4);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat (ln_P, !=, ln_P_prev);
   g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 2.0 * TEST_SPECTRAL_INTERP_TOL);
@@ -915,7 +997,7 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
   /* The trim: the stored series differs from the full one by at most trim-frac interp-abstol */
   ln_P_prev = ln_P;
   nc_galaxy_shape_factor_spectral_set_interp_trim_frac (gsfs, 0.1);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
   g_assert_cmpfloat (ln_P, !=, ln_P_prev);
   g_assert_cmpfloat_with_epsilon (ln_P, ln_P_prev, 0.1 * nc_galaxy_shape_factor_spectral_get_interp_abstol (gsfs));
@@ -928,9 +1010,9 @@ test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpec
 
 /*
  * nc_galaxy_shape_factor_data_prepare() builds nothing: a galaxy without an interpolant
- * takes the integral after it. nc_galaxy_shape_factor_spectral_build_interp() builds one,
- * which data_prepare() then accepts, and its value agrees with the integral within
- * TEST_SPECTRAL_INTERP_TOL.
+ * takes the integral after it. nc_galaxy_shape_factor_spectral_build_interp() leaves the
+ * galaxy as it is. An interpolant read from the row of the galaxy is accepted by
+ * data_prepare(), and its value agrees with the integral within TEST_SPECTRAL_INTERP_TOL.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp_data_prepare (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
@@ -963,7 +1045,15 @@ test_nc_galaxy_shape_factor_spectral_interp_data_prepare (TestNcGalaxyShapeFacto
   g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, direct, g1, g2, e1, e2), ==,
                      nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (direct), g1, g2, e1, e2, s));
 
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, built, 3.0);
+  {
+    NcGalaxyShapeInterp *gsi = nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, built, GSL_POSINF);
+
+    g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, built, g1, g2, e1, e2), ==,
+                       nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (built), g1, g2, e1, e2, s));
+    nc_galaxy_shape_interp_free (gsi);
+  }
+
+  _test_build_interp (test, gsfs, built, GSL_POSINF, NULL);
   nc_galaxy_shape_factor_data_prepare (gsf, test->mset, built);
   g_assert_cmpfloat_with_epsilon (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, built, g1, g2, e1, e2),
                                   nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (built), g1, g2, e1, e2, s),
@@ -973,7 +1063,7 @@ test_nc_galaxy_shape_factor_spectral_interp_data_prepare (TestNcGalaxyShapeFacto
   nc_galaxy_shape_factor_spectral_free (gsfs);
 }
 
-/* An interpolant evaluated after a change of a setting, without a new build, aborts */
+/* An interpolant evaluated, then evaluated again after a change of a setting, aborts */
 void
 test_nc_galaxy_shape_factor_spectral_interp_stale (void)
 {
@@ -998,81 +1088,65 @@ test_nc_galaxy_shape_factor_spectral_interp_stale_subprocess (void)
   nc_galaxy_shape_factor_data_set (gsf, data, 0.3, 0.2, 0.1, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
   g_ptr_array_add (data_array, data);
   g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test.mset, data_array));
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test.mset, data, 3.0);
+  _test_build_interp (&test, gsfs, data, GSL_POSINF, NULL);
+  nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test.pop, data, 0.12, -0.07, 0.3, 0.2);
 
   nc_galaxy_shape_factor_spectral_set_interp_abstol (gsfs, 1.0e-3);
   nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test.pop, data, 0.12, -0.07, 0.3, 0.2);
 }
 
 /*
- * A catalog prepared with restrict-range, read by a shape factor without it: each loaded
- * interpolant keeps the range it was built with, so a shear above that range takes the
- * integral, bit for bit, also through eval_nodes, and a shear inside it agrees with the
- * integral within interp-abstol.
+ * A catalog whose interpolant was built with a range below interp-g-max, read by another
+ * shape factor: the loaded interpolant keeps the range it was built with, so a shear above
+ * that range takes the integral, bit for bit, also through eval_nodes, and a shear inside it
+ * agrees with the integral within interp-abstol.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp_obs_range (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
 {
-  NcHaloDensityProfile *dp = NC_HALO_DENSITY_PROFILE (ncm_mset_peek (test->mset, nc_halo_density_profile_id ()));
-  NcmModel *hms            = NCM_MODEL (nc_halo_density_profile_peek_mass_summary (dp));
-  const gdouble g_far[2]   = {0.29 * cos (0.4), 0.29 * sin (0.4)};
-  const gdouble g_near[2]  = {0.001, 0.0};
-  NcGalaxyShapeFactorSpectral *gsfs_r, *gsfs_f;
-  NcGalaxyShapeFactorData *data_r, *data_f;
-  GPtrArray *data_array;
+  NcGalaxyShapeFactorSpectral *gsfs_w = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
+  NcGalaxyShapeFactorSpectral *gsfs_r = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
+  NcGalaxyShapeFactor *gsf_w          = NC_GALAXY_SHAPE_FACTOR (gsfs_w);
+  NcGalaxyShapeFactor *gsf_r          = NC_GALAXY_SHAPE_FACTOR (gsfs_r);
+  NcGalaxyShapeFactorData *data_w     = nc_galaxy_shape_factor_data_new (gsf_w, test->mset);
+  NcGalaxyShapeFactorData *data_r     = nc_galaxy_shape_factor_data_new (gsf_r, test->mset);
+  GPtrArray *data_array               = g_ptr_array_new ();
+  const gdouble g_far[2]              = {0.29 * cos (0.4), 0.29 * sin (0.4)};
+  const gdouble g_near[2]             = {0.001, 0.0};
+  const gdouble g_star                = 0.05;
   NcGalaxyWLObs *obs;
-  guint log10M_idx = 0;
-  gdouble ln_direct, ln_f, ln_n;
+  gdouble ln_direct, ln_r, ln_n;
 
-  g_assert_true (ncm_model_param_index_from_name (hms, "log10MDelta", &log10M_idx, NULL));
-  ncm_model_param_set_upper_bound (hms, log10M_idx, 14.5);
+  nc_galaxy_shape_factor_data_set (gsf_w, data_w, 0.3, 0.2, 0.1, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
+  g_ptr_array_add (data_array, data_w);
+  g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf_w, test->mset, data_array));
+  obs = _test_obs_interp_new (test, gsfs_w, data_array, g_star);
+  ncm_assert_cmpdouble_e (nc_galaxy_shape_interp_get_g_max (nc_galaxy_wl_obs_peek_shape_interp (obs, 0)), ==, g_star, 1.0e-13, 0.0);
 
-  gsfs_r = _restrict_range_build (test, TRUE, 0.8, &data_r);
-  gsfs_f = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
-  g_assert_false (nc_galaxy_shape_factor_spectral_get_restrict_range (gsfs_f));
+  g_ptr_array_set_size (data_array, 0);
+  nc_galaxy_shape_factor_data_read_row (data_r, obs, 0);
+  g_ptr_array_add (data_array, data_r);
+  g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf_r, test->mset, data_array));
+  nc_galaxy_shape_factor_data_prepare (gsf_r, test->mset, data_r);
 
-  {
-    GList *columns = nc_galaxy_shape_factor_data_required_columns (data_r);
-    GStrv names    = g_new0 (gchar *, g_list_length (columns) + 1);
-    GList *l;
-    guint i = 0;
+  ln_direct = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs_r, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_r), g_far[0], g_far[1], 0.3, 0.2, 0.1);
+  ln_r      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf_r), test->pop, data_r, g_far[0], g_far[1], 0.3, 0.2);
+  g_assert_cmpfloat (ln_r, ==, ln_direct);
 
-    for (l = columns; l != NULL; l = l->next)
-      names[i++] = g_strdup (l->data);
-
-    obs = nc_galaxy_wl_obs_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE, NC_WL_ELLIPTICITY_FRAME_CELESTIAL, 1, names, test_double_cols, g_strv_length (names));
-    nc_galaxy_shape_factor_data_write_row (data_r, obs, 0);
-    nc_galaxy_shape_factor_spectral_set_obs_source (gsfs_r, test->pop, obs);
-    g_strfreev (names);
-    g_list_free_full (columns, g_free);
-  }
-
-  {
-    data_f     = nc_galaxy_shape_factor_data_new (NC_GALAXY_SHAPE_FACTOR (gsfs_f), test->mset);
-    data_array = g_ptr_array_new ();
-    nc_galaxy_shape_factor_data_read_row (data_f, obs, 0);
-    g_ptr_array_add (data_array, data_f);
-    g_assert_true (nc_galaxy_shape_factor_prepare_data_array (NC_GALAXY_SHAPE_FACTOR (gsfs_f), test->mset, data_array));
-    nc_galaxy_shape_factor_data_prepare (NC_GALAXY_SHAPE_FACTOR (gsfs_f), test->mset, data_f);
-  }
-
-  ln_direct = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs_f, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_f), g_far[0], g_far[1], 0.3, 0.2, 0.1);
-  ln_f      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfs_f)), test->pop, data_f, g_far[0], g_far[1], 0.3, 0.2);
-  g_assert_cmpfloat (ln_f, ==, ln_direct);
-
-  NC_GALAXY_SHAPE_FACTOR_INTRINSIC_GET_CLASS (gsfs_f)->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsfs_f), test->pop, data_f, NULL, 1, &g_far[0], &g_far[1], 0.3, 0.2, TRUE, &ln_n);
+  NC_GALAXY_SHAPE_FACTOR_INTRINSIC_GET_CLASS (gsfs_r)->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsfs_r), test->pop, data_r, NULL, 1, &g_far[0], &g_far[1], 0.3, 0.2, TRUE, &ln_n);
   g_assert_cmpfloat (ln_n, ==, ln_direct);
 
-  ln_direct = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs_f, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_f), g_near[0], g_near[1], 0.3, 0.2, 0.1);
-  ln_f      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfs_f)), test->pop, data_f, g_near[0], g_near[1], 0.3, 0.2);
-  g_assert_cmpfloat (fabs (ln_f - ln_direct), <=, 1.0e-5);
+  ln_direct = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs_r, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_r), g_near[0], g_near[1], 0.3, 0.2, 0.1);
+  ln_r      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf_r), test->pop, data_r, g_near[0], g_near[1], 0.3, 0.2);
+  g_assert_cmpfloat (ln_r, !=, ln_direct);
+  g_assert_cmpfloat (fabs (ln_r - ln_direct), <=, 1.0e-5);
 
   g_ptr_array_unref (data_array);
+  nc_galaxy_shape_factor_data_unref (data_w);
   nc_galaxy_shape_factor_data_unref (data_r);
-  nc_galaxy_shape_factor_data_unref (data_f);
   nc_galaxy_wl_obs_free (obs);
+  nc_galaxy_shape_factor_spectral_free (gsfs_w);
   nc_galaxy_shape_factor_spectral_free (gsfs_r);
-  nc_galaxy_shape_factor_spectral_free (gsfs_f);
 }
 
 /* An interpolation range of 1/3 or more aborts */
@@ -1120,8 +1194,7 @@ _test_table_stored (NcmSpectralTensor *st, guint *n_tucker)
  * has TUCKER panels and stores fewer numbers, and ln P of
  * nc_galaxy_shape_factor_intrinsic_eval_ln_marginal() and of eval_nodes differs from the DENSE values
  * by at most the fraction times interp-abstol, at the ends and inside the ranges of both
- * parameters. nc_galaxy_shape_factor_spectral_data_take_interp() gives each table and
- * leaves the galaxy without one.
+ * parameters.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp_pop_compress (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
@@ -1150,6 +1223,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_compress (TestNcGalaxyShapeFacto
   const gdouble e2                         = 0.2;
   gdouble g_1[G_N_ELEMENTS (shears)], g_2[G_N_ELEMENTS (shears)], out[G_N_ELEMENTS (shears)];
   gdouble ln_dense[G_N_ELEMENTS (alphas)][G_N_ELEMENTS (betas)][G_N_ELEMENTS (shears)];
+  NcGalaxyShapeInterp *gsi_dense, *gsi_comp;
   NcmSpectralTensor *st_dense, *st_comp;
   guint n_tucker_dense, n_tucker_comp;
   gsize stored_dense, stored_comp;
@@ -1170,7 +1244,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_compress (TestNcGalaxyShapeFacto
   nc_galaxy_shape_factor_data_set (gsf, data, e1, e2, 0.2, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
   g_ptr_array_add (data_array, data);
 
-  st_dense = st_comp = NULL;
+  gsi_dense = gsi_comp = NULL;
 
   /* Pass 0: no compression; pass 1: the default fraction */
   for (pass = 0; pass < 2; pass++)
@@ -1186,7 +1260,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_compress (TestNcGalaxyShapeFacto
         g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
         if ((a == 0) && (b == 0))
-          nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+          _test_build_interp (test, gsfs, data, GSL_POSINF, (pass == 0) ? &gsi_dense : &gsi_comp);
 
         klass->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, G_N_ELEMENTS (shears), g_1, g_2, e1, e2, TRUE, out);
 
@@ -1208,17 +1282,13 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_compress (TestNcGalaxyShapeFacto
         }
       }
     }
-
-    if (pass == 0)
-      st_dense = nc_galaxy_shape_factor_spectral_data_take_interp (data);
-    else
-      st_comp = nc_galaxy_shape_factor_spectral_data_take_interp (data);
-
-    g_assert_null (nc_galaxy_shape_factor_spectral_data_take_interp (data));
   }
 
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (st_dense));
-  g_assert_true (NCM_IS_SPECTRAL_TENSOR (st_comp));
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (gsi_dense));
+  g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (gsi_comp));
+
+  st_dense = nc_galaxy_shape_interp_peek_tensor (gsi_dense);
+  st_comp  = nc_galaxy_shape_interp_peek_tensor (gsi_comp);
 
   stored_dense = _test_table_stored (st_dense, &n_tucker_dense);
   stored_comp  = _test_table_stored (st_comp, &n_tucker_comp);
@@ -1229,8 +1299,8 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_compress (TestNcGalaxyShapeFacto
   g_test_message ("stored numbers: %zu DENSE, %zu compressed, %u TUCKER panels of %u", stored_dense, stored_comp, n_tucker_comp,
                   ncm_spectral_tensor_get_n_panels (st_comp));
 
-  ncm_spectral_tensor_free (st_dense);
-  ncm_spectral_tensor_free (st_comp);
+  nc_galaxy_shape_interp_free (gsi_dense);
+  nc_galaxy_shape_interp_free (gsi_comp);
   g_ptr_array_unref (data_array);
   nc_galaxy_shape_factor_data_unref (data);
   nc_galaxy_shape_factor_spectral_free (gsfs);
@@ -1308,38 +1378,28 @@ _test_obs_data_array_new (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFa
 }
 
 /*
- * A catalog of the galaxies of test_spectral_obs_gal prepared by gsfs for
+ * A catalog of the galaxies of test_spectral_obs_gal with the interpolants built by gsfs for
  * the population of test, after a serialization round trip; ln_P receives the value of each
- * galaxy at g.
+ * galaxy at g, from the interpolant of its row.
  */
 static NcGalaxyWLObs *
 _test_obs_prepared_new (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFactorSpectral *gsfs, const gdouble g1, const gdouble g2, gdouble *ln_P)
 {
   NcGalaxyShapeFactor *gsf = NC_GALAXY_SHAPE_FACTOR (gsfs);
   GPtrArray *data_array    = _test_obs_data_array_new (test, gsf);
-  GList *columns           = nc_galaxy_shape_factor_data_required_columns (g_ptr_array_index (data_array, 0));
-  GStrv col_names          = g_new0 (gchar *, g_list_length (columns) + 1);
+  NcGalaxyWLObs *obs       = _test_obs_interp_new (test, gsfs, data_array, GSL_POSINF);
   NcmSerialize *ser        = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
-  NcGalaxyWLObs *obs, *obs_dup;
+  NcGalaxyWLObs *obs_dup;
   GVariant *obs_ser;
-  GList *l;
-  guint i = 0;
-
-  for (l = columns; l != NULL; l = l->next)
-    col_names[i++] = g_strdup (l->data);
-
-  obs = nc_galaxy_wl_obs_new (nc_galaxy_shape_factor_get_ellip_conv (gsf), NC_WL_ELLIPTICITY_FRAME_CELESTIAL, data_array->len, col_names, test_double_cols, g_strv_length (col_names));
+  guint i;
 
   for (i = 0; i < data_array->len; i++)
   {
     NcGalaxyShapeFactorData *data = g_ptr_array_index (data_array, i);
 
-    nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+    data->ldata_read_row (data, obs, i);
     ln_P[i] = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, data->epsilon_obs_1, data->epsilon_obs_2);
-    nc_galaxy_shape_factor_data_write_row (data, obs, i);
   }
-
-  nc_galaxy_shape_factor_spectral_set_obs_source (gsfs, test->pop, obs);
 
   obs_ser = ncm_serialize_to_variant (ser, G_OBJECT (obs));
   ncm_serialize_reset (ser, FALSE);
@@ -1348,8 +1408,6 @@ _test_obs_prepared_new (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFact
   g_variant_unref (obs_ser);
   nc_galaxy_wl_obs_free (obs);
   ncm_serialize_free (ser);
-  g_strfreev (col_names);
-  g_list_free_full (columns, g_free);
   g_ptr_array_unref (data_array);
 
   return obs_dup;
@@ -1371,10 +1429,9 @@ _test_obs_read (TestNcGalaxyShapeFactorSpectral *test, NcGalaxyShapeFactor *gsf,
 }
 
 /*
- * A prepared catalog gives, after a serialization round trip, the values of the interpolants
- * it was prepared with; they come from the stored interpolants (a catalog whose row 0 holds
- * the interpolant of galaxy 1 gives another value). A catalog changed after the preparation
- * carries no interpolants, and the galaxies take the integral.
+ * A catalog with interpolants gives, after a serialization round trip, the values of the
+ * interpolants it received. A catalog whose rows changed afterwards carries no interpolants,
+ * and the galaxies take the integral.
  */
 void
 test_nc_galaxy_shape_factor_spectral_interp_obs (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
@@ -1394,7 +1451,7 @@ test_nc_galaxy_shape_factor_spectral_interp_obs (TestNcGalaxyShapeFactorSpectral
   obs = _test_obs_prepared_new (test, gsfs_w, g1, g2, ln_P);
 
   for (i = 0; i < G_N_ELEMENTS (test_spectral_obs_gal); i++)
-    g_assert_true (NCM_IS_SPECTRAL_TENSOR (nc_galaxy_wl_obs_peek_shape_interp (obs, i)));
+    g_assert_true (NC_IS_GALAXY_SHAPE_INTERP (nc_galaxy_wl_obs_peek_shape_interp (obs, i)));
 
   data_array = _test_obs_read (test, gsf_r, obs);
 
@@ -1406,14 +1463,6 @@ test_nc_galaxy_shape_factor_spectral_interp_obs (TestNcGalaxyShapeFactorSpectral
     g_assert_cmpfloat (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf_r), test->pop, data, g1, g2, data->epsilon_obs_1, data->epsilon_obs_2), ==, ln_P[i]);
   }
 
-  g_ptr_array_unref (data_array);
-
-  /* Row 0 with the interpolant of galaxy 1 */
-  nc_galaxy_wl_obs_set_shape_interp (obs, 0, nc_galaxy_wl_obs_peek_shape_interp (obs, 1));
-  data_array = _test_obs_read (test, gsf_r, obs);
-  nc_galaxy_shape_factor_data_prepare (gsf_r, test->mset, g_ptr_array_index (data_array, 0));
-  g_assert_cmpfloat (fabs (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf_r), test->pop, g_ptr_array_index (data_array, 0), g1, g2,
-                                                                              test_spectral_obs_gal[0][0], test_spectral_obs_gal[0][1]) - ln_P[0]), >, 1.0e-2);
   g_ptr_array_unref (data_array);
 
   /* A change of a row: no interpolant is loaded, and no galaxy builds one: each takes the integral */
@@ -1489,6 +1538,8 @@ test_nc_galaxy_shape_factor_spectral_interp_obs_mismatch_subprocess (gconstpoint
     nc_galaxy_shape_factor_spectral_set_interp_abstol (gsfs_r, 1.0e-4);
   else if (g_str_equal (mismatch, "trim_frac"))
     nc_galaxy_shape_factor_spectral_set_interp_trim_frac (gsfs_r, 0.0);
+  else if (g_str_equal (mismatch, "g_max"))
+    nc_galaxy_shape_factor_spectral_set_interp_g_max (gsfs_r, 0.2);
   else if (g_str_equal (mismatch, "pop_bounds"))
     ncm_model_param_set_upper_bound (NCM_MODEL (test.pop), NC_GALAXY_SHAPE_POP_BETA_BETA, 1.8);
   else if (g_str_equal (mismatch, "pop_level"))
@@ -1500,6 +1551,11 @@ test_nc_galaxy_shape_factor_spectral_interp_obs_mismatch_subprocess (gconstpoint
 
   data_array = _test_obs_read (&test, NC_GALAXY_SHAPE_FACTOR (gsfs_r), obs);
   data       = g_ptr_array_index (data_array, 0);
+
+  /* The galaxy of row 0 with the interpolant of row 1 */
+  if (g_str_equal (mismatch, "frame"))
+    data->ldata_read_row (data, obs, 1);
+
   nc_galaxy_shape_factor_data_prepare (NC_GALAXY_SHAPE_FACTOR (gsfs_r), test.mset, data);
 
   /* Passed the check: a change of the population afterwards is found by the evaluation (beta outside the table for pop_outside) */
@@ -1624,7 +1680,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop (TestNcGalaxyShapeFactorSpectral
     g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
     if (b == 0)
-      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+      _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
     klass->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, G_N_ELEMENTS (shears), g_1, g_2, e1, e2, TRUE, out);
 
@@ -1641,7 +1697,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop (TestNcGalaxyShapeFactorSpectral
   /* A fixed parameter: a new table for its new value */
   ncm_model_param_set (NCM_MODEL (test->pop), NC_GALAXY_SHAPE_POP_BETA_ALPHA, 1.52);
   g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+  _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
   g_assert_cmpfloat_with_epsilon (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, 0.12, -0.07, e1, e2),
                                   nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), 0.12, -0.07, e1, e2, 0.1),
                                   TEST_SPECTRAL_INTERP_TOL);
@@ -1660,7 +1716,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop (TestNcGalaxyShapeFactorSpectral
       g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
       if ((a == 0) && (b == 0))
-        nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+        _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
       for (l = 0; l < G_N_ELEMENTS (shears); l++)
         g_assert_cmpfloat_with_epsilon (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g_1[l], g_2[l], e1, e2),
@@ -1703,7 +1759,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_obs (TestNcGalaxyShapeFactorSpec
   obs = _test_obs_prepared_new (test, gsfs_w, g1, g2, ln_P);
 
   for (i = 0; i < G_N_ELEMENTS (test_spectral_obs_gal); i++)
-    g_assert_cmpuint (ncm_spectral_tensor_get_n_vars (nc_galaxy_wl_obs_peek_shape_interp (obs, i)), ==, 3);
+    g_assert_cmpuint (nc_galaxy_shape_interp_get_n_pop (nc_galaxy_wl_obs_peek_shape_interp (obs, i)), ==, 1);
 
   data_array = _test_obs_read (test, gsf_r, obs);
 
@@ -1793,7 +1849,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_gauss (TestNcGalaxyShapeFactorSp
       g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
       if (k == 0)
-        nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+        _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
       for (l = 0; l < G_N_ELEMENTS (shears); l++)
         g_assert_cmpfloat_with_epsilon (nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), pop, data, shears[l][0], shears[l][1], e1, e2),
@@ -1901,7 +1957,7 @@ test_nc_galaxy_shape_factor_spectral_interp_pop_one_integral (TestNcGalaxyShapeF
           g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
           if (q == 0)
-            nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+            _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
           for (l = 0; l < G_N_ELEMENTS (shears); l++)
             vals[one][q++] = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), pop, data, shears[l][0], shears[l][1], e1, e2);
@@ -2000,7 +2056,7 @@ test_nc_galaxy_shape_factor_spectral_eval_line (TestNcGalaxyShapeFactorSpectral 
 
     g_assert_false (klass->eval_line (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, 5, t, u_1, u_2, b_1, b_2, e_obs[c][0], e_obs[c][1], TRUE, ln_out));
     g_assert_false (klass->eval_line (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, n, t_far, u_1, u_2, b_1, b_2, e_obs[c][0], e_obs[c][1], TRUE, ln_out));
-    nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+    _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
     g_assert_false (klass->eval_line (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, n, t, u_1, u_2, b_1, b_2, e_obs[c][0], e_obs[c][1], TRUE, ln_out));
     g_assert_cmpfloat (ln_out[0], ==, 123.0);
 
@@ -2046,7 +2102,7 @@ test_nc_galaxy_shape_factor_spectral_eval_nodes (TestNcGalaxyShapeFactorSpectral
     g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
     if (j == 1)
-      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+      _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
     klass->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, n, g_1, g_2, data->epsilon_obs_1, data->epsilon_obs_2, TRUE, ln_out);
     klass->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, NULL, n, g_1, g_2, data->epsilon_obs_1, data->epsilon_obs_2, FALSE, lin_out);
@@ -2105,7 +2161,7 @@ test_nc_galaxy_shape_factor_spectral_integ (TestNcGalaxyShapeFactorSpectral *tes
     g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
     if (j == 1)
-      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+      _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
 
     integ = nc_galaxy_shape_factor_integ (gsf, test->mset);
     copy  = nc_galaxy_shape_factor_integrand_copy (integ);
@@ -2159,128 +2215,104 @@ test_nc_galaxy_shape_factor_spectral_integ (TestNcGalaxyShapeFactorSpectral *tes
   }
 }
 
-/* A shape factor with restrict-range, and the prepared data of one galaxy at right ascension
- * ra (degrees from the halo center) with its interpolant built */
-
 /*
- * Sets the bound fields of @s_data as #NcDataClusterWLFactor does, for the galaxy at
- * @p_data with redshift support up to @z_max.
- */
-static void
-_test_set_shape_bound (NcmMSet *mset, NcGalaxyPositionFactorData *p_data, NcGalaxyShapeFactorData *s_data, const gdouble z_max)
-{
-  NcWLSurfaceMassDensity *smd = NC_WL_SURFACE_MASS_DENSITY (ncm_mset_peek (mset, nc_wl_surface_mass_density_id ()));
-  NcWLClusterLens *lens       = nc_wl_cluster_lens_new (smd->dist);
-  NcGalaxyHaloWL *hwl         = nc_galaxy_halo_wl_new (lens);
-  NcGalaxyHaloWLData *h_data  = nc_galaxy_halo_wl_data_new ();
-
-  nc_galaxy_halo_wl_prepare (hwl, mset);
-  nc_galaxy_halo_wl_update_data_radius (hwl, h_data, p_data);
-  nc_galaxy_halo_wl_prepare_bound (hwl, mset);
-  nc_galaxy_halo_wl_set_shape_bound (hwl, smd, NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ())), h_data, z_max, s_data);
-
-  nc_galaxy_halo_wl_data_unref (h_data);
-  nc_galaxy_halo_wl_free (hwl);
-  nc_wl_cluster_lens_free (lens);
-}
-
-static NcGalaxyShapeFactorSpectral *
-_restrict_range_build (TestNcGalaxyShapeFactorSpectral *test, const gboolean restrict_range, const gdouble ra, NcGalaxyShapeFactorData **data)
-{
-  NcGalaxyShapeFactorSpectral *gsfs  = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
-  NcGalaxyPositionFactorData *p_data = nc_galaxy_position_factor_data_new (test->position_factor, test->mset);
-  GPtrArray *data_array              = g_ptr_array_new ();
-
-  nc_galaxy_shape_factor_spectral_set_restrict_range (gsfs, restrict_range);
-  p_data->ra  = ra;
-  p_data->dec = 0.0;
-
-  *data = nc_galaxy_shape_factor_data_new (NC_GALAXY_SHAPE_FACTOR (gsfs), test->mset);
-  nc_galaxy_shape_factor_data_set (NC_GALAXY_SHAPE_FACTOR (gsfs), *data, 0.3, 0.2, 0.1, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
-  g_ptr_array_add (data_array, *data);
-  g_assert_true (nc_galaxy_shape_factor_prepare_data_array (NC_GALAXY_SHAPE_FACTOR (gsfs), test->mset, data_array));
-  _test_set_shape_bound (test->mset, p_data, *data, 3.0);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, *data, 3.0);
-
-  g_ptr_array_unref (data_array);
-  nc_galaxy_position_factor_data_unref (p_data);
-
-  return gsfs;
-}
-
-/*
- * restrict-range on a galaxy 0.8 degrees from the halo center, log10MDelta below 14.5: the
- * interpolant covers less than interp-g-max (0.3). At |g| = 0.29 the restricted factor
- * gives the integral, also through eval_nodes, and the unrestricted one the interpolant; at
- * |g| = 0.001 both agree with the integral within interp-abstol. With Omega_c free the
- * bound does not hold, and a new build of the restricted factor covers interp-g-max again
- * and gives the unrestricted value at |g| = 0.29; fixed again, the integral.
+ * The range of an interpolant is |g| <= min (g_star, interp-g-max). With g_star 0.05 the
+ * galaxy takes the integral at |g| = 0.29, bit for bit, also through eval_nodes, and the
+ * interpolant at |g| = 0.001, within interp-abstol of the integral. With g_star +inf, and
+ * with g_star above interp-g-max, the range is interp-g-max, and the galaxy takes the
+ * interpolant at |g| = 0.29.
  */
 void
-test_nc_galaxy_shape_factor_spectral_restrict_range (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
+test_nc_galaxy_shape_factor_spectral_interp_g_star (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
 {
-  NcHaloDensityProfile *dp           = NC_HALO_DENSITY_PROFILE (ncm_mset_peek (test->mset, nc_halo_density_profile_id ()));
-  NcmModel *hms                      = NCM_MODEL (nc_halo_density_profile_peek_mass_summary (dp));
-  const gdouble g_far[2]             = {0.29 * cos (0.4), 0.29 * sin (0.4)};
-  const gdouble g_near[2]            = {0.001, 0.0};
-  NcGalaxyPositionFactorData *p_data = nc_galaxy_position_factor_data_new (test->position_factor, test->mset);
-  NcGalaxyShapeFactorData *data_r, *data_f;
-  NcGalaxyShapeFactorSpectral *gsfs_r, *gsfs_f;
-  guint log10M_idx = 0;
-  gdouble ln_direct, ln_r, ln_f;
+  NcGalaxyShapeFactorSpectral *gsfs = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
+  NcGalaxyShapeFactor *gsf          = NC_GALAXY_SHAPE_FACTOR (gsfs);
+  NcGalaxyShapeFactorData *data     = nc_galaxy_shape_factor_data_new (gsf, test->mset);
+  GPtrArray *data_array             = g_ptr_array_new ();
+  const gdouble g_max               = nc_galaxy_shape_factor_spectral_get_interp_g_max (gsfs);
+  const gdouble g_far[2]            = {0.29 * cos (0.4), 0.29 * sin (0.4)};
+  const gdouble g_near[2]           = {0.001, 0.0};
+  const gdouble g_stars[3]          = {0.05, GSL_POSINF, 0.32};
+  NcGalaxyShapeInterp *gsi;
+  gdouble ln_far, ln_near, ln_P, ln_n;
+  guint k;
 
-  p_data->ra  = 0.8;
-  p_data->dec = 0.0;
+  nc_galaxy_shape_factor_data_set (gsf, data, 0.3, 0.2, 0.1, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
+  g_ptr_array_add (data_array, data);
+  g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
 
-  g_assert_true (ncm_model_param_index_from_name (hms, "log10MDelta", &log10M_idx, NULL));
-  ncm_model_param_set_upper_bound (hms, log10M_idx, 14.5);
+  ln_far  = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g_far[0], g_far[1], 0.3, 0.2, 0.1);
+  ln_near = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g_near[0], g_near[1], 0.3, 0.2, 0.1);
 
-  gsfs_r = _restrict_range_build (test, TRUE, 0.8, &data_r);
-  gsfs_f = _restrict_range_build (test, FALSE, 0.8, &data_f);
-  g_assert_true (nc_galaxy_shape_factor_spectral_get_restrict_range (gsfs_r));
-  g_assert_false (nc_galaxy_shape_factor_spectral_get_restrict_range (gsfs_f));
-
-  ln_direct = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs_r, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_r), g_far[0], g_far[1], 0.3, 0.2, 0.1);
-  ln_r      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfs_r)), test->pop, data_r, g_far[0], g_far[1], 0.3, 0.2);
-  ln_f      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfs_f)), test->pop, data_f, g_far[0], g_far[1], 0.3, 0.2);
-  g_assert_cmpfloat (ln_r, ==, ln_direct);
-  g_assert_cmpfloat (ln_f, !=, ln_direct);
-
-  /* eval_nodes follows the same range */
+  for (k = 0; k < G_N_ELEMENTS (g_stars); k++)
   {
-    gdouble ln_n;
+    const gboolean below = (g_stars[k] < g_max);
 
-    NC_GALAXY_SHAPE_FACTOR_INTRINSIC_GET_CLASS (gsfs_r)->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsfs_r), test->pop, data_r, NULL, 1, &g_far[0], &g_far[1], 0.3, 0.2, TRUE, &ln_n);
-    g_assert_cmpfloat (ln_n, ==, ln_direct);
+    _test_build_interp (test, gsfs, data, g_stars[k], &gsi);
+    ncm_assert_cmpdouble_e (nc_galaxy_shape_interp_get_g_max (gsi), ==, below ? g_stars[k] : g_max, 1.0e-13, 0.0);
+    nc_galaxy_shape_interp_free (gsi);
+
+    ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g_far[0], g_far[1], 0.3, 0.2);
+    NC_GALAXY_SHAPE_FACTOR_INTRINSIC_GET_CLASS (gsfs)->eval_nodes (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsfs), test->pop, data, NULL, 1, &g_far[0], &g_far[1], 0.3, 0.2, TRUE, &ln_n);
+
+    if (below)
+    {
+      g_assert_cmpfloat (ln_P, ==, ln_far);
+      g_assert_cmpfloat (ln_n, ==, ln_far);
+    }
+    else
+    {
+      g_assert_cmpfloat (ln_P, !=, ln_far);
+      g_assert_cmpfloat (fabs (ln_P - ln_far), <=, 1.0e-5);
+      g_assert_cmpfloat (fabs (ln_n - ln_far), <=, 1.0e-5);
+    }
+
+    ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g_near[0], g_near[1], 0.3, 0.2);
+    g_assert_cmpfloat (ln_P, !=, ln_near);
+    g_assert_cmpfloat (fabs (ln_P - ln_near), <=, 1.0e-5);
   }
-  g_assert_cmpfloat (fabs (ln_f - ln_direct), <=, 1.0e-5);
 
-  ln_direct = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs_r, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_r), g_near[0], g_near[1], 0.3, 0.2, 0.1);
-  ln_r      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfs_r)), test->pop, data_r, g_near[0], g_near[1], 0.3, 0.2);
-  g_assert_cmpfloat (fabs (ln_r - ln_direct), <=, 1.0e-5);
+  g_ptr_array_unref (data_array);
+  nc_galaxy_shape_factor_data_unref (data);
+  nc_galaxy_shape_factor_spectral_free (gsfs);
+}
 
-  ncm_mset_param_set_ftype (test->mset, nc_hicosmo_id (), NC_HICOSMO_DE_OMEGA_C, NCM_PARAM_TYPE_FREE);
-  ncm_mset_prepare_fparam_map (test->mset);
-  nc_galaxy_shape_factor_prepare (NC_GALAXY_SHAPE_FACTOR (gsfs_r), test->mset);
-  _test_set_shape_bound (test->mset, p_data, data_r, 3.0);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs_r, test->mset, data_r, 3.0);
-  ln_r = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfs_r)), test->pop, data_r, g_far[0], g_far[1], 0.3, 0.2);
-  g_assert_cmpfloat (ln_r, ==, ln_f);
+/* A largest |g| that is NaN, zero or negative aborts the build */
+void
+test_nc_galaxy_shape_factor_spectral_interp_g_star_traps (void)
+{
+  const gchar *cases[] = {"nan", "zero", "negative"};
+  guint k;
 
-  ncm_mset_param_set_ftype (test->mset, nc_hicosmo_id (), NC_HICOSMO_DE_OMEGA_C, NCM_PARAM_TYPE_FIXED);
-  ncm_mset_prepare_fparam_map (test->mset);
-  nc_galaxy_shape_factor_prepare (NC_GALAXY_SHAPE_FACTOR (gsfs_r), test->mset);
-  _test_set_shape_bound (test->mset, p_data, data_r, 3.0);
-  nc_galaxy_shape_factor_spectral_build_interp (gsfs_r, test->mset, data_r, 3.0);
-  ln_direct = nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs_r, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data_r), g_far[0], g_far[1], 0.3, 0.2, 0.1);
-  ln_r      = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (NC_GALAXY_SHAPE_FACTOR (gsfs_r)), test->pop, data_r, g_far[0], g_far[1], 0.3, 0.2);
-  g_assert_cmpfloat (ln_r, ==, ln_direct);
+  for (k = 0; k < G_N_ELEMENTS (cases); k++)
+  {
+    gchar *path = g_strdup_printf ("/nc/galaxy_shape_factor_spectral/interp/g_star/%s/subprocess", cases[k]);
 
-  nc_galaxy_shape_factor_data_unref (data_r);
-  nc_galaxy_shape_factor_data_unref (data_f);
-  nc_galaxy_position_factor_data_unref (p_data);
-  nc_galaxy_shape_factor_spectral_free (gsfs_r);
-  nc_galaxy_shape_factor_spectral_free (gsfs_f);
+    g_test_trap_subprocess (path, 0, 0);
+    g_test_trap_assert_failed ();
+    g_test_trap_assert_stderr ("*nc_galaxy_shape_factor_spectral_build_interp: the largest |g| of the galaxy is*it must be positive.*");
+    g_free (path);
+  }
+}
+
+void
+test_nc_galaxy_shape_factor_spectral_interp_g_star_subprocess (gconstpointer pdata)
+{
+  const gchar *which   = pdata;
+  const gdouble g_star = g_str_equal (which, "nan") ? GSL_NAN : (g_str_equal (which, "zero") ? 0.0 : -0.1);
+  TestNcGalaxyShapeFactorSpectral test;
+  NcGalaxyShapeFactorSpectral *gsfs = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
+  NcGalaxyShapeFactor *gsf          = NC_GALAXY_SHAPE_FACTOR (gsfs);
+  GPtrArray *data_array             = g_ptr_array_new ();
+  NcGalaxyShapeFactorData *data;
+
+  test_nc_galaxy_shape_factor_spectral_new (&test, NULL);
+  data = nc_galaxy_shape_factor_data_new (gsf, test.mset);
+  nc_galaxy_shape_factor_data_set (gsf, data, 0.3, 0.2, 0.1, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
+  g_ptr_array_add (data_array, data);
+  g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test.mset, data_array));
+
+  nc_galaxy_shape_factor_spectral_build_interp (gsfs, test.mset, data, g_star);
 }
 
 /* nc_galaxy_shape_factor_intrinsic_eval_ln_marginal_array() gives, point by point, what
@@ -2322,7 +2354,7 @@ test_nc_galaxy_shape_factor_spectral_eval_array (TestNcGalaxyShapeFactorSpectral
 
     if (j == 1)
     {
-      nc_galaxy_shape_factor_spectral_build_interp (gsfs, test->mset, data, 3.0);
+      _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
       ncm_vector_set_all (e1, 0.3);
       ncm_vector_set_all (e2, 0.2);
     }

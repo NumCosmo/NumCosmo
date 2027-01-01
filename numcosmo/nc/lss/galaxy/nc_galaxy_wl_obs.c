@@ -36,15 +36,19 @@
  *
  * A catalog may also carry the interpolants of $\ln P(\epsilon_\mathrm{obs} \mid g)$ of its
  * galaxies with the record of what built them, a #NcGalaxyWLObsShapeInterp
- * (#NcGalaxyWLObs:shape-interp), either in memory or backed by a file. They describe the rows
- * whose data hash (ncm_catalog_get_data_hash()) they carry. A catalog that receives them
- * through the property, as by deserialization, compares that hash with the one of its rows
- * at the first call of nc_galaxy_wl_obs_peek_shape_interp() or
- * nc_galaxy_wl_obs_peek_shape_interp_source(), and aborts with an error when they differ.
- * From then on they describe the rows as they are, by the key of #NcmCatalog
- * (ncm_catalog_key_is_current()): a later change of the rows makes the two functions return
- * %NULL and the property return %NULL, so a serialized catalog never carries interpolants of
- * other rows.
+ * (#NcGalaxyWLObs:shape-interp), either in memory or backed by a file. The object has one
+ * #NcGalaxyShapeInterp per row, so a catalog has an interpolant for every row or for none,
+ * and it describes the rows whose data hash (ncm_catalog_get_data_hash()) it carries. The
+ * catalog checks the object when nc_galaxy_wl_obs_set_shape_interp() sets it. An object
+ * received through the property, as by deserialization, is checked at the first call of
+ * nc_galaxy_wl_obs_peek_shape_interp() or nc_galaxy_wl_obs_peek_shape_interp_source(). The
+ * check aborts with an error when the object is not complete
+ * (nc_galaxy_wl_obs_shape_interp_is_complete()), has no record, has a number of entries
+ * other than the number of rows, or carries another data hash; it does not read the file of
+ * the object. From then on the interpolants describe the rows as they are, by the key of
+ * #NcmCatalog (ncm_catalog_key_is_current()): a later change of the rows makes the two
+ * functions return %NULL and the property return %NULL, so a serialized catalog never
+ * carries interpolants of other rows.
  *
  */
 
@@ -58,7 +62,6 @@
 #include "ncm/core/ncm_obj_array.h"
 #include "ncm/spline/ncm_spline.h"
 #include "ncm/algebra/ncm_vector.h"
-#include "ncm/algebra/ncm_spectral_tensor.h"
 #include "nc_enum_types.h"
 #include "nc/lss/galaxy/nc_galaxy_wl_obs.h"
 #include "nc/background/nc_hicosmo.h"
@@ -228,8 +231,10 @@ _nc_galaxy_wl_obs_finalize (GObject *object)
 /*
  * A catalog that references the columns of @catalog (see ncm_catalog_shallow_dup()), with
  * its ellipticity convention and frame, references to its p(z) objects and its interpolants
- * and CHEB_WEIGHTS grid. The tables are checked against the rows of the copy at their first
- * use, as after deserialization.
+ * and CHEB_WEIGHTS grid. A table is checked here against the rows of the copy, which are
+ * the rows of @catalog, so that a later change of the rows of the copy drops it. A table
+ * whose rows changed in @catalog after it was set is not copied. Nothing is written to
+ * @catalog: copies of one catalog can be made concurrently.
  */
 static NcmCatalog *
 _nc_galaxy_wl_obs_shallow_dup (NcmCatalog *catalog)
@@ -252,11 +257,19 @@ _nc_galaxy_wl_obs_shallow_dup (NcmCatalog *catalog)
 
   g_array_unref (keys);
 
-  if (self->shape_interp != NULL)
-    dself->shape_interp = g_object_ref (self->shape_interp);
+  if ((self->shape_interp != NULL) &&
+      ((self->shape_interp_key == NCM_CATALOG_KEY_PENDING) || (self->shape_interp_key == ncm_catalog_get_key (catalog))))
+  {
+    dself->shape_interp = nc_galaxy_wl_obs_shape_interp_ref (self->shape_interp);
+    _nc_galaxy_wl_obs_shape_interp_current (NC_GALAXY_WL_OBS (dup));
+  }
 
-  if (self->cheb_grid != NULL)
+  if ((self->cheb_grid != NULL) &&
+      ((self->cheb_grid_key == NCM_CATALOG_KEY_PENDING) || (self->cheb_grid_key == ncm_catalog_get_key (catalog))))
+  {
     dself->cheb_grid = nc_galaxy_wl_obs_cheb_grid_ref (self->cheb_grid);
+    _nc_galaxy_wl_obs_cheb_grid_current (NC_GALAXY_WL_OBS (dup));
+  }
 
   return dup;
 }
@@ -322,9 +335,9 @@ nc_galaxy_wl_obs_class_init (NcGalaxyWLObsClass *klass)
   /**
    * NcGalaxyWLObs:shape-interp:
    *
-   * The interpolants of $\ln P(\epsilon_\mathrm{obs} \mid g)$ of the galaxies and the
-   * record of what built them; %NULL when there are none or when the rows changed after
-   * they were set.
+   * The interpolants of $\ln P(\epsilon_\mathrm{obs} \mid g)$ of the galaxies, one per
+   * row, and the record of what built them; %NULL when there are none or when the rows
+   * changed after they were set.
    */
   g_object_class_install_property (object_class,
                                    PROP_SHAPE_INTERP,
@@ -350,22 +363,36 @@ nc_galaxy_wl_obs_class_init (NcGalaxyWLObsClass *klass)
 }
 
 /*
- * Whether the interpolants and their record describe the current rows. Interpolants set
- * through the property are checked, at the first call, against the data hash of the rows;
- * a mismatch aborts.
+ * Whether the interpolants and their record describe the current rows. At the first call
+ * after the interpolants are set, they are checked without reading their file: an object
+ * that is not complete, has no record, has a number of entries other than the number of
+ * rows, or carries another data hash than the rows aborts.
  */
 static gboolean
 _nc_galaxy_wl_obs_shape_interp_current (NcGalaxyWLObs *obs)
 {
   NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
 
-  if ((self->shape_interp == NULL) || (nc_galaxy_wl_obs_shape_interp_peek_source (self->shape_interp) == NULL))
+  if (self->shape_interp == NULL)
     return FALSE;
 
   if (self->shape_interp_key == NCM_CATALOG_KEY_PENDING)
   {
     const gchar *data_hash = nc_galaxy_wl_obs_shape_interp_peek_data_hash (self->shape_interp);
+    const guint len        = nc_galaxy_wl_obs_shape_interp_len (self->shape_interp);
     gchar *rows_hash       = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
+    gchar *reason          = NULL;
+
+    if (!nc_galaxy_wl_obs_shape_interp_is_complete (self->shape_interp, &reason))
+      g_error ("nc_galaxy_wl_obs: the interpolants are not complete: %s.", reason);
+
+    if (nc_galaxy_wl_obs_shape_interp_peek_source (self->shape_interp) == NULL)
+      g_error ("nc_galaxy_wl_obs: the interpolants have no record of what built them "
+               "(nc_galaxy_wl_obs_shape_interp_set_source()).");
+
+    if (len != ncm_catalog_len (NCM_CATALOG (obs)))
+      g_error ("nc_galaxy_wl_obs: the interpolants have %u entries, the catalog %u rows.",
+               len, ncm_catalog_len (NCM_CATALOG (obs)));
 
     if (g_strcmp0 (data_hash, rows_hash) != 0)
       g_error ("nc_galaxy_wl_obs: the interpolants describe the rows of data hash %s, not these rows of data hash %s.",
@@ -380,8 +407,8 @@ _nc_galaxy_wl_obs_shape_interp_current (NcGalaxyWLObs *obs)
 /*
  * Whether the grid describes the current rows. A grid set through the property is checked,
  * at the first call, against the data hash of the rows; a mismatch aborts. After a change
- * of the rows the data hash is compared again: rows written back with the same values, as
- * by nc_data_cluster_wl_factor_write_shape_interp(), keep the grid; other values drop it.
+ * of the rows the data hash is compared again: rows written back with the same values keep
+ * the grid; other values drop it.
  */
 static gboolean
 _nc_galaxy_wl_obs_cheb_grid_current (NcGalaxyWLObs *obs)
@@ -771,36 +798,32 @@ nc_galaxy_wl_obs_pz_cdf_array (NcGalaxyWLObs *obs, const gdouble z, GArray **cdf
   }
 }
 
-/* The interpolants of obs, created empty in memory when there are none */
-static NcGalaxyWLObsShapeInterp *
-_nc_galaxy_wl_obs_peek_or_new_shape_interp (NcGalaxyWLObsPrivate *self)
-{
-  if (self->shape_interp == NULL)
-  {
-    self->shape_interp     = nc_galaxy_wl_obs_shape_interp_new ();
-    self->shape_interp_key = NCM_CATALOG_KEY_PENDING;
-  }
-
-  return self->shape_interp;
-}
-
 /**
  * nc_galaxy_wl_obs_set_shape_interp:
  * @obs: a #NcGalaxyWLObs
- * @i: row index
- * @st: the interpolant of row @i
+ * @si: (nullable): a #NcGalaxyWLObsShapeInterp of the current rows
  *
- * Sets the interpolant of $\ln P(\epsilon_\mathrm{obs} \mid g)$ of row @i, referencing
- * @st (nc_galaxy_wl_obs_shape_interp_set_interp()). It is returned by
- * nc_galaxy_wl_obs_peek_shape_interp() only after nc_galaxy_wl_obs_set_shape_interp_source()
- * and while the rows are unchanged.
+ * Sets the interpolants of $\ln P(\epsilon_\mathrm{obs} \mid g)$ of the galaxies
+ * (#NcGalaxyWLObs:shape-interp), referencing @si, or removes them when @si is %NULL. The
+ * interpolants then describe the rows as they are now; set them after the last change of
+ * the rows. An object that is not complete (nc_galaxy_wl_obs_shape_interp_is_complete()),
+ * that has no record, whose number of entries differs from the number of rows, or that
+ * carries another data hash than the rows (ncm_catalog_get_data_hash()) aborts. The file of
+ * an object backed by one is not read.
  */
 void
-nc_galaxy_wl_obs_set_shape_interp (NcGalaxyWLObs *obs, const guint i, NcmSpectralTensor *st)
+nc_galaxy_wl_obs_set_shape_interp (NcGalaxyWLObs *obs, NcGalaxyWLObsShapeInterp *si)
 {
   NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
 
-  nc_galaxy_wl_obs_shape_interp_set_interp (_nc_galaxy_wl_obs_peek_or_new_shape_interp (self), i, st, NULL);
+  if (si != NULL)
+    nc_galaxy_wl_obs_shape_interp_ref (si);
+
+  nc_galaxy_wl_obs_shape_interp_clear (&self->shape_interp);
+  self->shape_interp     = si;
+  self->shape_interp_key = NCM_CATALOG_KEY_PENDING;
+
+  _nc_galaxy_wl_obs_shape_interp_current (obs);
 }
 
 /**
@@ -812,10 +835,10 @@ nc_galaxy_wl_obs_set_shape_interp (NcGalaxyWLObs *obs, const guint i, NcmSpectra
  * the file of #NcGalaxyWLObs:shape-interp at the first call). A failure to read the file
  * aborts with the error of nc_galaxy_wl_obs_shape_interp_peek_interp().
  *
- * Returns: (transfer none) (nullable): the interpolant of row @i, or %NULL when the row has
- * none, there is no record or the rows changed after the record was set.
+ * Returns: (transfer none) (nullable): the interpolant of row @i, or %NULL when the catalog
+ * has no interpolants, the rows changed after they were set, or @i is not a row.
  */
-NcmSpectralTensor *
+NcGalaxyShapeInterp *
 nc_galaxy_wl_obs_peek_shape_interp (NcGalaxyWLObs *obs, const guint i)
 {
   NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
@@ -827,38 +850,14 @@ nc_galaxy_wl_obs_peek_shape_interp (NcGalaxyWLObs *obs, const guint i)
 }
 
 /**
- * nc_galaxy_wl_obs_set_shape_interp_source:
- * @obs: a #NcGalaxyWLObs
- * @source: the record of what built the interpolants
- *
- * Sets the record of the interpolants set with nc_galaxy_wl_obs_set_shape_interp(),
- * referencing @source, with the data hash of the rows (ncm_catalog_get_data_hash()), and
- * records ncm_catalog_get_key(): the interpolants describe the rows as they are now. Set it
- * after the last change of the rows.
- */
-void
-nc_galaxy_wl_obs_set_shape_interp_source (NcGalaxyWLObs *obs, NcmObjDictStr *source)
-{
-  NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (obs);
-  NcGalaxyWLObsShapeInterp *si      = _nc_galaxy_wl_obs_peek_or_new_shape_interp (self);
-  gchar *data_hash                  = ncm_catalog_get_data_hash (NCM_CATALOG (obs));
-
-  nc_galaxy_wl_obs_shape_interp_set_source (si, source, NULL);
-  nc_galaxy_wl_obs_shape_interp_set_data_hash (si, data_hash, NULL);
-  self->shape_interp_key = ncm_catalog_get_key (NCM_CATALOG (obs));
-
-  g_free (data_hash);
-}
-
-/**
  * nc_galaxy_wl_obs_peek_shape_interp_source:
  * @obs: a #NcGalaxyWLObs
  *
  * Gets the record of the interpolants, without reading the file of
  * #NcGalaxyWLObs:shape-interp.
  *
- * Returns: (transfer none) (nullable): the record of the interpolants, or %NULL when there is
- * none or the rows changed after it was set.
+ * Returns: (transfer none) (nullable): the record of the interpolants, or %NULL when the
+ * catalog has no interpolants or the rows changed after they were set.
  */
 NcmObjDictStr *
 nc_galaxy_wl_obs_peek_shape_interp_source (NcGalaxyWLObs *obs)

@@ -74,7 +74,9 @@ app_cat = typer.Typer(
 )
 app_generate = typer.Typer(no_args_is_help=True, help="Generate experiment files.")
 app_analysis = typer.Typer(no_args_is_help=True, help="Data analysis tools.")
-app_wl_catalog = typer.Typer(no_args_is_help=True, help="Write weak lensing catalogs.")
+app_wl_catalog = typer.Typer(
+    no_args_is_help=True, help="Build the tables of weak lensing catalogs."
+)
 app_inspect = typer.Typer(no_args_is_help=True, help="Inspect generated experiments.")
 app_xcor = typer.Typer(no_args_is_help=True, help="Cross-correlation kernel analysis.")
 app_xcor_kernel = typer.Typer(
@@ -258,8 +260,8 @@ WL_CATALOG_TABLES_CMD: CMDArg = {
     "name": "tables",
     "no_args_is_help": True,
     "help": (
-        "Write a WL catalog with tables of its galaxies: the CHEB_WEIGHTS redshift "
-        "grid, the shape interpolants, or both."
+        "Build the tables of the WL catalogs of an experiment: the CHEB_WEIGHTS "
+        "redshift grid, the shape interpolants, or both."
     ),
 }
 

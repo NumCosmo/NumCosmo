@@ -38,10 +38,6 @@
  * and keeps them in the galaxy's #NcGalaxyHaloWLData. It is not a likelihood factor:
  * #NcDataClusterWLFactor prepares it with its model set, compares its change values and
  * updates the galaxies whose quantities changed.
- *
- * It also provides the quantities of the reachable-range bound: the smallest radius the
- * prior of the halo center allows and the convergence and reduced shear at the corner of
- * the prior box, where the mass is at its upper bound.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -50,11 +46,8 @@
 #include "build_cfg.h"
 
 #include "nc/lss/galaxy/nc_galaxy_halo_wl.h"
-#include "nc/lss/galaxy/nc_galaxy_shape_factor_moments_private.h"
 #include "nc/lss/halo/nc_halo_position.h"
 #include "nc/lss/halo/nc_halo_density_profile.h"
-#include "nc/lss/wl/nc_wl_surface_mass_density.h"
-#include "ncm/core/ncm_serialize.h"
 #include "ncm/model/ncm_model_ctrl.h"
 #include "ncm/algebra/ncm_quaternion.h"
 
@@ -85,13 +78,7 @@ struct _NcGalaxyHaloWL
   gdouble pr_prefactor;
   NcmModelCtrl *ctrl_cosmo;
   NcmModelCtrl *ctrl_hp;
-  guint64 radius_hash;   /* the prepares that changed the halo position or the cosmology */
-  NcmModelCtrl *ctrl_dp; /* the profile object dp_box was copied from */
-  NcHaloDensityProfile *dp_box;
-  gdouble delta_R;
-  gboolean bound_ready;
-  gboolean bound_holds;
-  GMutex bound_lock;
+  guint64 radius_hash; /* the prepares that changed the halo position or the cosmology */
 };
 
 enum
@@ -111,13 +98,7 @@ nc_galaxy_halo_wl_init (NcGalaxyHaloWL *hwl)
   hwl->ctrl_cosmo   = ncm_model_ctrl_new (NULL);
   hwl->ctrl_hp      = ncm_model_ctrl_new (NULL);
   hwl->radius_hash  = 0;
-  hwl->ctrl_dp      = ncm_model_ctrl_new (NULL);
-  hwl->dp_box       = NULL;
   ncm_quaternion_set_I (&hwl->q);
-  hwl->delta_R     = 0.0;
-  hwl->bound_ready = FALSE;
-  hwl->bound_holds = FALSE;
-  g_mutex_init (&hwl->bound_lock);
 }
 
 static void
@@ -161,22 +142,9 @@ _nc_galaxy_halo_wl_dispose (GObject *object)
   nc_wl_cluster_lens_clear (&hwl->lens);
   ncm_model_ctrl_clear (&hwl->ctrl_cosmo);
   ncm_model_ctrl_clear (&hwl->ctrl_hp);
-  ncm_model_ctrl_clear (&hwl->ctrl_dp);
-  nc_halo_density_profile_clear (&hwl->dp_box);
 
   /* Chain up : end */
   G_OBJECT_CLASS (nc_galaxy_halo_wl_parent_class)->dispose (object);
-}
-
-static void
-_nc_galaxy_halo_wl_finalize (GObject *object)
-{
-  NcGalaxyHaloWL *hwl = NC_GALAXY_HALO_WL (object);
-
-  g_mutex_clear (&hwl->bound_lock);
-
-  /* Chain up : end */
-  G_OBJECT_CLASS (nc_galaxy_halo_wl_parent_class)->finalize (object);
 }
 
 static void
@@ -187,7 +155,6 @@ nc_galaxy_halo_wl_class_init (NcGalaxyHaloWLClass *klass)
   object_class->set_property = &_nc_galaxy_halo_wl_set_property;
   object_class->get_property = &_nc_galaxy_halo_wl_get_property;
   object_class->dispose      = &_nc_galaxy_halo_wl_dispose;
-  object_class->finalize     = &_nc_galaxy_halo_wl_finalize;
 
   /**
    * NcGalaxyHaloWL:lens:
@@ -508,140 +475,19 @@ nc_galaxy_halo_wl_update_data_profile (NcGalaxyHaloWL *hwl, NcHaloDensityProfile
 }
 
 /**
- * nc_galaxy_halo_wl_prepare_bound:
- * @hwl: a #NcGalaxyHaloWL, prepared
- * @mset: the #NcmMSet of the last prepare
- *
- * Prepares the reachable-range bound. It sets a copy of the profile of @mset at the corner
- * of the prior box, the mass at its upper bound; the copy is made again when the profile
- * is another object. It computes the largest displacement the prior of the halo center
- * allows. It records whether the bound holds, which requires that no parameter besides
- * the halo center (ra, dec), log10MDelta and the shape-population parameters is free. The
- * bound is not ready when @mset has no #NcWLSurfaceMassDensity.
- */
-void
-nc_galaxy_halo_wl_prepare_bound (NcGalaxyHaloWL *hwl, NcmMSet *mset)
-{
-  NcHICosmo *cosmo            = NC_HICOSMO (ncm_mset_peek (mset, nc_hicosmo_id ()));
-  NcHaloPosition *hp          = NC_HALO_POSITION (ncm_mset_peek (mset, nc_halo_position_id ()));
-  NcHaloDensityProfile *dp    = NC_HALO_DENSITY_PROFILE (ncm_mset_peek (mset, nc_halo_density_profile_id ()));
-  NcWLSurfaceMassDensity *smd = NC_WL_SURFACE_MASS_DENSITY (ncm_mset_peek (mset, nc_wl_surface_mass_density_id ()));
-
-  hwl->bound_ready = FALSE;
-  hwl->bound_holds = FALSE;
-
-  if (smd == NULL)
-    return;
-
-  if (ncm_model_ctrl_model_update (hwl->ctrl_dp, NCM_MODEL (dp)))
-  {
-    NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
-
-    nc_halo_density_profile_clear (&hwl->dp_box);
-    hwl->dp_box = NC_HALO_DENSITY_PROFILE (ncm_model_dup (NCM_MODEL (dp), ser));
-    ncm_serialize_free (ser);
-  }
-
-  nc_wl_surface_mass_density_prepare_if_needed (smd, cosmo);
-
-  hwl->delta_R     = _nc_galaxy_shape_factor_moments_centre_delta (hp, cosmo);
-  hwl->bound_ready = _nc_galaxy_shape_factor_moments_set_box_corner (hwl->dp_box, dp);
-  hwl->bound_holds = _nc_galaxy_shape_factor_moments_range_holds (mset);
-}
-
-/**
- * nc_galaxy_halo_wl_bound_ready:
+ * nc_galaxy_halo_wl_projected_radius:
  * @hwl: a #NcGalaxyHaloWL
+ * @theta: the angle from the halo center, in radians
  *
- * Returns: whether the last nc_galaxy_halo_wl_prepare_bound() set the corner of the
- *   prior box.
- */
-gboolean
-nc_galaxy_halo_wl_bound_ready (NcGalaxyHaloWL *hwl)
-{
-  return hwl->bound_ready;
-}
-
-/**
- * nc_galaxy_halo_wl_bound_holds:
- * @hwl: a #NcGalaxyHaloWL
+ * Converts an angular separation from the halo center into a projected radius, with the
+ * cluster redshift and the cosmology of the last nc_galaxy_halo_wl_prepare(), as
+ * nc_halo_position_projected_radius().
  *
- * Returns: whether the free parameters of the last nc_galaxy_halo_wl_prepare_bound()
- *   are only the halo center, log10MDelta and shape-population parameters, the case the
- *   corner bounds.
- */
-gboolean
-nc_galaxy_halo_wl_bound_holds (NcGalaxyHaloWL *hwl)
-{
-  return hwl->bound_holds;
-}
-
-/**
- * nc_galaxy_halo_wl_get_radius_min:
- * @hwl: a #NcGalaxyHaloWL
- * @data: a #NcGalaxyHaloWLData, with its radius set
- *
- * Returns: the smallest projected radius of the galaxy over the prior of the halo
- *   center, $R - \delta R$; it may be negative.
+ * Returns: the projected radius, in Mpc.
  */
 gdouble
-nc_galaxy_halo_wl_get_radius_min (NcGalaxyHaloWL *hwl, NcGalaxyHaloWLData *data)
+nc_galaxy_halo_wl_projected_radius (NcGalaxyHaloWL *hwl, const gdouble theta)
 {
-  return data->radius - hwl->delta_R;
-}
-
-/**
- * nc_galaxy_halo_wl_eval_bound:
- * @hwl: a #NcGalaxyHaloWL, with its bound ready
- * @smd: the #NcWLSurfaceMassDensity of the last nc_galaxy_halo_wl_prepare_bound()
- * @cosmo: the #NcHICosmo of the last nc_galaxy_halo_wl_prepare_bound()
- * @R_min: the projected radius, in Mpc
- * @z_s: the source redshift
- * @kappa: (out): the convergence at the corner of the prior box
- * @g_t: (out): the absolute value of the reduced shear there
- *
- * Evaluates the convergence and $|g_t|$ of the profile at the corner of the prior box,
- * at @R_min and @z_s. Thread-safe: a mutex serializes the two evaluations, since the
- * corner profile is shared by the galaxies and updates its state lazily.
- */
-void
-nc_galaxy_halo_wl_eval_bound (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *smd, NcHICosmo *cosmo, const gdouble R_min, const gdouble z_s, gdouble *kappa, gdouble *g_t)
-{
-  const gdouble z_cl = nc_wl_cluster_lens_get_z_cl (hwl->lens);
-
-  g_mutex_lock (&hwl->bound_lock);
-  *kappa = nc_wl_surface_mass_density_convergence (smd, hwl->dp_box, cosmo, R_min, z_s, z_cl, z_cl);
-  *g_t   = fabs (nc_wl_surface_mass_density_reduced_shear (smd, hwl->dp_box, cosmo, R_min, z_s, z_cl, z_cl));
-  g_mutex_unlock (&hwl->bound_lock);
-}
-
-/**
- * nc_galaxy_halo_wl_set_shape_bound:
- * @hwl: a #NcGalaxyHaloWL, with its bound prepared
- * @smd: (nullable): the #NcWLSurfaceMassDensity of the last nc_galaxy_halo_wl_prepare_bound()
- * @cosmo: the #NcHICosmo of the last nc_galaxy_halo_wl_prepare_bound()
- * @data: the #NcGalaxyHaloWLData of the galaxy, with its radius set
- * @z_max: the upper end of the redshift support of the galaxy
- * @s_data: the #NcGalaxyShapeFactorData of the galaxy
- *
- * Sets the bound fields of @s_data: whether the corner of the prior box is set and the
- * bound holds, the cluster redshift, the smallest radius of the galaxy over the prior of
- * the center, and the convergence and |g_t| at the corner (R_min, @z_max) when the corner
- * is set, R_min > 0 and @z_max is finite and behind the lens (NaN otherwise).
- */
-void
-nc_galaxy_halo_wl_set_shape_bound (NcGalaxyHaloWL *hwl, NcWLSurfaceMassDensity *smd, NcHICosmo *cosmo, NcGalaxyHaloWLData *data, const gdouble z_max, NcGalaxyShapeFactorData *s_data)
-{
-  const gdouble z_cl = nc_wl_cluster_lens_get_z_cl (hwl->lens);
-
-  s_data->bound_ready = hwl->bound_ready;
-  s_data->bound_holds = hwl->bound_holds;
-  s_data->bound_z_cl  = z_cl;
-  s_data->bound_R_min = nc_galaxy_halo_wl_get_radius_min (hwl, data);
-  s_data->bound_kappa = GSL_NAN;
-  s_data->bound_g_t   = GSL_NAN;
-
-  if (s_data->bound_ready && (s_data->bound_R_min > 0.0) && gsl_finite (z_max) && (z_max > z_cl))
-    nc_galaxy_halo_wl_eval_bound (hwl, smd, cosmo, s_data->bound_R_min, z_max, &s_data->bound_kappa, &s_data->bound_g_t);
+  return ncm_util_projected_radius (theta, hwl->pr_prefactor);
 }
 
