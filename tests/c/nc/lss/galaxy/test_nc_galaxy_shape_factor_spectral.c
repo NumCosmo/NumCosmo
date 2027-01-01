@@ -157,6 +157,7 @@ void test_nc_galaxy_shape_factor_spectral_eval_line (TestNcGalaxyShapeFactorSpec
 void test_nc_galaxy_shape_factor_spectral_interp_rebuild (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_interp_data_prepare (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_interp_fixed (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
+void test_nc_galaxy_shape_factor_spectral_interp_fixed_pop (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata);
 void test_nc_galaxy_shape_factor_spectral_interp_fixed_tol (void);
 void test_nc_galaxy_shape_factor_spectral_interp_fixed_tol_subprocess (void);
 void test_nc_galaxy_shape_factor_spectral_interp_stale (void);
@@ -278,6 +279,10 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/galaxy_shape_factor_spectral/interp/fixed", TestNcGalaxyShapeFactorSpectral, NULL,
               &test_nc_galaxy_shape_factor_spectral_new,
               &test_nc_galaxy_shape_factor_spectral_interp_fixed,
+              &test_nc_galaxy_shape_factor_spectral_free);
+  g_test_add ("/nc/galaxy_shape_factor_spectral/interp/fixed/pop", TestNcGalaxyShapeFactorSpectral, NULL,
+              &test_nc_galaxy_shape_factor_spectral_new,
+              &test_nc_galaxy_shape_factor_spectral_interp_fixed_pop,
               &test_nc_galaxy_shape_factor_spectral_free);
   g_test_add_func ("/nc/galaxy_shape_factor_spectral/interp/fixed_tol", &test_nc_galaxy_shape_factor_spectral_interp_fixed_tol);
   g_test_add_func ("/nc/galaxy_shape_factor_spectral/interp/fixed_tol/subprocess", &test_nc_galaxy_shape_factor_spectral_interp_fixed_tol_subprocess);
@@ -1167,6 +1172,78 @@ test_nc_galaxy_shape_factor_spectral_interp_fixed (TestNcGalaxyShapeFactorSpectr
     nc_galaxy_shape_factor_data_unref (data);
     nc_galaxy_shape_factor_spectral_free (gsfs);
   }
+}
+
+/*
+ * The fixed grid with population variables on one radial panel: TRACE_DET, std_noise 0.45,
+ * alpha and beta of the Beta population free on [0.5, 0.6]. At the corner alpha = beta = 0.5
+ * both end exponents are -1/2, where nodes of the Gauss-Jacobi rule equal Chebyshev points of
+ * the panel. The interpolant agrees with the integral within TEST_SPECTRAL_POP2_TOL at the
+ * corners and the center of the box, at interp-abstol 1e-3.
+ */
+void
+test_nc_galaxy_shape_factor_spectral_interp_fixed_pop (TestNcGalaxyShapeFactorSpectral *test, gconstpointer pdata)
+{
+  const gdouble shears[][2] = {
+    {
+      0.0, 0.0
+    }, {
+      0.12, -0.07
+    }, {
+      -0.2, 0.15
+    }, {
+      0.05, 0.28
+    }
+  };
+  const gdouble values[]            = {0.5, 0.55, 0.6};
+  NcGalaxyShapeFactorSpectral *gsfs = nc_galaxy_shape_factor_spectral_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE_DET);
+  NcGalaxyShapeFactor *gsf          = NC_GALAXY_SHAPE_FACTOR (gsfs);
+  NcGalaxyShapeFactorData *data     = nc_galaxy_shape_factor_data_new (gsf, test->mset);
+  GPtrArray *data_array             = g_ptr_array_new ();
+  const gdouble e1                  = 0.3;
+  const gdouble e2                  = 0.2;
+  const gdouble s                   = 0.45;
+  guint a, b, l;
+
+  nc_galaxy_shape_factor_spectral_set_interp_compress_frac (gsfs, 0.0);
+  nc_galaxy_shape_factor_spectral_set_interp_pop_level_cap (gsfs, 3);
+  nc_galaxy_shape_factor_spectral_set_interp_abstol (gsfs, 1.0e-3);
+  _test_pop_free (test->pop, NC_GALAXY_SHAPE_POP_BETA_ALPHA, values[0], values[2]);
+  _test_pop_free (test->pop, NC_GALAXY_SHAPE_POP_BETA_BETA, values[0], values[2]);
+
+  nc_galaxy_shape_factor_data_set (gsf, data, e1, e2, s, 0.0, 0.0, 0.0, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
+  g_ptr_array_add (data_array, data);
+
+  for (a = 0; a < G_N_ELEMENTS (values); a++)
+  {
+    for (b = 0; b < G_N_ELEMENTS (values); b++)
+    {
+      /* the corners and the center */
+      if ((a == 1) != (b == 1))
+        continue;
+
+      ncm_model_param_set (NCM_MODEL (test->pop), NC_GALAXY_SHAPE_POP_BETA_ALPHA, values[a]);
+      ncm_model_param_set (NCM_MODEL (test->pop), NC_GALAXY_SHAPE_POP_BETA_BETA, values[b]);
+      g_assert_true (nc_galaxy_shape_factor_prepare_data_array (gsf, test->mset, data_array));
+
+      if ((a == 0) && (b == 0))
+        _test_build_interp (test, gsfs, data, GSL_POSINF, NULL);
+
+      for (l = 0; l < G_N_ELEMENTS (shears); l++)
+      {
+        const gdouble g1   = shears[l][0];
+        const gdouble g2   = shears[l][1];
+        const gdouble ln_P = nc_galaxy_shape_factor_intrinsic_eval_ln_marginal (NC_GALAXY_SHAPE_FACTOR_INTRINSIC (gsf), test->pop, data, g1, g2, e1, e2);
+
+        g_assert_cmpfloat_with_epsilon (ln_P, nc_galaxy_shape_factor_spectral_eval_ln_direct (gsfs, test->pop, NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP (data), g1, g2, e1, e2, s),
+                                        TEST_SPECTRAL_POP2_TOL);
+      }
+    }
+  }
+
+  g_ptr_array_unref (data_array);
+  nc_galaxy_shape_factor_data_unref (data);
+  nc_galaxy_shape_factor_spectral_free (gsfs);
 }
 
 /* A negative interp-fixed-tol aborts */
