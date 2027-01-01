@@ -29,6 +29,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import numpy.typing as npt
 
+from numcosmo_py import Ncm
 from numcosmo_py.plotting.tools import latex_float
 
 
@@ -186,3 +187,13 @@ def compute_times(func, repeat=5, number=100):
     times = timeit.repeat(func, repeat=repeat, number=number)
 
     return [np.mean(times) / number, np.std(times) / number]
+
+
+def _check_filter_redshift(psf: Ncm.PowspecFilter, z: float) -> None:
+    """Raise ValueError if z is outside the redshift range of the filter psf."""
+    zi = psf.props.zi
+    zf = psf.props.zf
+    if not zi <= z <= zf:
+        raise ValueError(
+            f"z = {z:g} is outside the filter's redshift range [{zi:g}, {zf:g}]."
+        )

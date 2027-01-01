@@ -170,6 +170,7 @@
 #include "nc/lss/halo/nc_halo_cm_klypin11.h"
 #include "nc/lss/halo/nc_halo_cm_prada12.h"
 #include "nc/lss/halo/nc_halo_cm_bhattacharya13.h"
+#include "nc/lss/halo/nc_halo_cm_ludlow16.h"
 #include "nc/lss/halo/nc_halo_cm_dutton14.h"
 #include "nc/lss/halo/nc_halo_cm_diemer15.h"
 #include "nc/lss/halo/nc_multiplicity_func.h"
@@ -186,6 +187,7 @@
 #include "nc/lss/halo/nc_multiplicity_func_watson.h"
 #include "nc/lss/halo/nc_multiplicity_func_bhattacharya.h"
 #include "nc/lss/halo/nc_halo_mass_function.h"
+#include "nc/lss/halo/nc_halo_model_integrator.h"
 #include "nc/lss/galaxy/nc_galaxy_acf.h"
 #include "nc/lss/cluster/nc_cluster_mass.h"
 #include "nc/lss/cluster/nc_cluster_mass_nodist.h"
@@ -1017,6 +1019,7 @@ ncm_cfg_register_objects (void)
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_KLYPIN11);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_PRADA12);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_BHATTACHARYA13);
+  ncm_cfg_register_obj (NC_TYPE_HALO_CM_LUDLOW16);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_DUTTON14);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_DIEMER15);
 
@@ -1061,6 +1064,7 @@ ncm_cfg_register_objects (void)
   ncm_cfg_register_obj (NC_TYPE_HALO_BIAS_ST_ELLIP);
   ncm_cfg_register_obj (NC_TYPE_HALO_BIAS_ST_SPHER);
   ncm_cfg_register_obj (NC_TYPE_HALO_BIAS_TINKER);
+  ncm_cfg_register_obj (NC_TYPE_HALO_MODEL_INTEGRATOR);
 
   ncm_cfg_register_obj (NC_TYPE_CLUSTER_ABUNDANCE);
 

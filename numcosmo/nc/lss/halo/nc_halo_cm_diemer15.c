@@ -32,14 +32,19 @@
 /**
  * NcHaloCMDiemer15:
  *
- * Class defining the Diemer & Kravtsov (2015) concentration-mass relation
- * [Diemer and Kravtsov (2015)](https://arxiv.org/abs/1407.4730).
+ * Concentration-mass relation of Diemer and Kravtsov.
+ *
+ * The median concentration of halos of mass $M$ at redshift $z$ is computed from their
+ * peak height and from the logarithmic slope of a linear matter power spectrum without
+ * baryon acoustic oscillations, built inside the object, with the updated parameters of
+ * Diemer and Joyce. See <a href="../../theory/nc/lss/halo/halo_concentration.html#the-relation-of-diemer-and-kravtsov">The
+ * Relation of Diemer and Kravtsov</a>.
  *
  * The native mass definition is $\Delta = 200$ times the critical density. At any other
  * definition the concentration is converted from it, see
  * nc_halo_mass_summary_concentration_at_mass().
  *
- * It is an error when the logarithmic slope $n$ of the linear matter power spectrum at
+ * It is an error when the logarithmic slope $n$ of that power spectrum at
  * $k_R = 2\pi/R$, with $R$ the Lagrangian radius of the halo mass, is at most
  * $-7.28/1.56 \approx -4.67$; there the parameter $\nu_\mathrm{min} = 7.28 + 1.56\,n$ of
  * the relation is not positive.
@@ -245,7 +250,7 @@ _nc_halo_cm_diemer15_concentration_critical (NcHaloMassSummary *hms, NcHICosmo *
   const gdouble lnM   = log (M);
   const gdouble sigma = nc_halo_mass_function_sigma_lnM (self->mfp, cosmo, lnM, z);
   const gdouble R     = exp (nc_halo_mass_function_lnM_to_lnR (self->mfp, cosmo, lnM));
-  const gdouble kappa = 1.0; /* TODO: colossus uses kappa = 1.0 but paper uses kappa = 0.69 (original parameters) */
+  const gdouble kappa = 1.0; /* kappa of the updated median parameters, see the class documentation */
   const gdouble k_R   = 2.0 * M_PI * kappa / R;
   const gdouble n     = _dlnpk_dlnk (hms, cosmo, z, k_R);
   const gdouble cmin  = 6.58 + 1.27 * n;

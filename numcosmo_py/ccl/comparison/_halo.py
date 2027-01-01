@@ -30,8 +30,8 @@ import numpy.typing as npt
 import pyccl
 
 import numcosmo_py.cosmology as ncc
-from numcosmo_py import Nc, Ncm
-from numcosmo_py.ccl.comparison._core import CompareFunc1d
+from numcosmo_py import Nc
+from numcosmo_py.ccl.comparison._core import CompareFunc1d, _check_filter_redshift
 from numcosmo_py.plotting.tools import latex_float
 
 
@@ -297,13 +297,3 @@ def compare_halo_bias_sigma(
         xscale="log",
         yscale="linear",
     )
-
-
-def _check_filter_redshift(psf: Ncm.PowspecFilter, z: float) -> None:
-    """Raise ValueError if z is outside the redshift range of the filter psf."""
-    zi = psf.props.zi
-    zf = psf.props.zf
-    if not zi <= z <= zf:
-        raise ValueError(
-            f"z = {z:g} is outside the filter's redshift range [{zi:g}, {zf:g}]."
-        )

@@ -174,6 +174,10 @@ HALO_CM_DUTTON14_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_CM_DUTTON14_LOCAL_SPARAM_LEN: int = 1
 HALO_CM_KLYPIN11_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_CM_KLYPIN11_LOCAL_SPARAM_LEN: int = 1
+HALO_CM_LUDLOW16_DEFAULT_C: float = 650.0
+HALO_CM_LUDLOW16_DEFAULT_F: float = 0.02
+HALO_CM_LUDLOW16_DEFAULT_PARAMS_ABSTOL: float = 0.0
+HALO_CM_LUDLOW16_LOCAL_SPARAM_LEN: int = 3
 HALO_CM_PARAM_DEFAULT_C_DELTA: float = 4.0
 HALO_CM_PARAM_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_CM_PARAM_LOCAL_SPARAM_LEN: int = 2
@@ -185,6 +189,11 @@ HALO_DENSITY_PROFILE_DK14_DEFAULT_RT: float = 1.0
 HALO_DENSITY_PROFILE_EINASTO_DEFAULT_ALPHA: float = 0.25
 HALO_DENSITY_PROFILE_EINASTO_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_DENSITY_PROFILE_EINASTO_LOCAL_SPARAM_LEN: int = 1
+HALO_MODEL_INTEGRATOR_DEFAULT_KMAX: float = 1.0
+HALO_MODEL_INTEGRATOR_DEFAULT_KMIN: float = 1e-05
+HALO_MODEL_INTEGRATOR_DEFAULT_RELTOL: float = 0.0
+HALO_MODEL_INTEGRATOR_DEFAULT_ZF: float = 1.0
+HALO_MODEL_INTEGRATOR_DEFAULT_ZI: float = 0.0
 HALO_POSITION_DEFAULT_DEC: float = 0.0
 HALO_POSITION_DEFAULT_PARAMS_ABSTOL: float = 0.0
 HALO_POSITION_DEFAULT_RA: float = 0.0
@@ -19705,6 +19714,127 @@ class HaloCMKlypin11Class(GObject.GPointer):
 
     parent_class: HaloMassSummaryClass = ...
 
+class HaloCMLudlow16(HaloMassSummary):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloCMLudlow16(**properties)
+        new(mdef:NumCosmo.HaloMassSummaryMassDef, Delta:float, mfp:NumCosmo.HaloMassFunction, gf:NumCosmo.GrowthFunc) -> NumCosmo.HaloCMLudlow16
+
+    Object NcHaloCMLudlow16
+
+    Properties from NcHaloCMLudlow16:
+      growth-function -> NcGrowthFunc: growth-function
+        Growth function
+      mass-function -> NcHaloMassFunction: mass-function
+        Halo mass function
+      log10MDelta -> gdouble: log10MDelta
+        \log_{10}(M_{\Delta})
+      f -> gdouble: f
+        f
+      C -> gdouble: C
+        C
+      log10MDelta-fit -> gboolean: log10MDelta-fit
+        \log_{10}(M_{\Delta}):fit
+      f-fit -> gboolean: f-fit
+        f:fit
+      C-fit -> gboolean: C-fit
+        C:fit
+
+    Properties from NcHaloMassSummary:
+      mass-def -> NcHaloMassSummaryMassDef: mass-def
+        Mass definition
+      Delta -> gdouble: Delta
+        Overdensity constant
+
+    Properties from NcmModel:
+      name -> gchararray: name
+        Model's name
+      nick -> gchararray: nick
+        Model's nick
+      scalar-params-len -> guint: scalar-params-len
+        Number of scalar parameters
+      vector-params-len -> guint: vector-params-len
+        Number of vector parameters
+      implementation -> guint64: implementation
+        Bitwise specification of functions implementation
+      sparam-array -> NcmObjDictInt: sparam-array
+        NcmModel array of NcmSParam
+      params-types -> GArray: params-types
+        Parameters' types
+      reparam -> NcmReparam: reparam
+        Model reparametrization
+      submodel-array -> NcmObjArray: submodel-array
+        NcmModel array of submodels
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        C: float
+        C_fit: bool
+        f: float
+        f_fit: bool
+        growth_function: GrowthFunc
+        log10MDelta: float
+        log10MDelta_fit: bool
+        mass_function: HaloMassFunction
+        Delta: float
+        mass_def: HaloMassSummaryMassDef
+        implementation: int
+        name: str
+        nick: str
+        params_types: list[None]
+        reparam: typing.Optional[NumCosmoMath.Reparam]
+        scalar_params_len: int
+        sparam_array: NumCosmoMath.ObjDictInt
+        submodel_array: NumCosmoMath.ObjArray
+        vector_params_len: int
+
+    props: Props = ...
+    def __init__(
+        self,
+        C: float = ...,
+        C_fit: bool = ...,
+        f: float = ...,
+        f_fit: bool = ...,
+        growth_function: GrowthFunc = ...,
+        log10MDelta: float = ...,
+        log10MDelta_fit: bool = ...,
+        mass_function: HaloMassFunction = ...,
+        Delta: float = ...,
+        mass_def: HaloMassSummaryMassDef = ...,
+        reparam: typing.Optional[NumCosmoMath.Reparam] = ...,
+        sparam_array: NumCosmoMath.ObjDictInt = ...,
+        submodel_array: NumCosmoMath.ObjArray = ...,
+    ) -> None: ...
+    @staticmethod
+    def clear(hcml: HaloCMLudlow16) -> None: ...
+    def free(self) -> None: ...
+    @classmethod
+    def new(
+        cls,
+        mdef: HaloMassSummaryMassDef,
+        Delta: float,
+        mfp: HaloMassFunction,
+        gf: GrowthFunc,
+    ) -> HaloCMLudlow16: ...
+    def ref(self) -> HaloCMLudlow16: ...
+
+class HaloCMLudlow16Class(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloCMLudlow16Class()
+    """
+
+    parent_class: HaloMassSummaryClass = ...
+
 class HaloCMParam(HaloMassSummary):
     r"""
     :Constructors:
@@ -20875,6 +21005,115 @@ class HaloMassSummaryClass(GObject.GPointer):
         [HaloMassSummary, HICosmo, HaloMassSummaryMassDef, float, float, float], float
     ] = ...
     padding: list[None] = ...
+
+class HaloModelIntegrator(GObject.Object):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloModelIntegrator(**properties)
+        new(ps_lin:NumCosmoMath.Powspec, mfp:NumCosmo.HaloMassFunction, bias:NumCosmo.HaloBias) -> NumCosmo.HaloModelIntegrator
+
+    Object NcHaloModelIntegrator
+
+    Properties from NcHaloModelIntegrator:
+      powspec -> NcmPowspec: powspec
+        Linear matter power spectrum
+      mass-function -> NcHaloMassFunction: mass-function
+        Halo mass function
+      bias -> NcHaloBias: bias
+        Halo bias
+      reltol -> gdouble: reltol
+        Relative tolerance
+      zi -> gdouble: zi
+        Smallest redshift of the tables
+      zf -> gdouble: zf
+        Largest redshift of the tables
+      kmin -> gdouble: kmin
+        Smallest wavenumber of the tables
+      kmax -> gdouble: kmax
+        Largest wavenumber of the tables
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        bias: HaloBias
+        kmax: float
+        kmin: float
+        mass_function: HaloMassFunction
+        powspec: NumCosmoMath.Powspec
+        reltol: float
+        zf: float
+        zi: float
+
+    props: Props = ...
+    def __init__(
+        self,
+        bias: HaloBias = ...,
+        kmax: float = ...,
+        kmin: float = ...,
+        mass_function: HaloMassFunction = ...,
+        powspec: NumCosmoMath.Powspec = ...,
+        reltol: float = ...,
+        zf: float = ...,
+        zi: float = ...,
+    ) -> None: ...
+    @staticmethod
+    def clear(hmi: HaloModelIntegrator) -> None: ...
+    def eval(
+        self,
+        cosmo: HICosmo,
+        dp: HaloDensityProfile,
+        z: float,
+        k: typing.Sequence[float] | npt.NDArray[np.float64],
+    ) -> typing.Tuple[list[float], list[float], float, float, float]: ...
+    def eval_I_1_1(self, z: float, k: float) -> float: ...
+    def eval_I_2_0(self, z: float, k: float) -> float: ...
+    def eval_array(
+        self, z: float, k: typing.Sequence[float] | npt.NDArray[np.float64]
+    ) -> typing.Tuple[list[float], list[float]]: ...
+    def eval_pk(self, cosmo: HICosmo, z: float, k: float) -> float: ...
+    def eval_pk_array(
+        self,
+        cosmo: HICosmo,
+        z: float,
+        k: typing.Sequence[float] | npt.NDArray[np.float64],
+    ) -> list[float]: ...
+    def free(self) -> None: ...
+    def get_kmax(self) -> float: ...
+    def get_kmin(self) -> float: ...
+    def get_reltol(self) -> float: ...
+    def get_zf(self) -> float: ...
+    def get_zi(self) -> float: ...
+    @classmethod
+    def new(
+        cls, ps_lin: NumCosmoMath.Powspec, mfp: HaloMassFunction, bias: HaloBias
+    ) -> HaloModelIntegrator: ...
+    def peek_bias(self) -> HaloBias: ...
+    def peek_mass_function(self) -> HaloMassFunction: ...
+    def peek_powspec(self) -> NumCosmoMath.Powspec: ...
+    def prepare(self, cosmo: HICosmo, dp: HaloDensityProfile) -> None: ...
+    def prepare_if_needed(self, cosmo: HICosmo, dp: HaloDensityProfile) -> None: ...
+    def ref(self) -> HaloModelIntegrator: ...
+    def set_kmax(self, kmax: float) -> None: ...
+    def set_kmin(self, kmin: float) -> None: ...
+    def set_reltol(self, reltol: float) -> None: ...
+    def set_zf(self, zf: float) -> None: ...
+    def set_zi(self, zi: float) -> None: ...
+
+class HaloModelIntegratorClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloModelIntegratorClass()
+    """
+
+    parent_class: GObject.ObjectClass = ...
 
 class HaloPosition(NumCosmoMath.Model):
     r"""
@@ -30626,6 +30865,22 @@ class HaloCMDutton14SParams(GObject.GEnum):
 
 class HaloCMKlypin11SParams(GObject.GEnum):
     DELTA: HaloCMKlypin11SParams = ...
+    _generate_next_value_: function = ...
+    _hashable_values_: list = ...
+    _member_map_: dict = ...
+    _member_names_: list = ...
+    _member_type_: type = ...
+    _new_member_: builtin_function_or_method = ...
+    _unhashable_values_: list = ...
+    _unhashable_values_map_: dict = ...
+    _use_args_: bool = ...
+    _value2member_map_: dict = ...
+    _value_repr_: wrapper_descriptor = ...
+
+class HaloCMLudlow16SParams(GObject.GEnum):
+    C: HaloCMLudlow16SParams = ...
+    F: HaloCMLudlow16SParams = ...
+    LOG10M_DELTA: HaloCMLudlow16SParams = ...
     _generate_next_value_: function = ...
     _hashable_values_: list = ...
     _member_map_: dict = ...
