@@ -327,7 +327,7 @@ test_nc_data_cluster_wl_factor_cheb_properties (TestNcDataClusterWLFactorCheb *t
 
   g_assert_cmpfloat (nc_data_cluster_wl_factor_get_cheb_tol (test->dcwlf), ==, 1.0e-8);
   g_assert_cmpuint (nc_data_cluster_wl_factor_get_cheb_level_min (test->dcwlf), ==, 2);
-  g_assert_nonnull (strstr (ncm_data_get_desc (NCM_DATA (test->dcwlf)), "cheb_tol=1e-08, cheb_level_min=2"));
+  g_assert_nonnull (strstr (ncm_data_peek_desc (NCM_DATA (test->dcwlf)), "cheb_tol=1e-08, cheb_level_min=2"));
 
   nc_data_cluster_wl_factor_set_cheb_tol (test->dcwlf, 1.0e-10);
   nc_data_cluster_wl_factor_set_cheb_level_min (test->dcwlf, 5);

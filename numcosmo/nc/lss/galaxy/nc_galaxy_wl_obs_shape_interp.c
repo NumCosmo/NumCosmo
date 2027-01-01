@@ -1216,12 +1216,16 @@ nc_galaxy_wl_obs_shape_interp_is_complete (NcGalaxyWLObsShapeInterp *si, gchar *
 
   g_return_val_if_fail (NC_IS_GALAXY_WL_OBS_SHAPE_INTERP (si), FALSE);
 
+  /*
+   * The entries are tested only in an object in memory. Those of an object backed by a file
+   * are written when the file is read, which another thread may be doing.
+   */
   if (si->records != NULL)
   {
     complete = FALSE;
     why      = g_strdup_printf ("the file %s is being written", si->filename);
   }
-  else if ((si->interp != NULL) && (si->n_set != si->len))
+  else if ((si->filename == NULL) && (si->n_set != si->len))
   {
     guint i = 0;
 
