@@ -816,6 +816,10 @@ lss_tests = [
         'sources': ['nc/lss/halo/test_nc_halo_density_profile.c'],
     },
     {
+        'name': 'nc_halo_cm_prior',
+        'sources': ['nc/lss/halo/test_nc_halo_cm_prior.c'],
+    },
+    {
         'name': 'nc_halo_mass_summary',
         'sources': ['nc/lss/halo/test_nc_halo_mass_summary.c'],
     },
