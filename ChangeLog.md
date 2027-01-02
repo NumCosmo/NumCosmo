@@ -3,7 +3,3896 @@ CHANGELOG
 
 [Current]
 
+[v0.31.0]
+ * Publish the GitHub release with a notes file
+
+     * Add --notes-file to the gh release create command of
+     RELEASE_INSTRUCTIONS.md
+     * State the contents of the release notes
+
+ * Free the copy of the halo position in its model set test
+
+     * Fix a leak in test_nc_halo_position.c: ncm_mset_set() takes a reference
+     of its own
+
+ * Add --concentration-prior to the cluster weak lensing generators
+
+     * Add the option to generate cluster-wl and cluster-wl-load: a relation and
+     the scatter of log10 c
+     * Accept duffy08 and dutton14, calibrated at the mass definition of the
+     cluster
+     * Reject the option when the concentration is not a free parameter
+
+ * Test NcHaloCMPrior against an independent implementation
+
+     * Add test_halo_cm_prior.py: the prior as three NcmPriorGaussFunc of
+     functions defined in Python
+     * Compare two relations, two redshifts and two sets of limits of the
+     concentration
+
+     Co-authored-by: Caio Lima de Oliveira <caiolimadeoliveira@pm.me>
+
+ * Add NcHaloCMPrior, a prior of the halo concentration
+
+     * The density is lognormal about a concentration-mass relation, at every
+     mass and redshift
+     * Normalize it between the limits of the concentration
+     * Add test_nc_halo_cm_prior.c and a case of test_ncm_generic.c
+     * Regenerate nc.pyi
+
+ * Describe the form of a pull request description
+
+     * CONTRIBUTING.md: a description is short prose, it was asked in the form
+     of a commit message
+     * REVIEWING.md: check the description against the new section
+
+ * Read back the values of a NcmVarDict from YAML
+
+     * Read an array without elements, which aborted: its element type is not in
+     the file
+     * Behavior change: the array getters of NcmVarDict accept an array without
+     elements of any type
+     * Write objects and object arrays of a dictionary that is a property as
+     ncm_serialize_var_dict_to_yaml
+     * Use one function to write and one to read a dictionary value, in place of
+     two copies of each
+     * Test empty arrays in every form and a catalog with an object in its
+     metadata
+
+ * Read back the variant properties of an object from YAML
+
+     * Behavior change: a variant property that is not an array of numbers or
+     booleans is one YAML string
+     * NcmSpectralTensor and NcmSpectralPanels were written to YAML but could
+     not be read back
+     * NcmCatalog, NcXcorCovGauss and NcmMSetCatalogStorageMemory could not be
+     written with data
+     * Behavior change: a string list with a backslash keeps it, it was doubled
+     in the object read back
+     * Describe the form of a variant property in ncm_serialize_to_yaml
+     * Test the round trip of a typed catalog, of NcmSpectralTensor and of a
+     dictionary of objects
+     * Free the variant and the buffer that two tests of ncm_serialize leaked
+
+ * Test the shallow copy of NcGalaxyWLObs with a convention that is not the
+     default
+
+     * Use NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE in the fixture: the test could not
+     detect a lost convention
+
+ * Reject an empty data matrix for a NcmCatalog with rows
+
+     * Accept a 0 x 0 matrix only for a catalog without rows, whose stored
+     matrix has this shape
+     * A catalog with rows aborts on it as before, instead of losing its rows
+     * Add the case to /ncm/catalog/errors
+
+ * Read back matrices and catalogs without rows
+
+     * ncm_matrix_set_from_variant: read a variant without rows, which aborted
+     * ncm_matrix_peek_variant: write a matrix without rows, which wrote outside
+     its array of rows
+     * ncm_cfg_array_set_variant: pass no null pointer to memcpy for an empty
+     array
+     * NcmCatalog: restore the number of double columns of a stored matrix
+     without rows
+     * Add the test /ncm/matrix/api/variant_no_rows and the round trip of an
+     empty catalog
+
+ * Add ncm_catalog_new_from_rows
+
+     * Add ncm_catalog_new_from_rows, a virtual method: a new catalog with the
+     kept rows
+     * NcGalaxyWLObs: copy the conventions and share the p(z) objects, without
+     the tables
+     * NcHaloCatalog: copy the kind and the linkage columns
+     * NcGalaxyWLObsBinned: take the covariance block of the kept bins, without
+     the members
+     * Use it in nc_galaxy_wl_binned_estimator_build to drop the invalid bins
+     * Add a new_from_rows test for each of the four classes
+     * Regenerate ncm.pyi
+
+ * Keep the state of NcGalaxyWLObsBinned in its shallow copy
+
+     * Behavior change: ncm_catalog_shallow_dup on NcGalaxyWLObsBinned keeps the
+     state of the profile
+     * Share the covariance, the source and the members; copy the redshift and
+     the estimator name
+     * Add the test /nc/data_cluster_wl_binned/shallow_dup
+
+ * Test the fixed grid with population variables on one radial panel
+
+     * Add /nc/galaxy_shape_factor_spectral/interp/fixed/pop: TRACE_DET,
+     std_noise 0.45, alpha and beta free on [0.5, 0.6]
+     * At alpha = beta = 0.5 nodes of the Gauss-Jacobi rule equal Chebyshev
+     points of the panel
+
+ * Re-measure the accuracy numbers of the Spectral shape marginalization page
+
+     * Update the differences from Arb next to |g| = 1 for the ln P integral
+     with edge ratio 8
+     * Update the interpolation table of the 150 HSC galaxies: 100 (TRACE) and
+     113 (TRACE_DET) take the fixed grid
+     * One ln P integral takes 64 to 83 us on those galaxies, in place of 118 to
+     164 us
+     * Rewrite the line series paragraph for the CHEB_WEIGHTS redshift integral
+     on HWL16a-007
+     * State the 10,824 certified points inside the range of the tables in the
+     trimming comparison
+
+ * Keep a panel dense when the error of its Tucker form is above the tolerance
+
+     * Replace the assertion of _ncm_spectral_tensor_tucker_from_dense() on the
+     recomputed error by a test
+     * Ranks accepted by the bounds of the singular values alone get their error
+     computed before they are used
+
+ * Add interp_fixed_tol to the spectral shape factor of cluster_wl
+
+     * Add the option interp_fixed_tol of GalaxyShapeFactorGenSpectral, default
+     1e-10, from 0 to 1e-3
+     * Test the option in test_wl_app.py
+
+ * Build the Spectral shape interpolants on one fixed grid per galaxy
+
+     * Behavior change: interpolants are built on a fixed grid; interp-fixed-tol
+     0 restores the adaptive integrals
+     * Results change: the table build of HSC HWL16a-094 (12 threads) takes 12.2
+     s in place of 29.2 s
+     * Results change: -2 ln L of that field changes by at most 1.0e-7 from the
+     tables and 8.3e-8 from the integral
+     * Results change: the ln P integral uses edge ratio 8; 16,015 of 26,023 Arb
+     points change, at most 4.0e-9
+     * Results change: one ln P integral takes 90 us in place of 144 us; largest
+     error against Arb stays 6.9e-9
+     * Add NcGalaxyShapeFactorSpectral:interp-fixed-tol, default 1e-10, and its
+     accessors
+     * Compare every property of the class with the record of loaded
+     interpolants, except line-abstol
+     * Take the Gauss-Jacobi rules of the fixed grid from
+     ncm_integral_gauss_jacobi_rule()
+     * Double both directions of an NcmSpectralPolar panel when both changes are
+     above the tolerance
+     * Decide Tucker ranks from the discarded singular values and reuse the
+     HOSVD errors already computed
+     * Set interp-fixed-tol to 0 in /interp/pop/one_integral, which compares the
+     two adaptive integrals
+     * Abort with the point in the message on a non-finite ln P of the fixed
+     grid
+     * Test the fallback above |g| = 0.9, one radial panel, and a stale or
+     negative interp-fixed-tol
+     * Update the accuracy table of wl_shape_marginalization_spectral.qmd
+     * Known limitation: the error estimates of the fixed grid are evaluated at
+     nine shears of each galaxy
+     * Known limitation: interpolants written before this change record no
+     interp-fixed-tol and read as 1e-10
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Read no field written by a file load in
+     nc_galaxy_wl_obs_shape_interp_is_complete
+
+     * Test the entries only of an object in memory: a load in another thread
+     writes those of a file
+     * Fix a leak in test cheb/properties: read the description with
+     ncm_data_peek_desc
+
+ * Check the tables of a shallow copy of NcGalaxyWLObs when the copy is made
+
+     * Fix the abort of numcosmo run mc --use-threads on an experiment with
+     tables
+     * Check the interpolants and the CHEB_WEIGHTS grid of the copy against its
+     rows in shallow_dup
+     * Copy no table whose rows changed in the source catalog after the table
+     was set
+     * Write nothing to the source catalog, so that copies of it can be made
+     concurrently
+     * Test copies of catalogs with unused, used and stale interpolants, and the
+     same for the grid
+     * Test a shared duplicate of NcDataClusterWLFactor that resamples a catalog
+     with interpolants
+
+ * Describe the range of the shape interpolants and the tables of an experiment
+
+     * wl_shape_marginalization_spectral.qmd: the range from
+     NcGalaxyShapeInterpRange
+     * wl_shape_marginalization_spectral.qmd: the radius assumption of the halo
+     range
+     * wl_shape_marginalization_spectral.qmd: the interpolant object and the
+     build of every row
+     * wl_shape_marginal.qmd: the galaxy of the speed table reads its
+     interpolant from a catalog row
+     * wl_shape_marginal.qmd: numcosmo wl-catalog tables builds the tables of an
+     experiment
+     * wl_redshift_integral.qmd: the shape interpolants of a catalog
+     * wl_shape_factor_history.md: the removal of the bound from the fit
+
+ * Build the tables of weak lensing catalogs from the experiment
+
+     * Behavior change: wl-catalog tables takes an experiment and writes its
+     files again
+     * Behavior change: cluster-wl-load stops when the catalog already has
+     tables
+     * wl-catalog tables builds the tables of every NcDataClusterWLFactor of the
+     experiment
+     * Write the interpolants to <experiment>.shape_interp.gvar in the directory
+     of the experiment
+     * Write the files of the experiment again together, in the order read, with
+     one serializer
+     * The files are .builders.yaml when present, .dataset.gvar, .yaml and
+     .functions.yaml
+     * Add --shape-interp-range, the range of the interpolants: const g_max=...
+     or halo n_cdelta=...
+     * Report the number of galaxies with a range below interp_g_max
+     * Stop with a message when the shape factor is not Spectral or a table
+     chosen already exists
+     * Stop with a message when the redshift integration cannot use the
+     Chebyshev grid
+     * Stop with a message and exit code 1 when a file cannot be written after
+     the build
+     * Reject a g_max of the const range that is not finite
+     * Remove --shape-factor, --shape-dist, --free-pop and the cluster options
+     of wl-catalog tables
+     * cluster-wl-load takes --shape-factor and --shape-dist for every catalog
+     * Remove shape_interp_gens, shape_interp_free_params and
+     apply_shape_interp_bounds
+     * Remove the restrict_range option of GalaxyShapeFactorGenSpectral
+     * Add ShapeInterpRangeGen, ShapeInterpRangeGenConst and
+     ShapeInterpRangeGenHalo to cluster_wl.py
+     * Rewrite the tests of wl-catalog tables in test_wl_app.py for experiments
+     * Add test_wl_catalog_tables_functions_file and
+     test_wl_catalog_tables_builders_file
+     * Add test_wl_catalog_tables_file_errors
+
+ * Build the shape interpolants into a tables object with the range of each galaxy
+
+     * Behavior change: files written with shape interpolants before this commit
+     do not load
+     * Behavior change: a galaxy holds an interpolant only when its catalog row
+     has one
+     * Add nc_data_cluster_wl_factor_build_shape_interp(), which builds every
+     row of the catalog
+     * Abort before the builds when the range object gives a value that is not
+     positive
+     * Remove nc_data_cluster_wl_factor_write_shape_interp() and its _file
+     variant
+     * nc_galaxy_shape_factor_spectral_build_interp() takes the largest |g| and
+     returns the interpolant
+     * Evaluate the interpolants with nc_galaxy_shape_interp_eval() and its
+     _array variant
+     * Compare the frame of an interpolant read from a row with the ellipticity
+     of its galaxy
+     * Add nc_galaxy_shape_factor_spectral_get_interp_source() in place of
+     _set_obs_source()
+     * Remove nc_galaxy_shape_factor_spectral_data_take_interp()
+     * Remove NcGalaxyShapeFactorSpectral:restrict-range and its accessors
+     * Remove the bound functions of NcGalaxyHaloWL and the bound fields of
+     NcGalaxyShapeFactorData
+     * Remove the bound helpers of nc_galaxy_shape_factor_moments_private.c
+     * NcGalaxyWLObsShapeInterp holds one NcGalaxyShapeInterp per row and its
+     number of rows
+     * Add nc_galaxy_wl_obs_shape_interp_is_complete() and the error code
+     INCOMPLETE
+     * nc_galaxy_wl_obs_set_shape_interp() takes the whole object in place of
+     one row
+     * Remove nc_galaxy_wl_obs_set_shape_interp_source()
+     * Fix the comment on rows written back in
+     _nc_galaxy_wl_obs_cheb_grid_current()
+     * Test the range of each row, a model change across a build and a range
+     that is not positive
+     * Update the C tests of the catalog, the tables object, the shape factor
+     and the data object
+     * Remove the bound test of NcGalaxyHaloWL and
+     test_mask_write_shape_interp_file_aborts
+     * Regenerate nc.pyi and enum_nicks.json
+     * Known limitation: wl-catalog tables and cluster-wl-load fail until the
+     next commit
+
+ * Prepare the galaxies of NcDataClusterWLFactor in one function that receives the
+     selection
+
+     * Behavior change: nc_data_cluster_wl_factor_write_cheb_grid() builds every
+     row with a mask
+     * Behavior change: after write_cheb_grid() the dataset takes its grid again
+     at prepare
+     * Add _nc_data_cluster_wl_factor_prepare_galaxies(), which records the
+     selection of its array
+     * The prepare of the likelihood calls it and then runs the steps only the
+     likelihood needs
+     * Each galaxy record holds its row; the index array of the mask is removed
+     * nc_data_cluster_wl_factor_set_obs() takes the new reference before
+     releasing its catalog
+     * Add the tests cheb/write/mask and set_obs/same to
+     test_nc_data_cluster_wl_factor_cheb.c
+     * Remove test_mask_write_cheb_grid_aborts from
+     test_data_cluster_wl_factor_mask.py
+
+ * Add NcGalaxyShapeInterpRange, the range of the interpolant of each galaxy
+
+     * Add the abstract NcGalaxyShapeInterpRange with the methods prepare and
+     eval
+     * Add NcGalaxyShapeInterpRangeConst, the same range for every galaxy
+     * Add NcGalaxyShapeInterpRangeHalo, the largest |g| of the halo over its
+     parameter limits
+     * The halo range takes the smallest radius over the limits of the center
+     and a grid of cDelta
+     * Known limitation: the largest |g| between two values of the cDelta grid
+     is not found
+     * Known limitation: the halo range assumes |g_t| decreasing with the radius
+     (NFW, Hernquist)
+     * Known limitation: |g_t| of an Einasto profile grows with the radius below
+     about 0.1 Mpc
+     * Add nc_galaxy_halo_wl_projected_radius(), the projected radius of an
+     angle from the center
+     * Add test_nc_galaxy_shape_interp_range.c: no sampled shear is above the
+     range
+     * The test compares the range with the value at the smallest radius over a
+     grid of centers
+     * Add test_nc_galaxy_shape_interp_range_basic to test_ncm_generic.c
+     * Regenerate nc.pyi
+
+ * Add NcGalaxyShapeInterp, the interpolant of ln P of one galaxy
+
+     * Add NcGalaxyShapeInterp: the NcmSpectralTensor of a galaxy with its
+     center, frame and range
+     * Add nc_galaxy_shape_interp_in_range(), nc_galaxy_shape_interp_eval() and
+     its _array variant
+     * Abort on population values whose length is not the number of population
+     variables
+     * Register the class in ncm_cfg.c, numcosmo.h and numcosmo/meson.build
+     * Add test_nc_galaxy_shape_interp.c and test_nc_galaxy_shape_interp_basic
+     in test_ncm_generic.c
+     * Regenerate nc.pyi
+
+ * Remove NcGalaxyShapeFactorMomentsTilt from the documentation
+
+     * Remove the class from wl_shape_marginal.qmd and from the count in the
+     benchmarks index
+     * Call data_prepare without z_max in wl_shape_marginal.qmd
+     * Remove the class from the status list of galaxy_wl_framework.qmd
+     * Record the removal in wl_shape_factor_history.md
+
+ * Remove NcGalaxyShapeFactorMomentsTilt
+
+     * Behavior change: NcGalaxyShapeFactorMomentsTilt is removed; use
+     NcGalaxyShapeFactorSpectral
+     * Behavior change: nc_galaxy_shape_factor_data_prepare() and the
+     data_prepare method lose z_max
+     * Known limitation: a serialized object that names
+     NcGalaxyShapeFactorMomentsTilt no longer loads
+     * Remove the class from numcosmo.h, ncm_cfg.c, the meson files and
+     nc_data_cluster_wl_factor.c
+     * Remove _table_to_vector, _table_from_vector and _clenshaw of the moments
+     private unit
+     * Remove _memo_len, _memo_x and _memo_vals of the moments private unit
+     * Remove the macros NC_GALAXY_SHAPE_FACTOR_MOMENTS_TOP_TOL and
+     _TABLES_HEADER
+     * Remove test_nc_galaxy_shape_factor_moments_tilt.c and the test of the
+     class in test_ncm_generic.c
+     * Remove test_galaxy_shape_factor_moments_tilt.py
+     * Use MomentsGauss and Spectral in the tests of
+     test_data_cluster_wl_factor_data_prepare.py
+     * Regenerate nc.pyi
+
+ * Remove the moments_tilt shape factor choice of cluster_wl
+
+     * Behavior change: --shape-factor moments_tilt is no longer accepted; use
+     spectral
+     * Remove GalaxyShapeFactorGenMomentsTilt and ShapeFactorGen.MOMENTS_TILT
+     from cluster_wl.py
+     * Remove DEFAULT_SHAPE_MOMENTS_TILT_ACCURACY_GATE
+
+ * Add the Python test of the comparison and hash of NcmStamp
+
+     * Add tests/python/ncm/core/test_stamp.py: equal stamps, different stamps,
+     sets and lists
+     * Compare a stamp with values of eleven other types, None included, in both
+     orders
+
+ * Add the Python comparison and hash methods of NcmStamp
+
+     * Add ncm_stamp___eq__, ncm_stamp___ne__ and ncm_stamp___hash__, the Python
+     ==, != and hash of a stamp
+     * The other operand is a nullable GValue: a value of another type and None
+     compare as different
+     * Equal stamps have equal hashes
+     * Add /ncm/stamp/special_methods to test_ncm_stamp.c
+
+ * Add NcmStamp, the creation time and random identifier of an object or file
+
+     * Add NcmStamp with construct-only properties time (UTC microseconds) and
+     id (random UUID)
+     * Add ncm_stamp_new, ref, free, clear, get_time, peek_id and
+     ncm_stamp_equal
+     * Register NcmStamp for serialization in ncm_cfg.c and export it in
+     numcosmo-math.h
+     * Add test_ncm_stamp.c and test_ncm_stamp_basic in test_ncm_generic.c
+     * Regenerate ncm.pyi
+
+ * CI: update conda lock files
+
+ * CI: update conda lock files
+
+ * Recenter NcmPowspecCorr3d when the k range of its spectrum changes
+
+     * Behavior change: an output center at k0 r0 = 1 now follows a change of
+     the spectrum's k range
+     * Before, kmax 1e2 to 1e3 kept ln r0 = 4.61 and r_min 2.9e-3 Mpc instead of
+     3.45 and 8.8e-4
+     * A center set with ncm_powspec_corr3d_set_lnr0 to another value stays, as
+     before
+     * Document this on NcmPowspecCorr3d:lnr0, ncm_powspec_corr3d_set_lnr0 and
+     set_best_lnr0
+     * Add the test k_range (one-sided extension and an explicit center)
+
+ * Recenter NcmPowspecFilter when the k range of its spectrum changes
+
+     * Behavior change: an output center at k0 r0 = 1 now follows a change of
+     the spectrum's k range
+     * Before, a filter kept ln r0 from construction: kmax 1e3 to 1e6 gave r_min
+     3.1e-5, not 1e-6 Mpc
+     * A center set with ncm_powspec_filter_set_lnr0 to another value stays, as
+     before
+     * Document this on NcmPowspecFilter:lnr0, ncm_powspec_filter_set_lnr0 and
+     set_best_lnr0
+     * Add the test require_k/center (one-sided extension and an explicit
+     center)
+     * Update the require_k comment: the extended grid now has the same ends as
+     a fresh one
+
+ * Credit Sandro Dias Pinto Vitenti in the halo mass summary and concentration
+     headers
+
+     * Add his copyright line to nc_halo_mass_summary.c and
+     nc_halo_mass_summary.h
+     * Add a Contributions comment to nc_halo_density_profile.c and .h, merging
+     the earlier block
+     * Add Minor contributions comments to the seven NcHaloCM relations changed
+     by this branch
+
+ * Abort in NcHaloCMDiemer15 when its parameter nu_min is not positive
+
+     * Behavior change: NcHaloCMDiemer15 aborts with g_error when the slope n of
+     P(k) at k_R is <= -4.67
+     * Before, nu_min = 7.28 + 1.56 n <= 0 made the concentration NaN without an
+     error
+     * Rename the local slope dlnk_dlnk to n
+     * Document the domain of the relation in the class documentation
+     * Add the trap test /nc/halo_mass_summary/diemer15/slope (n_s = -1.5, M =
+     1e12)
+
+ * Make virial the native mass definition of NcHaloCMKlypin11
+
+     * Behavior change: at a non-virial definition NcHaloCMKlypin11 converts the
+     virial concentration
+     * Behavior change: with no density profile it is an error there, where the
+     virial fit was returned
+     * Results change: at 200c, -9.8% to -27.1% for M from 1e12 to 1e15 and z
+     from 0 to 1 (NFW host)
+     * Restore the previous values by constructing it with
+     NC_HALO_MASS_SUMMARY_MASS_DEF_VIRIAL
+     * Add the klypin11 conversion cases to test_nc_halo_mass_summary.c; its
+     fixture uses virial
+     * Read the concentration of Klypin11 only at virial in
+     test_halo_mass_summary_simple_basic
+
+ * Describe the conversion between mass definitions in the halo density profile
+     page
+
+     * Add the section "Conversion between Mass Definitions" to
+     halo_density_profile.qmd
+
+ * Compare the NFW concentration conversion with CCL
+
+     * Add test_convert_concentration_nfw to
+     test_concentration_mass_relations.py
+
+ * Convert concentrations between mass definitions in NcHaloMassSummary
+
+     * Behavior change: a definition foreign to a relation is converted, where
+     it was an error
+     * Results at native definitions do not change: the 66 values of the native
+     table equal master's
+     * Replace the class method concentration_at_mass by native_def and
+     concentration_native
+     * Convert in nc_halo_mass_summary_concentration_at_mass through the host
+     density profile
+     * Add nc_halo_density_profile_convert_concentration
+     * Abort when a relation gives a native concentration that is not finite and
+     positive
+     * Add the native table, conversion and error tests to
+     test_nc_halo_mass_summary.c
+     * Add the conversion tests to test_nc_halo_density_profile.c
+     * Add tests/tools/make_halo_cm_native_cases.py, the generator of the native
+     table
+     * Regenerate nc.pyi
+
+ * Split numcosmo_py.ccl.comparison into a package
+
+     * Move the functions of comparison.py to _core, _background, _powspec,
+     _two_point and _halo
+     * Re-export the 38 public names from comparison/__init__.py, so existing
+     imports are unchanged
+     * Change no function body; each module imports only what it uses
+
+ * Compare the ln p rows of test_integrand_parity with an absolute tolerance
+
+     * Behavior change: the ln p rows use atol 1e-12, rtol 0; before, rtol
+     1e-12, atol 0
+     * An error d in ln p is a relative error d in p, so the contract on p stays
+     1e-12
+     * ln p crosses zero in the grid, where a relative tolerance on ln p fails
+     on rounding
+     * Measured: p within 4.0e-15 relative in every case; ln p within 4.0e-15
+     absolute
+     * Fixes the macOS and Arch failure of [True-y1_source-0.6-0.05-0.0-20.0]
+     (3.2e-12 relative)
+
+ * Add Sandro Dias Pinto Vitenti to the copyright of test_ncm_spline2d.c
+
+     * Add the copyright line: he wrote the surviving lines of the file, from
+     2012 on
+
+ * Add ncm_powspec_filter_require_kmin and ncm_powspec_filter_require_kmax
+
+     * Extend the k range of the power spectrum of a filter and force the
+     filter's control
+     * A change of the spectrum's range made on the spectrum itself is not seen
+     by the filter
+     * Add the test /ncm/powspec_filter/require_k against a filter built on the
+     extended spectrum
+     * Regenerate ncm.pyi
+
+     
+
+ * Rebuild the internal splines of NcmSpline2d at every set
+
+     * Results change: a repeated set with same-size but other knots or values
+     gives the new spline
+     * Before, the bicubic used the old knots (0.1 off), the spline class the
+     old values (2.2 off)
+     * Before, the GSL class aborted in GSL or returned NaN in that case
+     * Always free and reallocate in the reset of the Bicubic, Spline and Gsl
+     subclasses of NcmSpline2d
+     * Reset s_hor_len to zero when the row splines of the Spline and GSL
+     classes are freed
+     * Add the tests /ncm/spline2d_{bicubic,spline,gsl}/set_again
+
+ * Continue ln P as a power law outside the table of NcPowspecMLTransfer
+
+     * Behavior change: outside the table ln P is a line in ln k from the value
+     and slope at its end
+     * Before, the B-spline edge polynomial was extrapolated: P was 0 below a
+     two-fluid primordial table
+     * Test the reads outside the whole table and outside a table cut by the
+     primordial range
+
+ * Correct the wavenumber unit and the oscillation amplitude in the spline theory
+     page
+
+     * State that k of "An aliased run" in spline_func.qmd is the transfer
+     function argument, in h/Mpc
+     * Correct the oscillation at k = 17 to 1.2e-10 of |ln P| and 2.1e-9, the
+     residual its figure plots
+     * Label the figure and its axis in h/Mpc
+
+ * Describe the aliased run without NcPowspecMLTransfer in the spline theory page
+
+     * State the Eisenstein-Hu spectrum as the example of ncm_spline_set_func in
+     spline_func.qmd
+     * State the tolerance that leaves the oscillation unresolved in place of
+     the request of the class
+
+ * Tabulate ln P with B-splines in NcPowspecMLTransfer
+
+     * Behavior change: a spectrum that is zero or not finite inside the table
+     stops the prepare with an error
+     * Results change: P(k) differs from the cubic table by at most 1.4e-9 for
+     EH with baryons
+     * Results change: the difference is at most 8e-11 for EH without baryons
+     and for BBKS
+     * Replace the cubic spline of P by NcmSplineBSpline of order 8 with pp-form
+     on ln P in ln k
+     * Place the knots from Chebyshev panels at tolerance 1e-9 with 10% graded
+     spacing
+     * Use one eighth of the panel spacing at the two ends of each B-spline
+     * Use one B-spline per interval between the break points of the primordial
+     model
+     * Add test_nc_powspec_ml_transfer.c with table, break point and
+     zero-spectrum cases
+
+ * Add break points to NcHIPrim
+
+     * Add nc_hiprim_get_lnk_breaks and the virtual lnk_breaks, with no break
+     point as the default
+     * Return ln k_b as the break point of NcHIPrimBPL
+     * Test the default and the NcHIPrimBPL break point in test_nc_hiprim.c
+     * Regenerate nc.pyi
+
+ * Add the pp-form to NcmSplineBSpline
+
+     * Add the property NcmSplineBSpline:pp-form; the default FALSE keeps the
+     present reads
+     * Store the polynomial of each interval between B-spline knots and a lookup
+     table of them
+     * Read the value and the derivatives from that polynomial by Horner's rule
+     when pp-form is set
+     * Keep the integral and the reads outside the knots unchanged
+     * Add ncm_spline_bspline_set_pp_form and ncm_spline_bspline_get_pp_form
+     * Add the pp-form functions to ncm_bspline_private.h
+     * Add the pp_form and pp_form/property tests to test_ncm_spline_bspline.c
+     * Add pp-form variants to test_ncm_spline_bspline_threads.c
+     * Regenerate ncm.pyi
+
+ * Add trim-frac to NcmSpectralPanelsBuilder
+
+     * Add the property NcmSpectralPanelsBuilder:trim-frac; the default 0 keeps
+     every coefficient
+     * Remove the highest-order coefficients of an accepted panel, the same
+     number in every row
+     * Bound the removed coefficients of each row by trim-frac times the
+     tolerance of the row
+     * Leave ncm_spectral_panels_builder_build_uniform without trimming
+     * Add ncm_spectral_panels_builder_set_trim_frac and
+     ncm_spectral_panels_builder_get_trim_frac
+     * Add the trim and trim/invalid tests to test_ncm_spectral_panels_builder.c
+     * Regenerate ncm.pyi
+
+ * Describe the exponent limit of the Jacobi moments in spectral_polar.qmd
+
+     * Name ncm_integral_gauss_jacobi_rule as the rule of the moments M^r_k
+     * Define the zeroth moment mu_0 and state that it must be a finite double
+
+ * Compute the Jacobi moments of NcmSpectralPolar with
+     ncm_integral_gauss_jacobi_rule
+
+     * Behavior change: an exponent of 160 or more gives a finite integral, not
+     a non-finite one
+     * Behavior change: g_error when 2^(a + b + 1) B(a + 1, b + 1) exceeds the
+     largest double
+     * The GSL rule is removed from _ncm_spectral_polar_moments; no option
+     restores it
+     * Results change: /weight/monomials (300 integrals, exponents in [0, 3])
+     has largest error 3.6e-15
+     * The same test with the GSL rule gives 2.7e-15; --verbose prints the
+     number of the build it runs
+     * State the exponent limit in the documentation of
+     ncm_spectral_polar_integrate
+     * Add the tests /weight/monomials, /weight/large_exponents and
+     /exponents/overflow
+
+ * Replace hypot by sqrt in the QL iteration of the Gauss rules
+
+     * Use sqrt (f * f + g * g) in the rotation of
+     _ncm_integral_gauss_rule_from_recurrence
+     * The two arguments are bounded by the entries of the recurrence matrix, so
+     hypot is not needed
+     * Reverse the nodes before the insertion sort: the iteration leaves them in
+     descending order
+     * Results change: nodes and weights of ncm_integral_gauss_jacobi_rule
+     differ at rounding level
+     * Update the errors quoted in test_ncm_integral_fixed.c from
+     make_gauss_jacobi_cases.py measure
+
+ * Document the truncated Fourier transform of halo profiles
+
+     * Add the Fourier Transform section to halo_density_profile.qmd:
+     definition, truncation, units of k
+     * Add the numerical computation: the Levin integral, its limit at small q
+     c, the functions A and B
+     * Add the NFW and Hernquist closed forms and the split of the Einasto
+     transform at q x = 1
+     * List the new functions in the API reference of the page
+
+ * Add the truncated Fourier transform of halo density profiles
+
+     * Add nc_halo_density_profile_eval_dl_fourier, virtual: u(q, c) truncated
+     at x = c, u(0, c) = 1
+     * Add nc_halo_density_profile_eval_fourier: u(k r_s, c_Delta) at a physical
+     wavenumber k
+     * Add nc_halo_density_profile_eval_numint_dl_fourier:
+     NcmSBesselIntegratorLevin, ell = 0, on [0, c]
+     * Add the NFW and Hernquist closed forms in Si and Ci, with the
+     auxiliary-function form for q >= 50
+     * Add the Einasto transform: series of j_0 with incomplete-gamma moments
+     for q x <= 1, Levin above
+     * Known limitation: eval_numint_dl_fourier loses accuracy at small q c for
+     a density not smooth at 0
+     * Add nc_halo_density_profile_private.h: the Levin integral on an interval
+     and the series of A and B
+     * Add tests/tools/make_halo_profile_fourier_cases.py, modes tables
+     (references) and measure (errors)
+     * Measured by its measure mode: closed forms 9.7e-13, Einasto 5.6e-11
+     relative at the default reltol
+     * Add C tests: closed forms against Levin, references for the three
+     profiles, the bound on 1 - u
+     * Add the C test of eval_fourier against eval_dl_fourier
+     * Regenerate nc.pyi
+
+ * Add NcHaloMassSummary concentration_at_mass
+
+     * Behavior change: NcHaloMassSummary subclasses implement
+     concentration_at_mass, not concentration
+     * Replace the virtual concentration by concentration_at_mass (hms, cosmo,
+     M, z)
+     * Make nc_halo_mass_summary_concentration call it at
+     nc_halo_mass_summary_mass; results unchanged
+     * Implement it in the seven summaries; NcHaloCMParam returns cDelta for
+     every M
+     * Add test_nc_halo_mass_summary.c: own-mass equality and independence of
+     log10MDelta
+     * Regenerate nc.pyi
+
+ * Add ncm_integral_gauss_jacobi_rule
+
+     * Add ncm_integral_gauss_jacobi_rule: nodes, weights divided by the zeroth
+     moment, and ln mu0
+     * Add _ncm_integral_gauss_rule_from_recurrence, the builder a later family
+     of rules reuses
+     * Compute the nodes with our own implicit QL iteration on the recurrence
+     matrix, without LAPACK
+     * Use the eigenvector weight above 1e-4 and the Christoffel sum below, for
+     relative accuracy
+     * Return a weight below 1e-300 as zero; abort on n = 0, an exponent not
+     above -1, or no convergence
+     * Add tests/tools/make_gauss_jacobi_cases.py: reference tables (tables) and
+     library errors (measure)
+     * Measured by its measure mode: moments 8.9e-14, nodes 8.6e-16, weights
+     2.4e-13 relative
+     * Add tests: moments, 60-digit references, Chebyshev, Legendre, GSL, ln
+     mu0, reuse, invalid arguments
+     * Regenerate ncm.pyi
+
+ * Interpolate the CLASS thermodynamics table linearly above the callback start
+     redshift
+
+     * Behavior change: reio_callback is linear for z_start < z < 2 z_start; no
+     option restores the spline there
+     * Fix the growth of the CLASS source time sampling for a power-law history
+     with z_end near z_early
+     * Results change: 1167 source time samples at z_end 18.97 and z_early 20,
+     against 207660 before
+     * Results change: pure-TT two-fluid power-law-history best fit (tau 0.174),
+     -2lnL 779.863 to 780.539
+     * Results change: TT+lowE power-law-history best fit (tau 0.052), -2lnL
+     1180.1213 to 1180.1210
+     * Add nc_cbe_get_perturb_tau_size, the number of CLASS source time samples
+     * Add a trap test for nc_cbe_get_perturb_tau_size before a preparation
+     * Add /nc/hireion/power_law/cbe_tau_size: power law below twice the tanh
+     count at z_end 18
+     * Regenerate nc.pyi
+
+ * Add --initial-catalog-missing-scale-factor to numcosmo run mcmc apes
+
+     * Pass the option to NcmMSetTransKernCat:missing-param-scale-factor for the
+     from-catalog initial sampler
+     * Add test_run_mcmc_apes_init_catalog_missing_param
+
+ * Draw free parameters absent from the catalog in NcmMSetTransKernCat
+
+     * Behavior change: catalog columns are matched to the model set by full
+     name, so a reordered catalog is accepted; no option restores the error
+     * Add NcmMSetTransKernCat:missing-param-scale-factor f: a free parameter
+     absent from the catalog is drawn from N(c, (f s)^2)
+     * Take c and s from the parameter's value and scale in the model set when
+     ncm_mset_trans_kern_set_mset() is called
+     * Keep the error for such a parameter when f is 0, and for a catalog
+     parameter not free in the model set
+     * Add /ncm/mset/trans_kern/cat/missing and
+     /ncm/mset/trans_kern/cat/missing/traps
+     * Regenerate ncm.pyi
+
+ * Add the reionization model choice to create_cosmo and generate planck18
+
+     * Add HIReionModel with camb and power-law to numcosmo_py.cosmology
+     * Add reion_model to create_cosmo: camb frees z_re, power-law frees z_end
+     and alpha
+     * Add reion_model to generate_planck18_tt, generate_planck18_ttteee and
+     generate_planck18_native
+     * Apply the Planck preset without z_re in mset_set_parameters for a history
+     other than camb
+     * Add the option --reion-model to numcosmo generate planck18
+     * Add tests to test_cosmology.py, test_planck18_native.py and
+     test_planck18_cli.py
+
+ * Add the Cosmic Reionization theory page
+
+     * Add docs/theory/nc/reion/reionization.qmd: the reionization model, the
+     optical depth, the two histories, CLASS
+     * Register the page in the meson files, the render list, the sidebar and
+     the theory index
+     * Add Lewis2008 and PlanckCollaboration2016 to references.bib
+     * Link the page from the NcHIReion, NcHIReionCamb, NcHIReionPowerLaw and
+     nc_cbe_set_reion_callback docs
+     * Shorten the NcHIReionPowerLaw class documentation to the definition and
+     the link
+
+ * Add NcHIReionPowerLaw
+
+     * Add NcHIReionPowerLaw, the reionization history with X_e a power law in
+     redshift between z_end and z_early
+     * Parameters z_end, alpha, z_early and z_He_re; properties
+     HeIII-reion-delta and HeII-reionized
+     * Bound alpha below by 2: with a smaller exponent CLASS fails or does not
+     converge at z_early
+     * Report z_end >= z_early as invalid through ncm_model_params_valid
+     * Add G_DEFINE_AUTOPTR_CLEANUP_FUNC for NcHIReion, required by
+     G_DECLARE_FINAL_TYPE
+     * Register the class in meson.build, numcosmo.h and ncm_cfg.c
+     * Add tests/c/nc/reion/test_nc_hireion_power_law.c
+     * Regenerate nc.pyi and enum_nicks.json
+
+ * Pass NcHIReion models to CLASS through the reionization callback in NcCBE
+
+     * Use reio_callback in _nc_cbe_set_thermo for every NcHIReion other than
+     NcHIReionCamb, instead of g_error
+     * Add _nc_cbe_reion_Xe, which calls nc_hireion_get_Xe with the CLASS
+     recombination X_e
+     * Start the CLASS reionization table at nc_hireion_get_init_x
+     * Add the property NcCBE:use-reion-callback with nc_cbe_set_reion_callback
+     and nc_cbe_reion_callback
+     * With use-reion-callback TRUE NcHIReionCamb also uses the callback; the
+     default FALSE keeps reio_camb
+     * Add /nc/recomb/cbe/seager/reion_callback to test_nc_recomb.c
+     * Add the reion_callback/Cls check to nc_cbe_class, callback against
+     reio_camb at perturb-sampling-stepsize 0.01
+     * Regenerate nc.pyi
+
+ * Add the reio_callback reionization scheme to the bundled CLASS
+
+     * Add reio_callback to enum reionization_parametrization in
+     thermodynamics.h
+     * Add reio_callback_xe, reio_callback_data and reio_callback_z_start to
+     struct thermo
+     * Add thermodynamics_reionization_callback, which passes the recombination
+     X_e at the same z
+     * Add the reio_callback branch to thermodynamics_reionization
+     * Call thermodynamics_reionization_callback in
+     thermodynamics_reionization_sample for this scheme
+     * Print the optical depth of the scheme in the thermodynamics verbose
+     output
+
+ * Test the hydrogen density of the optical depth functions of NcRecomb
+
+     * Add /nc/recomb/dtau_dlambda_Xe to test_nc_recomb.c
+     * Check nc_recomb_dtau_dlambda_Xe against nc_hicosmo_H_number_density; the
+     proton mass gives 5.4e-4
+     * Check nc_recomb_He_fully_ionized_dtau_dlambda against
+     nc_recomb_He_fully_ionized_Xe
+     * Correction: the optical depth change of commit 01967127 is 5.4e-4
+     relative, not 5.7e-4
+
+ * Regenerate the Planck m2lnL truth table for the CLASS constants
+
+     * Results change: smica_tt m2lnL moves by +2.4e-2 and plik_lite_ttteee by
+     -1.9e-2 at the truth table point
+     * Results change: smica_ttteee moves by -2.5e-3, lensing_full by +8.1e-4,
+     the other three by less than 1e-4
+     * The shift comes from the ncm_c constants in the CLASS thermodynamics.h;
+     the old literals restore the table within 3.1e-3
+     * Regenerate data/truth_tables/planck/m2lnl_baseline.bin with
+     tests/python/nc/data/test_planck_truth_table.py
+
+ * Apply the relative tolerance in the optical depth integral of NcHIReion
+
+     * Behavior change: nc_hireion_get_tau is higher by 6.1e-5 relative at z_re
+     13 and 1.7e-4 at z_re 7.67
+     * Behavior change: with HII-HeII-reion-delta 0.05 at z_re 7.67 it is higher
+     by 4.1e-3
+     * No option restores the previous values; test_nc_hireion_camb.c computes
+     the three cases
+     * Pass an absolute tolerance of 0 to gsl_integration_qag in
+     _nc_hireion_get_tau
+     * The previous absolute tolerance 1.0 stopped the integration after one
+     61-point rule
+     * Add tests/c/nc/reion/test_nc_hireion_camb.c with /nc/hireion/camb/tau
+
+ * Pass the NcHIReionCamb settings to CLASS in NcCBE
+
+     * Behavior change: CLASS uses the NcHIReionCamb properties and z_He_re
+     instead of fixed values
+     * The default properties and z_He_re 3.5 reproduce the previous CLASS input
+     * Pass HII-HeII-reion-delta, HII-HeII-reion-exponent and HeIII-reion-delta
+     in _nc_cbe_set_thermo
+     * Pass z_He_re as helium_fullreio_redshift
+     * Disable the CLASS helium term when HeII-reionized is FALSE
+     * Select reio_none when the cosmology has no reionization submodel instead
+     of aborting
+     * Raise g_error for an NcHIReion type that CLASS cannot represent
+     * Remove the nc_hireion_get_tau call that filled the unused pth.tau_reio
+     * Mark NcHIReionCamb outdated in set_property so a changed property updates
+     the cached width
+     * Add /nc/recomb/cbe/seager/reion_camb and /nc/recomb/cbe/seager/no_reion
+     to test_nc_recomb.c
+
+ * Take the CLASS thermodynamics constants from ncm_c
+
+     * Behavior change: CLASS n_H is higher by 2.5e-5 relative, the ratio of the
+     old _m_H_ to ncm_c_mass_1H
+     * Behavior change: CLASS n_He/n_H is lower by 6.5e-6 relative, from _not4_
+     3.9715
+     * No option restores the previous values, which stay in the comments of
+     thermodynamics.h
+     * Define _m_e_, _m_p_, _m_H_, _not4_ and _sigma_ from ncm_c
+     * Leave the RECFAST atomic data and fit coefficients and the HyRec
+     constants unchanged
+
+ * Use the hydrogen atom mass in the optical depth of NcRecomb
+
+     * Behavior change: NcRecomb optical depths and visibilities are lower by
+     5.7e-4 relative
+     * The factor is ncm_c_mass_p / ncm_c_mass_1H; no option restores the
+     previous values
+     * Compute n_H with nc_hicosmo_H_number_density in nc_recomb_dtau_dlambda_Xe
+     * Compute n_H with nc_hicosmo_H_number_density in
+     nc_recomb_He_fully_ionized_dtau_dlambda
+     * Compute n_H with nc_hicosmo_H_number_density in
+     _nc_recomb_prepare_tau_splines
+     * The previous n_H used ncm_c_crit_number_density_p, the proton mass
+
+ * Check the stability of the NcmSplineBSpline interpolation at preparation
+
+     * Behavior change: preparation aborts when the rounding bound exceeds
+     sqrt(DBL_EPSILON)
+     * Behavior change: with reltol it also aborts when the bound exceeds the
+     requested tolerance
+     * Add ncm_spline_bspline_get_cond, the condition number of the collocation
+     matrix
+     * Add ncm_spline_bspline_get_rounding_bound and
+     NCM_SPLINE_BSPLINE_ROUNDING_BOUND_MAX
+     * Compute both with _ncm_bspline_band_solve2, two right-hand sides in one
+     pass over the factors
+     * Known limitation: a fixed-order preparation takes about 20 % longer
+     * Document the growth of the condition number with the order and the
+     spacing ratio
+     * Test the condition number on uniform and geometric samples, the weighted
+     bound and both aborts
+     * Test _ncm_bspline_band_solve2 on a full-band matrix
+     * Regenerate ncm.pyi
+
+ * Drop the GSL workspace from NcmSplineBSpline
+
+     * Behavior change: preparation memory is O(n); the GSL workspace held an n
+     x n matrix
+     * Behavior change: samples that are not strictly increasing abort with a
+     message
+     * Fix the segfault when the n x n allocation failed (46351 samples, about
+     17 GB)
+     * Results change: inside the knots 16148 of 27027 values differ from
+     master, by at most 2.0e-13
+     * Results change: integrals inside the knots differ from master by at most
+     8.1e-14
+     * Results change: outside the knots the difference grows with order and
+     distance in spans
+     * Results change: at order 10 it is 2.1e-13 of the scale within 1 span,
+     1.0e-8 at 3 to 10 spans
+     * Results change: xcor C_ell of 15 galaxy spectra differ by at most 8.0e-9
+     of sqrt(C_ii C_jj)
+     * Place the knots, build the collocation matrix and solve it in
+     ncm_bspline_private.h
+     * Solve the collocation system by banded LU without pivoting, as PPPACK
+     BANFAC
+     * Evaluate the derivatives with de Boor's algorithm on the span (PPPACK
+     bvalue)
+     * Extrapolate from the Taylor expansion about the end knot, as
+     gsl_bspline_calc_deriv
+     * Integrate span by span with Gauss-Legendre, only the spans inside the
+     limits
+     * Remove the lock from the derivatives and the integral
+     * Fit each candidate order once in the reltol order selection and keep the
+     selected fit
+     * Keep the knots and control points arrays across changes of length
+     * Correct the reltol doc: the highest order selected is the maximum order
+     minus 2
+     * Remove the selection step of the maximum order, which could never accept
+     * Document the factor by which the extrapolation multiplies errors of the
+     samples
+     * Test polynomial reproduction, agreement with GSL and with LAPACK, and a
+     full-band solve
+     * Test 200000 samples, the end-knot limit, a zero pivot and the abort on
+     equal samples
+     * Test the extrapolation factor at orders 2, 6 and 10
+     * Test that a reltol spline equals the fixed-order spline of its selected
+     order to rounding
+     * Add the integral to the concurrent evaluation test
+
+ * Wrap LAPACK DGBTRF and DGBTRS for banded LU
+
+     * Add ncm_lapack_dgbtrf and ncm_lapack_dgbtrs; both abort without LAPACK
+     * Check dgbtrf_ and dgbtrs_ in meson.build and declare them in
+     ncm_flapack.h
+     * Test both on a 5 x 5 band matrix whose first pivot needs a row swap, for
+     'N' and 'T'
+     * Regenerate ncm.pyi
+
+ * Abort with an assertion when ncm_vector_new_array gets a NULL array
+
+     * Behavior change: ncm_vector_new_array aborts with an assertion on a NULL
+     GArray instead of crashing
+     * Match each spline trap test against the message its subprocess must abort
+     with
+     * Fix test_ncm_spline_invalid_array_sizes, which sized x twice and left y
+     empty
+
+ * Build the spline bucket table from the lookup's own bucket function
+
+     * Behavior change: ncm_spline_get_index returns i instead of i - 1 at knots
+     x_i on a bucket edge (uniform grids)
+     * Compute the bucket in the table and in both lookups with one function,
+     _ncm_spline_bucket_of
+     * Store bucket[i] as the largest m with b (x_m) < i, built branch-free with
+     a running maximum
+     * Read the knots through their stride with local pointers in
+     ncm_spline_post_prepare
+     * Add /ncm/spline/get_index/tables: seven knot sets, both strides, against
+     a binary search
+     * Results change: values at those knots come from interval i instead of i -
+     1, equal up to rounding
+
+ * Remove the unused diag vector of NcmSplineCubic
+
+     * Behavior change: remove ncm_spline_cubic_peek_diag_vec; no solver reads
+     that vector
+     * Stop allocating diag in _ncm_spline_cubic_alloc
+     * Describe the offdiag vector as the multipliers of the tridiagonal
+     elimination
+     * Regenerate ncm.pyi
+
+ * Eliminate the not-a-knot system from both ends at once
+
+     * Run the elimination top-down on rows 1..k and bottom-up on rows n-1..k+1
+     in one loop, k = n / 2
+     * Solve the two middle rows for c_k and c_{k+1}, then back-substitute
+     outward on both sides
+     * Carry the back-substitution values in registers instead of reloading them
+     from c
+     * Use one reciprocal per interval in the b and d loop of prepare
+     * Check each knot spacing once, aborting through
+     _ncm_spline_cubic_notaknot_knot_error
+     * Note the unit stride of the NcmSplineCubic coefficient vectors at their
+     direct indexing
+     * Extend /ncm/spline_cubic_notaknot/repeated_knot to a repeated knot at
+     each interval of 8 knots
+     * Results change: spline values differ from the previous commit at rounding
+     level
+
+ * Solve the not-a-knot spline directly and lower its minimum to four knots
+
+     * Behavior change: NcmSplineCubicNotaknot accepts 4 and 5 knots (min_size 6
+     -> 4); 6 or more knots work as before
+     * Replace the folded symmetric system and ncm_lapack_dptsv with one
+     tridiagonal elimination over c_1..c_{n-1}
+     * Results change: spline values differ from the LAPACK solve at rounding
+     level
+     * Read strided knot vectors through their stride in prepare and
+     prepare_base
+     * Add NCM_SPLINE_FUNC_START_KNOTS in ncm_spline_func_private.h, the start
+     count of both adaptive placements
+     * Keep the autoknots start at 6 knots for NcmSplineCubicNotaknot, other
+     classes unchanged
+     * Use NCM_SPLINE_FUNC_START_KNOTS for the
+     ncm_function_sample_set_adaptive_midpoint_full start
+     * Update the start count in the NcmSplineFunc and
+     ncm_function_sample_set_adaptive_midpoint docs and in spline_func.qmd
+     * Add /ncm/spline_cubic_notaknot/cubic for 4, 5, 6 and 9 strided knots
+     * Fix the Python sample-set test comments that required 6 knots
+
+ * CI: update conda lock files
+
+ * Add --n-run-length to generate planck18
+
+     * Add n_run_length to create_cosmo: n free running coefficients of
+     NcHIPrimPowerLaw at 0
+     * Reject n_run_length < 0, or > 0 with a primordial model other than the
+     power law (ValueError)
+     * Pass n_run_length through generate_planck18_tt, generate_planck18_ttteee
+     and generate_planck18_native
+     * Add the --n-run-length option to numcosmo generate planck18
+     (typer.BadParameter without --prim-model power-law)
+     * Test create_cosmo with 1 and 2 coefficients and the CLI option
+
+ * Add --lowl, --lowe and --highl block selections to generate planck18
+
+     * Add the options --lowl (commander), --lowe (simall) and --highl (plik) to
+     numcosmo generate planck18, all on by default
+     * Add the lowl, lowe and highl arguments to generate_planck18_tt,
+     generate_planck18_ttteee and generate_planck18_native
+     * Add planck18_nuisance: without high-l only A_planck stays free, with its
+     2018 prior alone (every block reads it)
+     * Add the highl argument to mset_set_parameters, which refixes the nuisance
+     parameters after the preset
+     * Reject a selection with no block (ValueError in the generators,
+     typer.BadParameter in the CLI)
+     * Test the selections on the native path with synthetic blocks and on the
+     legacy path through the CLI
+
+ * Add the n_run running coefficients to NcHIPrimPowerLaw
+
+     * Add the vector parameter n_run (default length 0): element j multiplies
+     ln^(j+2)(k/k*)/(j+2)! in ln P_SA
+     * Add NcHIPrimPowerLawVParams with NC_HIPRIM_POWER_LAW_N_RUN and
+     NC_HIPRIM_POWER_LAW_DEFAULT_N_RUN
+     * Fix the tensor spectrum exponent in the class docs: n_T, as computed, not
+     n_T - 1
+     * Test the running spectra, the n_run_0/n_run_1 names, serialization and
+     pre-change files
+     * Regenerate enum_nicks.json and nc.pyi
+
+ * Tighten the wording of the CCL halo bias page
+
+     * Separate the three fit names in the abstract with semicolons and give
+     their years
+     * State in the abstract that sigma(M, z) differences do not enter, not "the
+     bias formulas alone"
+     * Move the delta_c sentence out of the list of pairs
+     * Drop the massive-neutrino split of b(sigma) at 200c and 500c (at most
+     3.78e-11)
+     * Remove the CRITICAL_PAIRS list and the cosmologies argument of largest,
+     now unused
+
+ * Add the third derivative of E2 and the snap function
+
+     * Add the virtual nc_hicosmo_d3E2_dz3, nc_hicosmo_snap and the mset
+     function "snap"
+     * Add nc_hicosmo_de_d3E2Omega_de_dz3, implemented by NcHICosmoDEXcdm and
+     NcHICosmoDECpl
+     * Implement d3E2_dz3 in NcHICosmoLCDM and NcHICosmoDE, massive neutrinos
+     included
+     * Add one spline per massive species for the third derivative, built at its
+     first use
+     * Known limitation: NcHICosmoDEJbp, NcHICosmoDEWSpline and the q(z) models
+     lack d3E2_dz3
+     * Extend /nc/hicosmo_de/{xcdm,cpl,lcdm}/E2_derivatives to d3E2_dz3 and the
+     snap, against ncm_diff
+     * Regenerate nc.pyi and enum_nicks.json
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Add the massive neutrinos to d2E2_dz2 of NcHICosmoDE
+
+     * Results change: d2E2_dz2 and nc_hicosmo_j of NcHICosmoDE now include the
+     massive neutrinos
+     * Size for 0.06 eV plus 0.3 eV: 2.8e-2 at z = 0.1 to 0.21 at z = 1e6; no
+     change without them
+     * Add the K3 integral and one spline per species to nc_hicosmo_de.c
+     * Build the K3 splines at the first d2E2_dz2 after a parameter change (8.1
+     ms against 5.6 ms)
+     * Add /nc/hicosmo_de/{xcdm,cpl}/E2_derivatives: dE2_dz and d2E2_dz2 against
+     ncm_diff
+
+ * Send the full fit to ESMCMC MPI workers
+
+     * Serialize the MPI job in ncm_fit_esmcmc_start_run with its own
+     KEEP_SHARED serializer
+     * Remove the ncm_serialize_reset of self->ser after
+     ncm_mpi_job_init_all_slaves
+     * Add /ncm/fit/esmcmc/parity/named_serial_vs_mpi to
+     test_ncm_fit_esmcmc_mpi.c
+
+ * State the length criterion in REVIEWING.md and CONTRIBUTING.md
+
+     * REVIEWING.md, Proportion: ask a long benchmark, page or description for
+     its conclusion and the rows that support it
+     * CONTRIBUTING.md, writing style: a page or doc comment states inputs,
+     result, assumptions and error modes once
+     * CONTRIBUTING.md: a table has the rows that support the text; a script or
+     a test produces the full set
+
+ * Add the Hessian from Chebyshev fits to diff.qmd
+
+     * New section: the series in two variables, the two estimates, the
+     refinement, the cases without a result, the assembly
+     * tbl-sc-hessian compares the Richardson and the spectral Hessian of a
+     function of three variables
+     * State the scaled form of the Chebyshev-fit functions and the spectral
+     value of NcmFit:fisher-diff-method
+
+ * Add the spectral value of --fisher-diff-method to the numcosmo app
+
+     * Add DiffMethod.SPECTRAL to numcosmo_py.sampling
+     * The help of --fisher-diff-method states what each value selects for the
+     observed and the expected matrix
+
+ * Add the spectral method to the Fisher matrices of NcmFit
+
+     * Add NCM_DIFF_METHOD_SPECTRAL to NcmDiffMethod
+     * Expected Fisher matrix: ncm_data_fisher_matrix_full takes the mean
+     derivatives from ncm_diff_sc_d1_N_to_M_scaled
+     * Observed Fisher matrix: ncm_fit_obs_fisher uses
+     ncm_diff_sc_Hessian_N_to_1_scaled when NcmFit:fisher-diff-method is
+     spectral
+     * Both Richardson values of NcmFit:fisher-diff-method keep the Richardson
+     Hessian; the default stays central
+     * The warning for a large error estimate names NcmDiff:func-abs-precision
+     for the spectral Hessian
+     * Known limitation: at |x| / scale = 1e10 the one-parameter spectral
+     covariance has a relative error of 7.4e-8
+     * Add the spectral part of /ncm/data/fisher_method and
+     /ncm/fit/covar/spectral scale_step, scale_domain, scale_large_x
+     * Add /ncm/fit/covar/two_params for the Richardson and the spectral Hessian
+     * Regenerate enum_nicks.json and ncm.pyi
+
+ * Test the domain rule of the spectral Hessian
+
+     * Add /ncm/diff/sc/Hessian/N_to_1/window: a domain that does not limit the
+     boxes causes no fallback
+     * Add /ncm/diff/sc/Hessian/N_to_1/narrow: boxes limited by the domain with
+     estimates above 1e-3 give the Richardson Hessian
+
+ * Run the Richardson test battery of NcmDiff on the spectral functions
+
+     * The tests of rc_d1, rc_d2 and rf_Hessian take the function under test
+     from a bit of the test data
+     * Add /ncm/diff/sc/d1 and /ncm/diff/sc/d2 for 1_to_1 (sin, asin, tan, exp,
+     log, poly3, plaw), 1_to_M, N_to_1 and N_to_M
+     * Add /ncm/diff/sc/Hessian/N_to_1 all, zero, rosenbrock, tiny_x and
+     zero_cross
+     * The spectral tests run with one fixture: they do not depend on
+     NcmDiff:dual-series
+     * Rename /ncm/diff/sc/Hessian/N_to_1 to /ncm/diff/sc/Hessian/N_to_1/reltol
+
+ * Add the spectral Hessian and the scaled spectral functions to NcmDiff
+
+     * Add ncm_diff_sc_Hessian_N_to_1 and ncm_diff_sc_Hessian_N_to_1_scaled: one
+     NcmSpectralDiff2D per pair of coordinates
+     * The half-width of each coordinate is the result of the outward search of
+     the spectral driver
+     * Add NcmDiff:spectral-reltol, the NcmSpectralDiff2D:reltol of the pairs;
+     the default 0 refines to the noise estimates
+     * Fall back to ncm_diff_rf_Hessian_N_to_1_scaled, with a warning, when a
+     pair ends with an error or a coordinate is on an edge
+     * Add ncm_diff_sc_d1_N_to_1_scaled, ncm_diff_sc_d2_N_to_1_scaled,
+     ncm_diff_sc_d1_N_to_M_scaled and ncm_diff_sc_d2_N_to_M_scaled
+     * With scales the outward search starts at ini-h times the scale and the
+     window is at most spectral-window times the scale
+     * The spectral functions without scales call the scaled ones with NULL and
+     keep their windows
+     * Known limitation: at |x| / scale = 1e10 the estimate of a spectral second
+     derivative along one coordinate exceeds the derivative
+     * Add /ncm/diff/scaled/spectral and /ncm/diff/sc/Hessian/N_to_1 with its
+     one, domain, unresolved and edge cases
+     * Regenerate ncm.pyi
+
+ * Add NcmSpectralDiff2D, the second derivatives of a function of two variables
+
+     * Add NcmSpectralDiff2D: F_xx, F_xy and F_yy at a point from a tensor
+     Chebyshev series on a box
+     * Raise the level of one variable until the change of each derivative
+     between two levels is below its target
+     * The target is the larger of NcmSpectralDiff2D:reltol times the size of
+     the derivative and the noise estimate
+     * The default reltol 0 refines to the noise estimates; a larger reltol
+     takes fewer values of the function
+     * The noise estimate has the rounding of the values, the rounding of the
+     points and the stated absolute precision
+     * Halve the box at NcmSpectralDiff2D:max-level and when a value is not
+     finite
+     * Add NCM_SPECTRAL_DIFF2D_ERROR_UNRESOLVED: halving limit, box below the
+     floating point spacing, estimates above the derivatives
+     * Add NCM_SPECTRAL_DIFF2D_ERROR_NON_FINITE: the function is not finite at
+     the point or on the last box
+     * Add tests/c/ncm/algebra/test_ncm_spectral_diff2d.c and
+     /ncm/spectral_diff2d/basic
+     * Register the class for serialization
+     * Regenerate enum_nicks.json and ncm.pyi
+
+ * State in diff.qmd which NcmDiff functions have a scaled form
+
+     * Every Richardson function of N variables has one; the Chebyshev-fit
+     functions have none
+     * State that the Fisher matrix of NcmData uses the central functions and
+     how to select the forward ones
+
+ * Add the derivative method of the Fisher matrix to the numcosmo app
+
+     * Add --fisher-diff-method to `numcosmo run fisher` and `numcosmo run
+     fisher-bias`
+     * Add numcosmo_py.sampling.DiffMethod
+     * Fix the help of --diff-ini-h: the initial step is relative to the scale
+     of each free parameter
+     * Add test_run_fisher_diff_method and test_run_fisher_bias_diff_method
+
+ * Take the derivatives of the expected Fisher matrix by the central method
+
+     * Behavior change: ncm_data_fisher_matrix and ncm_data_fisher_matrix_bias
+     differentiate the mean by central differences
+     * The same holds for the NcmDataset functions, ncm_fit_fisher and
+     ncm_fit_fisher_bias
+     * The central method takes more evaluations of the mean;
+     NCM_DIFF_METHOD_RICHARDSON_FORWARD restores the previous one
+     * Behavior change: ncm_fit_fisher and ncm_fit_fisher_bias use NcmFit:diff,
+     not the NcmDiff of each NcmData
+     * Add the enum NcmDiffMethod
+     * Add ncm_data_fisher_matrix_full and ncm_data_fisher_matrix_bias_full,
+     which take the NcmDiff and the method
+     * Add ncm_dataset_fisher_matrix_full and
+     ncm_dataset_fisher_matrix_bias_full
+     * Add NcmFit:fisher-diff-method, default NCM_DIFF_METHOD_RICHARDSON_CENTRAL
+     * Add /ncm/data/fisher_method
+     * Regenerate enum_nicks.json and ncm.pyi
+
+ * Add the scaled forms of the central NcmDiff functions of N variables
+
+     * Add ncm_diff_rc_d1_N_to_1_scaled and ncm_diff_rc_d2_N_to_1_scaled
+     * Add ncm_diff_rc_d1_N_to_M_scaled and ncm_diff_rc_d2_N_to_M_scaled
+     * Every Richardson function of N variables now has a scaled form; one
+     variable is the case N = 1
+     * The functions without scales call the scaled ones with NULL and keep
+     their steps
+     * Extend /ncm/diff/scaled/all to the seven scaled functions
+     * Regenerate ncm.pyi
+
+ * Document the coordinate scales and the null rows of NcmDiff
+
+     * Add the section "Coordinate scales given by the caller" to diff.qmd
+     * Add tbl-scaled: second derivative of a walled quadratic at x = 150
+     against the scale
+     * State the ranking of null rows in the dual-series section
+
+ * Stop the bounded levmar driver when its gradient search fails
+
+     * Fix lmbc_core.c: a projected-gradient search that fails from its initial
+     step stops with reason 5
+     * The driver repeated that iteration, with nothing changed, up to the
+     iteration limit
+     * A search that started from the step of the previous iteration is still
+     repeated from the initial step
+     * Results change: the fit of /sub_fit/run/stall with levmar:bc-dif ends in
+     5 iterations
+     * It ran to the limit before: /ncm/fit/levmar/bc_dif/sub_fit/run with 10^7
+     iterations did not finish
+     * That happened with --seed R02S062383d59437aac4989d7992dbff6a93, whose
+     data the new test uses
+     * Add /sub_fit/run/stall to the tests of every fit algorithm
+
+ * Report the failures of the numerical Hessian in ncm_fit_obs_fisher
+
+     * A Hessian entry that is not finite is an error naming its two parameters
+     and their scales
+     * An error estimate at or above sqrt (|H_ii H_jj|) gives a warning naming
+     the two parameters
+     * A singular Fisher matrix is an error stating its causes, in place of a
+     GSL message
+     * Fix: the return of gsl_linalg_LU_decomp was printed as a GSL error code
+     * GSL 2.8 returns there the position of a zero pivot
+     * The message of the worst relative error estimate names its two parameters
+     * Document in ncm_fit_obs_fisher that the Hessian is the observed Fisher
+     matrix
+     * Document how ncm_fit_obs_fisher reports each outcome
+     * Add /ncm/fit/covar/hessian_estimate, hessian_non_finite and singular
+
+ * Take the steps of the other parameter derivatives from the parameter scales
+
+     * Behavior change: the NUMDIFF_ACCURATE gradient and Jacobian of NcmFit
+     step by ini-h NcmSParam:scale
+     * Behavior change: so do the NcmData Fisher matrix and bias and
+     ncm_mset_func_numdiff_fparams
+     * The previous first step was NcmDiff:ini-h |x|; a scale set to |x|
+     restores it
+     * Document the step rules and their assumptions in NcmFit, NcmFit:diff and
+     NcmSParam:scale
+     * Add /ncm/fit/covar/scale_accurate and /ncm/data/fisher_scale
+     * Compare /ncm/mset_func/numdiff_fparams with the scaled NcmDiff call
+
+ * Take the steps of the numerical Hessian from the parameter scales
+
+     * Behavior change: the Hessian of ncm_fit_obs_fisher starts each
+     parameter's step at ini-h times its scale
+     * The previous first step was NcmDiff:ini-h |x|; a scale set to |x|
+     restores it
+     * ncm_fit_numdiff_m2lnL_covar and ncm_fit_numdiff_m2lnL_lndet_covar,
+     deprecated, use the same Hessian
+     * The Hessian calls ncm_diff_rf_Hessian_N_to_1_scaled with the scales of
+     the free parameters
+     * A domain set on NcmFit:diff is in the units of the parameters
+     * The steps are exact differences in the parameters
+     * Add ncm_mset_fparams_get_scales
+     * Results change: /ncm/fit/covar/scale_step gives the covariance sigma^2;
+     the fit aborted there before
+     * The test is a Gaussian of width 1e-3 at 150 between the walls of a flat
+     prior
+     * Add /ncm/fit/covar/scale_step, scale_domain and scale_large_x
+     * Add /ncm/mset/fparams/scales
+     * Regenerate ncm.pyi
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Add NcmDiff functions that take the scale of each coordinate
+
+     * Add ncm_diff_rf_d1_N_to_1_scaled and ncm_diff_rf_d1_N_to_M_scaled
+     * Add ncm_diff_rf_Hessian_N_to_1_scaled
+     * With a scale s_i the initial step of coordinate i is NcmDiff:ini-h s_i
+     * The move-up guard of coordinate i is rs^3 ini-h s_i
+     * The scale is an argument of the call: fits made by ncm_fit_copy_new share
+     one NcmDiff
+     * An array of the wrong length, or a scale that is not positive and finite,
+     is an error
+     * The functions without scales call the scaled ones with NULL and keep
+     their steps
+     * Add /ncm/diff/scaled/all, domain, length and value
+     * Regenerate ncm.pyi
+
+ * Rank the null rows of the NcmDiff dual control by their errors
+
+     * Fix _ncm_diff_cross_control_update for rows with quot_scale at or below
+     their cancellation scale
+     * Before the ladders agree such rows rank among themselves by their errors
+     * They were ranked by error / GSL_DBL_MIN, which is infinite for an error
+     above 4
+     * A later row of rounding noise then replaced a row of zero quotients
+     * Results change: cross entry of (x1^2 + x2^2) / 1e-6 - 36 at 0, ini-h
+     2^-6.5 1e-3: error inf -> 79
+     * Add /ncm/diff/rf/Hessian/N_to_1/zero_cross, which fails without the fix
+
+ * Add the CCL halo bias benchmark page
+
+     * Add docs/benchmarks/ccl_halo_bias.qmd comparing b(M, z) and b(sigma) of
+     CCL and NumCosmo
+     * Compare Sheth & Tormen (1999), Sheth, Mo & Tormen (2001) and Tinker
+     (2010) at 200m, 200c, 500c
+     * Register the page in _quarto.yml.in, benchmarks/index.qmd and
+     benchmarks/meson.build
+
+ * Add a CI check that installed headers are in an umbrella header
+
+     * Add .github/scripts/check_umbrella_headers.py, reading install_headers()
+     lists in numcosmo/meson.build
+     * Run it in the lint job of build_check.yml as the Umbrella headers step
+     * Mention the check in CONTRIBUTING.md, step 3 of Adding a new class
+
+ * Move ncm_flapack.h to the internal header list
+
+     * List ncm/algebra/ncm_flapack.h in ncm_headers_internal; it is neither
+     installed nor GI-scanned
+     * Leave ncm_headers_nogi as an empty list
+
+ * Replace the xcor kernel k-range asserts with g_error messages
+
+     * Behavior change: an empty block k range aborts with a message also under
+     -Dnumcosmo_assert=false
+     * Name the kernel, multipoles and ranges when a Limber block's components
+     share no k range
+     * Name them when the common u = k / nu range misses the components' chi
+     support
+     * Name them when the non-Limber components' k ranges have no common part
+     * Add /nc/xcor/kernel/gal/limber_no_powspec_support/trap with k_max below
+     every band
+
+ * Match Python shebangs to the executable bit
+
+     * Set the executable bit on the 24 scripts in tests/tools, .github/scripts,
+     docs, examples and numcosmo
+     * Remove the shebang from 173 pytest modules under tests/python, which
+     never run as programs
+
+ * Read a .gvar --data-file as binary in generate bianchi
+
+     * Load --data-file with Ncm.Serialize.from_binfile for a .gvar suffix and
+     from_file otherwise
+     * State the two formats in the --data-file help
+     * Add test_generate_bianchi_data_file_gvar comparing redshifts with the
+     --catalog path
+
+ * State the one-entry-per-page rule in CONTRIBUTING.md
+
+     * Add to "Adding a page" that a page gets one sidebar entry and one index
+     line, no anchor entries
+
+ * Adapt the uncrustify config to 0.84.0 from the conda lock refresh
+
+     * Set align_right_cmt_span to 1: 0.84.0 aligns trailing comments one line
+     further than 0.83.0
+     * Reformat 13 C files with 0.84.0 (blank lines around attribute return
+     types and declarations)
+
+ * CI: Bump the github-actions group across 2 directories with 7 updates
+
+     Bumps the github-actions group with 7 updates in the / directory:
+
+     | Package | From | To |
+     | --- | --- | --- |
+     | [actions/checkout](https://github.com/actions/checkout) | `5` | `7` |
+     | [actions/setup-node](https://github.com/actions/setup-node) | `4` | `7` |
+     | [actions/setup-python](https://github.com/actions/setup-python) | `6` |
+     `7` |
+     | [actions/upload-artifact](https://github.com/actions/upload-artifact) |
+     `4` | `7` |
+     | [actions/cache](https://github.com/actions/cache) | `5` | `6` |
+     | [codecov/codecov-action](https://github.com/codecov/codecov-action) | `6`
+     | `7` |
+     |
+     [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request)
+     | `7` | `8` |
+
+     Bumps the github-actions group with 1 update in the
+     /.github/actions/data-cache directory:
+     [actions/cache](https://github.com/actions/cache).
+
+      Updates `actions/checkout` from 5 to 7
+     - [Release notes](https://github.com/actions/checkout/releases)
+     - [Changelog](https://github.com/actions/checkout/blob/main/CHANGELOG.md)
+     - [Commits](https://github.com/actions/checkout/compare/v5...v7)
+
+     Updates `actions/setup-node` from 4 to 7
+     - [Release notes](https://github.com/actions/setup-node/releases)
+     - [Commits](https://github.com/actions/setup-node/compare/v4...v7)
+
+     Updates `actions/setup-python` from 6 to 7
+     - [Release notes](https://github.com/actions/setup-python/releases)
+     - [Commits](https://github.com/actions/setup-python/compare/v6...v7)
+
+     Updates `actions/upload-artifact` from 4 to 7
+     - [Release notes](https://github.com/actions/upload-artifact/releases)
+     - [Commits](https://github.com/actions/upload-artifact/compare/v4...v7)
+
+     Updates `actions/cache` from 5 to 6
+     - [Release notes](https://github.com/actions/cache/releases)
+     - [Changelog](https://github.com/actions/cache/blob/main/RELEASES.md)
+     - [Commits](https://github.com/actions/cache/compare/v5...v6)
+
+     Updates `codecov/codecov-action` from 6 to 7
+     - [Release notes](https://github.com/codecov/codecov-action/releases)
+     -
+     [Changelog](https://github.com/codecov/codecov-action/blob/main/CHANGELOG.md)
+     - [Commits](https://github.com/codecov/codecov-action/compare/v6...v7)
+
+     Updates `peter-evans/create-pull-request` from 7 to 8
+     - [Release
+     notes](https://github.com/peter-evans/create-pull-request/releases)
+     -
+     [Commits](https://github.com/peter-evans/create-pull-request/compare/v7...v8)
+
+     Updates `actions/cache` from 5 to 6
+     - [Release notes](https://github.com/actions/cache/releases)
+     - [Changelog](https://github.com/actions/cache/blob/main/RELEASES.md)
+     - [Commits](https://github.com/actions/cache/compare/v5...v6)
+
+     --- updated-dependencies:
+     - dependency-name: actions/checkout
+      dependency-version: '7'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     - dependency-name: actions/setup-node
+      dependency-version: '7'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     - dependency-name: actions/setup-python
+      dependency-version: '7'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     - dependency-name: actions/upload-artifact
+      dependency-version: '7'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     - dependency-name: actions/cache
+      dependency-version: '6'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     - dependency-name: codecov/codecov-action
+      dependency-version: '7'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     - dependency-name: peter-evans/create-pull-request
+      dependency-version: '8'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     - dependency-name: actions/cache
+      dependency-version: '6'
+      dependency-type: direct:production
+      update-type: version-update:semver-major
+      dependency-group: github-actions
+     ...
+
+     Signed-off-by: dependabot[bot] <support@github.com>
+ * Add Dependabot updates for GitHub Actions versions
+
+     * Add .github/dependabot.yml: weekly grouped bumps for workflows and
+     .github/actions/*
+     * Document the action-version updates in CI.md
+
+ * CI: update conda lock files
+
+ * Add halo bias comparisons with CCL
+
+     * Add compare_halo_bias: b(M, z), each code at its own sigma(M, z)
+     * Add compare_halo_bias_sigma: b(sigma) at NumCosmo's sigma, through CCL's
+     HaloBias._get_bsigma
+     * Pin the signature of CCL's _get_bsigma on HaloBias and the three models
+     in test_comparison.py
+     * Test both comparisons' output, filter redshift check and the arguments
+     CCL receives
+     * Test b(sigma) and b(M, z) agreement for every pair on all six
+     ccl_cosmo_eh_linear cases
+     * Set BSIGMA_RELTOL and BM_RELTOL from the measured maxima given in their
+     comments
+     * Describe the tested comparisons in the test_comparison.py module
+     docstring
+
+ * Add halo bias pairings between CCL and NumCosmo
+
+     * Add numcosmo_py/ccl/halo_bias_pairing.py with CCL/NumCosmo pairs for
+     three halo bias models
+     * Pair HaloBiasSheth99, HaloBiasSheth01 and HaloBiasTinker10 with
+     NcHaloBiasSTSpher, STEllip, Tinker
+     * Return HaloBiasPair: CCL bias, NumCosmo multiplicity function, builder of
+     the NumCosmo bias
+     * Set NumCosmo's delta_c to CCL's 1.68647019984; every other parameter is
+     both codes' default
+     * Pair Tinker et al. (2010) at 200m, 200c and 500c on the Tinker (2008)
+     multiplicity function
+     * tinker10_pair raises ValueError for any other rho_type or a mismatched
+     nc_mdef
+     * Add test_halo_bias_pairing.py
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Name the multiplicity function in nc_multiplicity_func_get_matter_Delta errors
+
+     * Name the type and the MEAN and CRITICAL definitions in the VIRIAL and FoF
+     g_error messages
+     * Document Delta_m for MEAN and CRITICAL and the g_error for VIRIAL and FoF
+
+ * Correct the Sheth-Tormen and Tinker halo bias documentation
+
+     * Use a, not a_c, in the NcHaloBiasSTSpher formula
+     * Add the brackets of Sheth, Mo & Tormen (2001), eq. (8), to the
+     NcHaloBiasSTEllip formula
+     * Use delta_c, not delta_sc(z), in the NcHaloBiasSTEllip formula
+     * Name the parameters each *_new_full sets in the three class descriptions
+     * State that NcHaloBiasTinker's A, a and C depend on Delta_m, and B, b, c
+     are free parameters
+     * State that NcHaloBiasTinker needs a MEAN or CRITICAL mass definition;
+     VIRIAL and FoF stop
+     * Name the NcHaloBiasSTEllip dataset after astro-ph/9907024, Sheth, Mo &
+     Tormen (2001)
+     * Fix the typo "contrats" in NcHaloBiasSTEllip and a double space in
+     NcHaloBiasSTSpher
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Use NC_MULTIPLICITY_FUNC_DELTA_C0 for the Sheth-Tormen halo biases' delta_c
+
+     * Behavior change: NcHaloBiasSTSpher, NcHaloBiasSTEllip default delta_c
+     1.686 -> 1.68647
+     * Results change: b higher by 1.8e-4 to 2.8e-4 (Omega_m = 0.3, M =
+     1e12-1e15 Msun, z = 0 and 1)
+     * Figures: nc_halo_bias_eval before/after; flat LCDM, sigma8 = 0.9; 5
+     masses in 1e12-1e15; z = 0, 1
+     * Restore the previous default with nc_halo_bias_st_spher_new_full or
+     _st_ellip_new_full
+     * 1.68647 is the Einstein-de Sitter delta_c of Sheth & Tormen (1999) and
+     Sheth, Mo & Tormen (2001)
+     * NcHaloBiasTinker keeps 1.686, the value of Tinker et al. (2010)
+     * Update the dataset comments in nc_halo_bias_st_spher.c and
+     nc_halo_bias_st_ellip.c
+     * Add the test /nc/halo_bias/st/default_delta_c to test_nc_halo_bias.c
+
+ * Set the Sheth & Tormen (1999) halo bias default a to 0.707
+
+     * Behavior change: NcHaloBiasSTSpher default a 0.75 -> 0.707; b lower by
+     about 5%
+     * Results change: b lower by up to 4.8% at z = 0 and 5.4% at z = 1 (Omega_m
+     = 0.3, 1e12-1e15 Msun)
+     * Figures: nc_halo_bias_eval before/after; flat LCDM, sigma8 = 0.9; 5
+     masses in 1e12-1e15; z = 0, 1
+     * Restore the previous default with nc_halo_bias_st_spher_new_full (mfp,
+     1.686, 0.75, 0.3)
+     * a = 0.707 is Sheth & Tormen (1999), below eq. (10)
+     * Update the dataset comment in nc_halo_bias_st_spher.c
+     * Add the test /nc/halo_bias/st_spher/default_a to test_nc_halo_bias.c
+
+ * Use the mean-density Delta in the Tinker (2010) halo bias
+
+     * Behavior change: NcHaloBiasTinker at MEAN definitions; 200m b lower by up
+     to 12.6% at z = 0
+     * Results change: 200m b lower by up to 3.4% at z = 1 (Omega_m = 0.3, M =
+     1e12-1e15 Msun)
+     * Results change: none at CRITICAL definitions
+     * Figures: nc_halo_bias_eval before/after; flat LCDM, sigma8 = 0.9; 5
+     masses in 1e12-1e15; z = 0, 1
+     * The previous MEAN values are those of a CRITICAL definition with the same
+     Delta
+     * Take Delta from nc_multiplicity_func_get_matter_Delta, as Tinker et al.
+     (2010), eq. (1)
+     * Known limitation: evaluating NcHaloBiasTinker on a VIRIAL or FoF mass
+     function stops with g_error
+     * Replace the TODO in nc_halo_bias_tinker.c with a one-line comment
+     * Add the test /nc/halo_bias/tinker/mean_delta to test_nc_halo_bias.c
+
+ * Fix the warnings of a full docs build
+
+     * Rewrap the ncm_catalog_shallow_dup doc so no line starts with @catalog:
+     (duplicate parameter)
+     * Rewrap the nc_wl_cluster_lens_prepare_sigma_crit_inv doc so no line
+     starts with returns:
+     * Link nc_galaxy_shape_factor_intrinsic_eval_marginal, the existing
+     function, in the spectral page
+     * Build SUNDIALS with -Wno-maybe-uninitialized (GCC false positive, sources
+     unpatched)
+
+ * Add the CCL halo mass function benchmark page
+
+     * Add docs/benchmarks/ccl_mass_function.qmd comparing dn/dlnM and f(sigma)
+     of CCL and NumCosmo
+     * Compare 16 pairs of fit and mass definition from
+     multiplicity_func_pairing at CCL defaults
+     * Compare Tinker (2008) at 200m at four settings of CCL's sigma(M, a) table
+     * Register the page with one sidebar entry, one index line and its
+     meson.build entry
+     * Add Bocquet2016 and Despali2016 to docs/references.bib
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Fix the curvature labels of the CCL benchmark parameter sets
+
+     * Labels change: rename "XCDM, spherical, 2nu" to "XCDM, hyperbolic, 2nu"
+     (Omega_k = +0.05)
+     * Labels change: rename "XCDM, hyperbolic" to "XCDM, spherical" (Omega_k =
+     -0.05)
+     * Every CCL benchmark page includes docs/benchmarks/_setup_models.qmd and
+     shows the new labels
+     * Fix the same two names in the parameter overview of ccl_two_point.qmd
+
+ * Check that C tests split by test path run every subtest once
+
+     * Add .github/scripts/check_test_paths.py: compares the -l -r <path> lists
+     with the full -l per executable
+     * Read the split from meson introspect --tests; fail on unselected, doubly
+     selected or empty paths
+     * Fail when no executable is registered with -r, so a change in how 'paths'
+     is passed is caught
+     * Run it in the lint-built job against the built tree
+
+ * Remove GLib version branches made dead by the 2.68 minimum
+
+     * Drop the g_memdup fallbacks in ncm_rng_discrete_new and
+     _ncm_bootstrap_get_property (g_memdup2 is 2.68)
+     * Drop the g_file_set_contents fallback for g_file_set_contents_full in
+     ncm_cfg.c (2.66)
+     * Drop the always-true GLib < 2.38 guards in test_nc_cbe_common.c
+
+ * Require GLib 2.68 and register the split tests unconditionally
+
+     * Behavior change: glib_req goes from >= 2.54.0 to >= 2.68.0; the library
+     already calls g_memdup2 (2.68)
+     * Drop the GLib version condition on the 'paths' registration in
+     tests/c/meson.build; -r is in 2.68
+
+ * Select the split shape_interp tests with -r instead of -p
+
+     * Use GLib -r (--run-prefix): -p selects only one level below the path, -r
+     the whole subtree
+     * Register the split only with GLib >= 2.68, the first stable release with
+     -r; older GLib runs one test
+
+ * Split nc_data_cluster_wl_factor_shape_interp into one meson test per subtest
+
+     * Add a 'paths' key to the C test loop: one executable, one meson test per
+     GLib -p path
+     * Register nc_data_cluster_wl_factor_shape_interp as five tests: write,
+     shape_factor, free_pop, new_pop, file
+     * Fix the Cov-c timeouts: the single binary took 112 to 175 s against the
+     180 s limit
+
+ * Drop author-year citations from the WtG shape factor and shear scatter docs
+
+     * Name the method by Weighing the Giants in NcGalaxyShapeFactorWtG and
+     NcGalaxyShearScatter
+     * The wl_ellipticity.qmd section linked from both docs cites Applegate2014
+     and Mandelbaum2018
+
+ * Move the binned estimator derivations and references to a theory page
+
+     * Add wl_binned_profile.qmd: DeltaSigma and g_t estimators, variances,
+     models, expected value, likelihood
+     * Register the page in meson.build, _quarto.yml.in and theory/index.qmd
+     * Add 15 references.bib entries checked against ADS (Umetsu2020,
+     Schrabback2018, Hoekstra2000, ...)
+     * Shorten the NcGalaxyWLBinnedEstimatorDeltaSigma and
+     NcGalaxyWLBinnedEstimatorGt docs and link the page
+     * Drop author-year citations from the NcGalaxyWLBinnedEstimator and
+     NcGalaxyWLBinnedScatterGauss docs
+     * Rename the member factor f_i to a_j in the NcGalaxyWLObsBinned and
+     eval_model_exact docs
+
+ * Add --binned to the cluster-wl and cluster-wl-load commands
+
+     * --binned "delta_sigma ..." or "gt ..." replaces the per-galaxy likelihood
+     by NcDataClusterWLBinned
+     * The bins are n_bins edges log-spaced in [--r-min, --r-max] (8 by default)
+     or explicit edges
+     * Mock galaxies get an NcGalaxyPz tabulated from their redshift factor to
+     mock_pz_reltol
+     * In binned mode the default free parameter is the mass; freeing the
+     cluster centre is a usage error
+     * --mask of cluster-wl-load restricts the galaxies of the binned profile
+     * With --binned a loaded catalog's ellipticity convention need not match
+     the shape factor
+     * Python tests of the binned likelihood and its generators, with a CLMM
+     cross-check when installed
+     * 12 CLI tests in test_wl_app.py; declare clmm as an optional extra
+
+ * Add a classic binned cluster weak-lensing likelihood
+
+     * Add NcDataClusterWLBinned, the likelihood of a binned weak-lensing
+     profile (NcGalaxyWLObsBinned) of a cluster
+     * Add NcGalaxyWLBinnedEstimator, which builds the profile from a per-galaxy
+     NcGalaxyWLObs and gives its model
+     * NcGalaxyWLBinnedEstimatorDeltaSigma: the excess surface mass density as
+     in Umetsu et al. 2020
+     * NcGalaxyWLBinnedEstimatorGt: the weighted mean reduced tangential shear,
+     model of Schrabback et al. 2018
+     * The exact property evaluates the expected value of the estimator galaxy
+     by galaxy
+     * Average Sigma_cr^-1 and Sigma_cr^-2 over each galaxy's NcGalaxyPz to
+     pz-reltol, OpenMP over the galaxies
+     * Add NcGalaxyWLBinnedScatter and NcGalaxyWLBinnedScatterGauss, the
+     Gaussian of the profile covariance
+     * Register the types; regenerate nc.pyi and the enum nick table
+     * C test of the abort paths, the ref/free/clear functions and the mean
+     vector
+
+ * Describe the Weighing the Giants shear-estimator likelihood
+
+     * Add the section on NcGalaxyShapeFactorWtG and NcGalaxyShearScatter to
+     wl_ellipticity.qmd
+     * Use \mathcal{R} for the responsivity and zeta for the Faddeeva argument
+     (R and z are taken)
+     * Add Gatti2021, Huff2017, Li2023 and Sheldon2017 to references.bib,
+     checked against ADS
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Add the WtG shape factor and the shear scatter to the cluster WL commands
+
+     * Add --shape-factor wtg (GalaxyShapeFactorGenWtG): responsivity,
+     sigma_from_catalog, e_rms, std_e_rms
+     * Add --shape-dist shear_scatter (GalaxyShapeDistGenShearScatter): sigma,
+     gamma, include_noise
+     * Refuse a free halo center, and a free sigma with sigma_from_catalog, as
+     --parameter-list errors
+     * Test the wtg columns, the incompatible pairs and the refused free
+     parameters
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Rename --pop-dist to --shape-dist and check pairs with is_compatible
+
+     * Behavior change: --pop-dist is now --shape-dist in generate
+     cluster-wl[-load] and wl-catalog tables, no alias
+     * Rename GalaxyPopGen* to GalaxyShapeDistGen*, parse_pop_dist to
+     parse_shape_dist, pop_gen to shape_dist_gen
+     * Replace requires_sigma/supports_sigma with
+     nc_galaxy_shape_factor_is_compatible in check_shape_dist_compat
+     * Add get_model to the shape-distribution generators
+
+ * Let a shape factor say whether it can evaluate with a model
+
+     * Add nc_galaxy_shape_factor_is_compatible and its vfunc; the default
+     accepts a model of get_model_ids
+     * NcGalaxyShapeFactorVarAdd requires a population with a Gaussian width
+     there, in place of its prepare check
+     * nc_galaxy_shape_factor_prepare aborts on a model of the NcmMSet the
+     factor cannot evaluate with
+     * Results change: none; the bit-check arrays are identical to master
+     * Add the is_compatible test; regenerate nc.pyi
+
+ * Add NcGalaxyShapeFactorWtG, the shear-estimator likelihood of Weighing the
+     Giants
+
+     * Add NcGalaxyShapeFactorWtG: K(hat g_t - mu_t) of Applegate et al. 2014
+     (Eqs. 8-10), K the NcGalaxyShearScatter
+     * hat g_t = Re(eps u*) / (s R), with R from the catalog column responsivity
+     * sigma-from-catalog takes the core width from the catalog column e_rms; it
+     fixes the columns at construction
+     * Its closure binds the NcGalaxyShearScatter; gen_shear draws both
+     components from the kernel
+     * prepare aborts when the halo center is free, and when sigma is free with
+     sigma-from-catalog
+     * Add test_nc_galaxy_shape_factor_wtg.c and the ref/clear test in
+     test_ncm_generic.c; regenerate nc.pyi
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Add NcGalaxyShearScatter, the scatter of a linear shear estimator
+
+     * Add NcGalaxyShearScatter: a Voigt in the residual of the tangential shear
+     estimate, Applegate et al. 2014
+     * Gamma = 0 evaluates the Gaussian in closed form; parameters sigma and
+     gamma, property include-noise
+     * The model has its own model-set id; it is not an NcGalaxyShapePop
+     * Add test_nc_galaxy_shear_scatter.c and the comparison with
+     scipy.special.voigt_profile in Python
+     * Add the ref/clear test to test_ncm_generic.c; regenerate enum_nicks.json
+     and nc.pyi
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Pass the tangential direction to the shape factor evaluations and draw
+
+     * API change: the closure evaluations at one and at n shears take u = exp(2
+     i phi) of the galaxy
+     * API change: nc_galaxy_shape_factor_gen_shear takes u after the shear
+     * NcDataClusterWLFactor passes the rotation it already computes; the
+     intrinsic factors ignore it
+     * Results change: none; the bit-check arrays are identical to master
+     * Speed: 2.4068e9 Ir in m2lnL_val over 6 evaluations, 2.4043e9 on master
+     (+0.10%); 1 thread equal
+     * Update the VarAdd test and the mock tutorial; regenerate nc.pyi
+
+ * Hold the population fragment in the intermediate-class slot of the shape data
+
+     * API change: NcGalaxyShapeFactorData drops pop_data and gains pdata, the
+     state of the intermediate class
+     * pdata has destroy, row and column hooks like ldata; the base creates no
+     population state
+     * NcGalaxyShapeFactorIntrinsic data_init creates the population fragment;
+     the four factors chain up to it
+     * Add NC_GALAXY_SHAPE_FACTOR_INTRINSIC_DATA_POP and
+     nc_galaxy_shape_factor_intrinsic_data_peek_pop_data
+     * NcGalaxyShapeFactor no longer includes nc_galaxy_shape_pop.h
+     * Results change: none; the bit-check arrays are identical to master and
+     the catalog columns keep their order
+     * Update inspect.py and the Python tests; regenerate nc.pyi
+
+ * Add NcGalaxyShapeFactorIntrinsic, the parent of the intrinsic-ellipticity
+     factors
+
+     * Add NcGalaxyShapeFactorIntrinsic: the marginal over chi_I drawn from a
+     NcGalaxyShapePop
+     * VarAdd, MomentsGauss, MomentsTilt and Spectral derive from it; their type
+     names do not change
+     * Move eval_marginal, eval_ln_marginal, eval_nodes and eval_line to the
+     intrinsic class
+     * API change: eval_shear*, eval_marginal, eval_ln_marginal*,
+     direct_estimate become nc_galaxy_shape_factor_intrinsic_*
+     * The population closure, model ids, update and draw move to the intrinsic
+     class
+     * NcGalaxyShapeFactor gets update_data and gen_shear vfuncs; integ and
+     gen_shear have no default
+     * Results change: none; the bit-check arrays are identical to master
+     * Add the intrinsic ref/clear test to test_ncm_generic.c; regenerate nc.pyi
+
+ * Track the models of a shape factor through a get_model_ids hook
+
+     * Add the get_model_ids vfunc of NcGalaxyShapeFactor; the default lists the
+     NcGalaxyShapePop
+     * nc_galaxy_shape_factor_prepare counts the changes of every listed model
+     with one NcmModelCtrl each
+     * API change: get_pop_hash becomes nc_galaxy_shape_factor_get_model_hash
+     * NcDataClusterWLFactor gates its shape update step on the model hash
+     (_step_shape_update)
+     * Results change: none; the bit-check arrays are identical to master
+     * Regenerate nc.pyi
+
+ * Draw and update the shape factor data with the model set
+
+     * API change: gen_shear takes the NcmMSet in place of the population, as
+     the position and redshift gen
+     * API change: update_data_pop becomes update_data (gsf, mset, data)
+     * NcDataClusterWLFactor no longer peeks the population to draw or update
+     the galaxies
+     * Results change: none; the 8 resampled mocks are bit-identical to master
+     * Update inspect.py, the VarAdd test and the mock tutorial; regenerate
+     nc.pyi
+
+ * Evaluate the shape factor through a closure bound to the model set
+
+     * Add NcGalaxyShapeFactorIntegrand: evaluation at one shear, at n shears
+     and along a line
+     * Add nc_galaxy_shape_factor_integ and the integ vfunc; the default binds
+     the NcGalaxyShapePop
+     * NcDataClusterWLFactor keeps the closure beside integ_pos and integ_z and
+     re-prepares it each cycle
+     * The dataset no longer peeks the population to evaluate; int_arg and
+     cub_arg carry the closure
+     * Results change: none; 128 per-galaxy -2lnP arrays and the mocks are
+     bit-identical to master
+     * Add the spectral integ test: the closure and its copy give the values of
+     the direct calls
+     * Add the new_pop tests: the dataset follows a new population object put in
+     the model set
+     * Regenerate nc.pyi
+
+ * Request an attainable tolerance in the quadrature reference of the CCL test
+
+     * test_bessel_transform_matches_quadrature: reference quad epsrel 1e-12 ->
+     1e-8; the test rtol 1e-5 is unchanged
+     * 1e-12 was not attained: quad warned of roundoff and the k = 0.02
+     reference was off by 1.5e-8
+     * At 1e-8: within 4.0e-10 (k = 0.01) and 3.8e-9 (k = 0.02) of a piecewise
+     Gauss-Legendre evaluation, no warning
+
+ * Name the three missing public headers in the umbrellas
+
+     * numcosmo-math.h: add ncm_data_dist2d.h and ncm_fit_state.h
+     * numcosmo.h: add nc_cbe.h
+     * Every header of the public meson header lists is now named in an
+     umbrella; ncm_flapack.h (nogi list) stays out
+
+ * State how CCL's Limber integration misses in the two-point benchmark
+
+     * ccl_two_point.qmd: at the isolated multipoles CCL's qag (relative
+     tolerance 1e-4) returns an inaccurate value and reports convergence
+     * Replaces "the integration fails": no failure or fallback is reported
+     there
+
+ * Cap the position rejection loop of the WL factor resample
+
+     * _nc_data_cluster_wl_factor_resample: abort after 1e6 draws with no
+     projected radius in [r_min, r_max]
+     * The g_error names the galaxy, the cut and the range of radii drawn; the
+     loop spun forever before
+     * A support overlapping the cut with acceptance 1e-4 reaches the cap with
+     probability e^-100
+     * Add /nc/data_cluster_wl_factor/resample_cap: a [100, 200] Mpc cut aborts
+     with the message (0.3 s)
+
+ * Fix the reference leaks in nc_xcor_AB_new
+
+     * Allocate cl_obs and mixing only when their file is given; the NULL
+     branches leaked the allocation
+     * Free the submatrix taken from mixing_full
+     * Drop the constructor's references to mixing, cl_th and cl_obs after
+     g_object_new, which keeps its own
+
+ * Compute the mock declinations with arctan2 of the jittered position
+
+     * MockGenerator: dec = arctan2(x3, hypot(x1, x2)) in
+     _clusters_from_detected_halos and generate_halos
+     * The old arcsin(x3 / r) used the radius before the jitter: NaN when |x3| >
+     r, up to 10.5 deg off near the poles
+     * Against mpmath on 20000 jittered positions: new max error 1.4e-14 deg,
+     old 997 NaN
+     * test_generate_clusters_from_halos_real_only: check x1, x2, x3 against RA,
+     DEC and cluster_r
+
+ * Pass the FKEM sampling explicitly in the CCL non-Limber test
+
+     * test_angular_cl_matches_ccl_non_limber: set fkem_Nchi=1024 and
+     fkem_chi_min=1e-6, the values pyccl chose
+     * Removes the 6 CCLWarnings; the CCL reference at ell 2, 8 and 32 is
+     bit-identical
+
+ * Extend the sbessel closure ban to the C tests
+
+     * check_doc_style.sh: add tests/c/ncm/specfunc/test_ncm_sbessel_* to the
+     closure -> constraint terminology scan
+
+ * Drop the unused nc_hicosmo.h include from ncm_util.c
+
+     * ncm_util.c uses no Nc symbol; the include made the Ncm core depend on the
+     Nc library headers
+
+ * Fix the document name in the NcGalaxyRedshiftPopLSSTSRD class doc
+
+     * SRD is the LSST DESC Science Requirements Document, not a Science Roadmap
+     Document
+     * State the density p(z), its parameters and the lim interval it is
+     normalized on
+     * Name the Y1 and Y10 source and lens constructors
+
+ * Check the APES walker count at start_run
+
+     * Behavior change: a walker count below points-per-dim x dimension aborts
+     at start_run, not at construction or in a setter
+     * Remove the checks from _ncm_fit_esmcmc_walker_apes_set_sys,
+     set_vkde_points_per_dim and set_local_frac
+     * Fixes --vkde-points-per-dim: ncm_fit_esmcmc_walker_apes_new (20, 8)
+     aborted with the default 12 before the option applied
+     * Document the abort on NcmFitESMCMCWalkerAPES:vkde-points-per-dim
+     * Add /ncm/fit/esmcmc/apes/walker_count: the app's setter order starts, the
+     default count aborts at start_run
+
+ * Close the figures of the inspect commands
+
+     * InspectClusterNCounts: the plot helpers return their figures; run()
+     closes them after plt.show()
+     * InspectGalaxyShapeIntegrand: close the figure after plt.show()
+
+ * Evaluate the Bianchi I modulus in the aberrated rest-frame direction
+
+     * Behavior change: NcDataHCosmoBIDistMu evaluates the rest-frame modulus at
+     n_rest, not at the observed direction
+     * Results change: -2lnL moves by 1.877e-3 in test_nc_hcosmo_bi_dist data (H
+     70, 72, 75, v ~ 370 km/s)
+     * Add nc_observer_velocity_n_rest(), the exact aberration of the source
+     direction
+     * Test n_rest: unit norm, frequency relation, inversion by -v, parallel and
+     perpendicular cases
+     * Test that v is in the sky frame: isotropic -2lnL unchanged by a rotation
+     of the axes with v != 0
+     * Regenerate nc.pyi
+
+ * Refresh the halo WL steps when NcDataClusterWLFactor replaces its
+     NcGalaxyHaloWL
+
+     * Fix: a new halo WL object counted its changes from zero, so equal hashes
+     hid the replacement
+     * Reset the stored radius, profile and geometry hashes to 0 when the halo
+     WL object is replaced
+     * The lens table of the new object is now built
+     (test_distance_zf_required_after_model_swap)
+
+ * Tabulate the inverse critical density in NcWLClusterLens for the WL likelihood
+
+     * Results change: CHEB_WEIGHTS reads 1/Sigma_cr from a table, -2lnL differs
+     by about 1e-16 relative
+     * Remove the per-galaxy Sigma_cr node arrays of NcDataClusterWLFactor (46
+     MB per copy on HWL16a-002)
+     * Add nc_wl_cluster_lens_prepare_sigma_crit_inv, built on [z_cl, z_max]
+     given by the caller
+     * Add NcWLClusterLens:sigma-crit-inv-reltol (default 1e-14) and
+     nc_wl_cluster_lens_sigma_crit_inv
+     * API change: nc_wl_cluster_lens_reduced_shear takes 1/Sigma_cr and is
+     inline
+     * Add ncm_spectral_compute_chebyshev_coeffs_batch, fixed-N coefficients of
+     a vector function
+     * Add ncm_spectral_panels_builder_build_uniform, equal panels of N
+     coefficients
+     * Add the uniform mode of NcmSpectralPanels: direct panel index and a
+     power-basis copy for N <= 9
+     * Make ncm_spectral_panels_eval_row inline, with a switch on N for uniform
+     sets
+     * Keep a pointer to each panel's coefficients in NcmSpectralPanels
+     * Add C tests for the batch expansion, uniform panels and builder, and the
+     lens table
+
+ * Take the shape factor workspace once per evaluation loop
+
+     * Results change: none; -2lnL and APES chains bit-identical to master on
+     HWL16a-002
+     * Add nc_galaxy_shape_factor_workspace_get/return and the class methods
+     workspace_get/return
+     * API change: eval_shear_nodes, eval_shear_line and their hooks take a
+     nullable workspace
+     * NcGalaxyShapeFactorSpectral: a workspace is one work-pool slot; the line
+     pool is merged into it
+     * NcGalaxyShapeFactorSpectral: eval_nodes and the line expansion pass the
+     workspace to eval_ln
+     * NcDataClusterWLFactor takes one workspace for the whole CHEB_WEIGHTS
+     evaluation
+     * Locks per evaluation of 22,945 galaxies: 116,664 -> 4
+     * Time per evaluation (1 thread): 36.9 -> 32.3 ms; APES 1000 walkers, 12
+     threads: 76.5 -> 65.2 s
+     * Test the wrappers with a workspace against the hooks taking their own;
+     regenerate nc.pyi
+
+ * Describe the shear path through NcGalaxyHaloWL and NcWLClusterLens in the WL
+     docs
+
+     * galaxy_wl_framework.qmd: sibling per-galaxy fragments and the shape
+     factor at a given g
+     * galaxy_wl_framework.qmd: the change values that gate updates
+     * galaxy_wl_framework.qmd: generation and likelihood use the same shear
+     * galaxy_wl_mock.qmd: draw shapes with gen_shear and evaluate with
+     eval_shear
+     * cluster_wl_simul.qmd, wl_shape_marginal.qmd: catalogs from
+     required_columns
+
+ * Evaluate the cluster WL likelihood through NcGalaxyHaloWL with a model-free
+     shape factor
+
+     * Results change: resampled mocks differ by <= 5.8e-15; likelihood
+     bit-identical to master
+     * API change: eval_shear, eval_shear_nodes, eval_shear_line, gen_shear take
+     g and the population
+     * API change: nc_galaxy_shape_factor_data_new takes no position or redshift
+     fragment
+     * API change: prepare_data_array drops its update flags; direct_estimate
+     takes the rotations
+     * Remove integ, gen, the radius/optzs/crit hashes and the per-node API of
+     the shape factor
+     * Remove nc_data_cluster_wl_factor_peek_data_array; add
+     nc_data_cluster_wl_factor_required_columns
+     * Add NcGalaxyHaloWL: per galaxy R, exp(2 i phi), Sigma, mean Sigma, and
+     the reachable-range bound
+     * NcDataClusterWLFactor keeps one record per galaxy: position, redshift,
+     halo WL and shape fragments
+     * No object keeps a model past a call; change values count prepares seen by
+     NcmModelCtrl
+     * NcGalaxyRedshiftFactorComposed tracks its models with NcmModelCtrl
+     instead of combining pkeys
+     * The bound copy takes every profile and mass-summary parameter and is
+     redone for a new profile
+     * C tests draw their mocks with the dataset resample
+     * Add C tests: cache consistency, required columns, halo-centric radius and
+     shear rotation
+     * Remove the Python cache-consistency and halo-centric tests, now in C
+     * Update cluster_wl.py, inspect.py, the example and the Python tests;
+     regenerate nc.pyi
+
+ * Add NcWLClusterLens, the reduced shear of a cluster at its redshift
+
+     * NcWLClusterLens computes Sigma and mean Sigma at R, Sigma_cr at z_s and
+     the reduced shear
+     * prepare caches the lens-side distances (cosmology, z_cl)
+     * prepare caches r_s and rho_s (cosmology, profile, mass summary, halo
+     position)
+     * The geometry and profile change values count prepares that saw a change
+     (NcmModelCtrl)
+     * The geometry compares z_cl by value, so moves of the halo center leave it
+     unchanged
+     * Tests: values in flat and curved cosmologies, change values,
+     serialization
+     * Regenerate nc.pyi
+
+ * Add nc_halo_position_get_rotation
+
+     * nc_halo_position_get_rotation copies the rotation that takes the halo to
+     the positive z axis
+     * nc_halo_position_rotate and it share the lazy update of the rotation
+     * Test that the copied rotation gives the vectors of
+     nc_halo_position_rotate bit for bit
+     * Regenerate nc.pyi
+
+ * Declare pyyaml in environment.yml and regenerate the conda locks
+
+     * Add pyyaml to environment.yml, required by check_deps for the
+     row-selection imports
+     * Regenerate the three CI locks; formatters, compilers, numpy, gsl and glib
+     unchanged
+
+ * Select the rows of a cluster WL likelihood with YAML row selections
+
+     * Add nc_galaxy_pz_cdf, implemented exactly by NcGalaxyPzBSplineSqrt from
+     its cumulative table
+     * Add nc_halo_position_projected_radius_array and
+     nc_galaxy_wl_obs_pz_cdf_array
+     * Add numcosmo_py.experiments.wl_row_selection: radius, column, z-support,
+     object-id, and, or, not
+     * load_cluster_wl evaluates a row selection at the experiment's cluster and
+     cosmology and sets the mask
+     * Add --mask to generate cluster-wl-load: a YAML file or inline YAML
+     * Add pyyaml to the app extra
+     * Add C tests of the three functions and Python tests of the selectors and
+     of --mask
+
+ * Rotate the additive bias in nc_galaxy_shape_factor_direct_estimate
+
+     * Behavior change: direct_estimate rotates each galaxy's c1, c2 into its
+     tangential/cross frame before averaging
+     * Rename the averaged bias to mean_ct and mean_cx and document the rotation
+     * Recompute the frozen gt, gx of test_direct_estimate_parity_legacy;
+     sigma_t, sigma_x, rho unchanged
+     * Add /nc/galaxy_shape_factor_spectral/direct_estimate: exact recovery of
+     (g_t, g_x) with nonzero m and c
+
+ * Copy the NcmCatalog matrix with its own function
+
+     * Behavior change: ncm_catalog_replace_by_copy sets
+     NCM_CATALOG_ERROR_WRONG_TYPE on a DOUBLE column
+     * Add ncm_catalog_replace_data_by_copy, which copies the matrix of the
+     DOUBLE columns
+     * Copy the matrix once in _obs_make_private of NcDataClusterWLFactor; drop
+     the matrix_copied guard
+     * Test the DOUBLE rejection in /ncm/catalog/shallow_dup and use the new
+     function in /nc/dist_mu_obs/shallow_dup
+     * Regenerate ncm.pyi
+
+ * Set DATA_CACHE_VERSION to 9 in weekly_flaky.yml
+
+     * Match build_check.yml after the CF4 asset replacement
+
+ * Store NcmCatalog columns as one array each and add shallow_dup
+
+     * Behavior change: NcmCatalog files store INT and BOOL columns in col-data,
+     not int-data/bool-data; rebuild old files
+     * Replace the nc_dist_mu_obs_cf4_snia.gvar asset in the col-data layout and
+     set DATA_CACHE_VERSION to 9
+     * Give each INT, BOOL and DOUBLE_SEPARATE column of NcmCatalog its own
+     GArray; DOUBLE columns stay in the matrix
+     * Add NCM_CATALOG_COL_TYPE_DOUBLE_SEPARATE with
+     ncm_catalog_set_double_column and get_double_column
+     * Add the NcmCatalog shallow_dup vfunc and ncm_catalog_shallow_dup, which
+     share the matrix and column arrays
+     * Add ncm_catalog_replace_by_copy, which copies one column array or the
+     whole matrix for a DOUBLE column
+     * Chain shallow_dup in NcGalaxyWLObs and NcHaloCatalog to copy their own
+     state into the duplicate
+     * Add ncm_data_notify_shared_duplicate and
+     ncm_dataset_notify_shared_duplicate
+     * Call ncm_dataset_notify_shared_duplicate on the worker copies of NcmFitMC
+     and NcmFitESMCMC
+     * Document that a caller of register_shared must notify every duplicate
+     * NcDataClusterWLFactor copies the columns its resample writes on the first
+     resample of a shared duplicate
+     * Remove the owner qdata of NcDataClusterWLFactor; register_shared only
+     sets the shared objects
+     * Read DOUBLE_SEPARATE columns in numcosmo_py.helper catalog_column and
+     fill_catalog
+     * Add C tests of DOUBLE_SEPARATE and of shallow_dup for NcmCatalog,
+     NcDistMuObs, NcGalaxyWLObs, NcHaloCatalog
+     * Regenerate nc.pyi, ncm.pyi and enum_nicks.json
+
+ * Give NcGalaxyWLObs one typed constructor and use the NcmCatalog API
+
+     * Behavior change: nc_galaxy_wl_obs_new takes col_types and n_types; pass
+     all DOUBLE for the old form
+     * Remove nc_galaxy_wl_obs_get_index, _get, _set, _peek_data, _peek_columns
+     and _len
+     * Call ncm_catalog_* in the library and C tests; Python calls resolve to
+     the Ncm.Catalog methods
+     * Pass the column types at every C, Python, example and tutorial call site
+     * Build the private copy of _obs_make_private with the shared catalog's
+     types and INT/BOOL columns
+     * Add C tests /numcosmo/nc_galaxy_wl_obs/typed_columns and
+     /nc/data_cluster_wl_factor/private_copy/types
+     * Regenerate nc.pyi
+
+ * Remove ncm_integral_fixed_calibrate and the FIXED_NODES benchmark column
+
+     * Remove ncm_integral_fixed_calibrate and its helper; nothing uses it after
+     FIXED_NODES
+     * Remove its three tests and their helpers from test_ncm_integral_fixed.c
+     * Keep only the CHEB_WEIGHTS timings in
+     docs/benchmarks/wl_shape_marginal.qmd
+
+ * Drop the FIXED_NODES integration method of NcDataClusterWLFactor
+
+     * Behavior change: FIXED_NODES is removed; use CHEB_WEIGHTS (the default),
+     LNINT or CUBATURE
+     * Remove n-nodes, rule-n, auto-nodes, node-reltol, max-total-nodes,
+     node-config and get_calib_count
+     * CHEB_WEIGHTS reads the rows of one NcGalaxyWLObsChebGrid in place: the
+     stored one, or its own
+     * Remove the qdata grid channel between clones and the internal per-galaxy
+     grid arrays
+     * Add nc_galaxy_wl_obs_cheb_grid_peek_galaxy to read a galaxy's row of the
+     grid
+     * Remove the make_fixed_nodes vfunc of NcGalaxyRedshiftFactor and its two
+     implementations
+     * Remove the FIXED_NODES options from numcosmo_py (IntegMethod, CLI node
+     options)
+     * Truth test reference is CHEB_WEIGHTS at every level; levels 2 and 5 agree
+     to 8.3e-13
+     * Cache-regression tests compare with a dataset built fresh at the same
+     point
+     * Regenerate nc.pyi and the enum nick table; drop the FIXED_NODES
+     comparison from the theory page
+
+ * Read the resampled clusters back in the cluster richness test fixture
+
+     * Fix fixture_sample_data reading 200 entries from a vector of 134 after
+     resample()
+     * Pair each resampled lnR with its own lnM, z and sigma_lnR
+
+ * Abort when a population fragment is evaluated before it is prepared
+
+     * Behavior change: nc_galaxy_shape_pop_eval_p_array aborts on
+     NcGalaxyShapePopData never prepared
+     * Add NcGalaxyShapePopData:prepared, set by nc_galaxy_shape_pop_prepare
+     * Add the C test /nc/galaxy_shape_pop/*/unprepared
+     * Prepare the population of the unprepared shape factor in test_range_edges
+
+ * Use the residual test when the Armijo decrease is below the rounding of phi
+
+     * Fix NcGalaxyShapeFactorMomentsTilt Newton stalls near the solution at
+     large noise (sigma_nu = 1)
+     * The Armijo test runs only when F.step / 2 exceeds 1e3 eps (1 + |W| +
+     |lambda.t|)
+     * Results change: nodes that took halved steps near the solution now take
+     the full step (not measured)
+     * Assert zero solve failures in test_panel_count_rule
+     * Assert the provoked MomentsTilt warnings with pytest.warns
+
+ * Issue NumCosmo warnings as Python warnings of category NumCosmoWarning
+
+     * Behavior change: numcosmo_py routes g_warning to warnings.warn;
+     Ncm.cfg_set_warning_log_handler(None) restores stderr
+     * Python's filters now apply: a repeated warning prints once per location
+     by default
+     * Add ncm_cfg_set_warning_log_handler; its mask includes G_LOG_FLAG_FATAL,
+     so fatal warnings reach it and still abort
+     * Add C tests for the handler and for its reset to the GLib default
+     * Assert the expected warnings with pytest.warns in test_fit,
+     test_data_cluster_wl_factor and its data_prepare tests
+     * Run the auto-node calibration warning test in-process instead of in a
+     subprocess
+
+ * Match CLI output in app tests through one plain_output helper
+
+     * Add numcosmo_py/app/testing.py with plain_output (ANSI codes, box
+     borders, line breaks)
+     * Route every substring match on CliRunner output in 11 app test files
+     through it
+     * Drop the local _plain_output and _unwrapped copies in test_numcosmo_app
+     and test_wl_app
+     * Point the CLI test paragraph of CONTRIBUTING.md at
+     numcosmo_py.app.testing
+
+ * Take the kept rows of the stored CHEB_WEIGHTS grid under a mask
+
+     * A masked dataset builds its shared grid from the rows of the stored grid
+     that its mask keeps
+     * Replace a published grid of other rows instead of building the grid again
+     * Abort in nc_data_cluster_wl_factor_write_cheb_grid on a dataset with a
+     mask
+     * Test equality with the subset catalog, the use of the stored rows and the
+     writer abort
+
+ * Select the rows of a cluster WL likelihood with a mask
+
+     NcDataClusterWLFactor:mask (nc_data_cluster_wl_factor_set_mask/get_mask)
+     holds one boolean per row of the catalog. Only the rows it keeps are
+     loaded, evaluated, bootstrapped and resampled, in the order of their rows;
+     the other rows stay in the catalog untouched, so one catalog, and the
+     interpolants of its rows, serves several selections. The likelihood of a
+     mask equals, bit for bit, that of the catalog made of its rows alone. The
+     mask is serialized as an "ab" variant, checked against the catalog when it
+     is loaded, and the copies of a sampler share a redshift grid only with the
+     same rows. Setting it rebuilds every galaxy at the next prepare, as setting
+     the catalog does.
+
+     set_mask takes a GArray of booleans, copied. Only NULL uses every row: an
+     empty array aborts, as any mask that keeps no row.
+
+     write_shape_interp writes the interpolant of each galaxy to its own row. 
+     write_shape_interp_file, whose file holds one interpolant per row, aborts
+     on a dataset with a mask: a masked dataset reads the rows it keeps from a
+     file written for the whole catalog.
+
+     Originally #503.
+
+ * Strip ANSI codes before matching wl-catalog tables messages
+
+     * CI forces colors, so option names in the error box carry ANSI codes;
+     _unwrapped removes them
+
+ * Replace wl-catalog shape-interp and cheb-grid with wl-catalog tables
+
+     * Behavior change: numcosmo wl-catalog shape-interp is now wl-catalog
+     tables --shape-interp
+     * Add wl-catalog tables with --cheb-grid and --shape-interp; one reading
+     and one output for both
+     * Report no table chosen, and --pop-dist, --shape-factor or --free-pop
+     without --shape-interp
+     * Make CHEB_WEIGHTS the default of --integ-method and IntegMethodOptions
+     * Point the help texts, docstrings and the benchmark page at wl-catalog
+     tables --shape-interp
+     * Test both tables in one call, either order, and the option errors
+
+ * Make CHEB_WEIGHTS the default integration method of NcDataClusterWLFactor
+
+     * Behavior change: integ-method defaults to CHEB_WEIGHTS instead of LNINT;
+     set LNINT to restore it
+     * Results change: -2lnL of a dataset built without integ-method changes by
+     the LNINT integration error
+     * No unconverged galaxy at cheb-tol 1e-8 on HWL16a-002, 060, 064, 094
+     (VarAdd), log10M 13.5 to 15.5
+     * No unconverged galaxy with Spectral interpolants on HWL16a-002, 060, 094
+     at the same masses
+     * Reorder the class documentation of the methods with CHEB_WEIGHTS first
+
+ * Add numcosmo wl-catalog cheb-grid
+
+     * Add the cheb-grid command: writes a catalog with the CHEB_WEIGHTS grid of
+     its galaxies
+     * Take the cluster redshift from the catalog metadata or --cluster-z
+     * Refuse an output outside the directory of the catalog's interpolants file
+     * Test the grid, equal -2lnL with and without it, both command orders and
+     the directory error
+
+ * Keep the stored grid when rows are written back with the same values
+
+     * Compare the data hash after a change of the rows: same values keep
+     NcGalaxyWLObs:cheb-grid
+     * nc_data_cluster_wl_factor_write_shape_interp rewrites every row, which
+     dropped the grid before
+     * Test a row written back with its own value and with another value
+
+ * Store the CHEB_WEIGHTS grid with the catalog
+
+     * Add NcGalaxyWLObsChebGrid: the per-galaxy CHEB_WEIGHTS grid with its
+     z_cl, redshift factor type and data hash
+     * Add NcGalaxyWLObs:cheb-grid, nc_galaxy_wl_obs_set_cheb_grid and
+     nc_galaxy_wl_obs_peek_cheb_grid
+     * Drop the stored grid when a row changes or nc_galaxy_wl_obs_set_pz is
+     called
+     * Make a stored grid the shared grid of the catalog, so the dataset and its
+     clones adopt it
+     * Abort when the stored grid has another cluster redshift or redshift
+     factor type
+     * Add nc_data_cluster_wl_factor_write_cheb_grid, which builds the grid and
+     stores it in the catalog
+     * Test the grid class, the catalog property and the adoption by a dataset
+     * Regenerate nc.pyi
+
+ * Add the CHEB_WEIGHTS options and restrict_range to the cluster WL CLI
+
+     * Add cheb-weights to --integ-method of generate cluster-wl and
+     cluster-wl-load
+     * Add --cheb-tol (default 1e-8) and --cheb-level-min (2 to 7, default 2),
+     equal to the C defaults
+     * Add restrict_range to the spectral --shape-factor options and to the
+     record read from a catalog
+     * Report a --parameter-list name that is not a full name as a CLI error
+     instead of a traceback
+     * Test the options on cluster-wl-load and the parameter-list error
+
+ * Move the catalog column helpers to numcosmo_py.helper
+
+     * Move catalog_column, fill_catalog and col_type_of from
+     numcosmo_py.catalog.table to numcosmo_py.helper
+     * Keep numcosmo_py.app free of the numcosmo_py.catalog package, whose
+     sky_match needs networkx
+
+ * Read and write NcmCatalog columns by type in numcosmo_py
+
+     * Add catalog_column, fill_catalog and col_type_of to
+     numcosmo_py.catalog.table
+     * Convert catalog_to_table and catalog_from_table to the per-type storage
+     * Read columns by name in dist_mu_obs, bianchi and cluster_wl instead of by
+     matrix position
+     * Raise on empty cells of INT or BOOL columns in dist_mu_obs_from_table
+     * Test 64-bit ids through the column bindings, the table helpers and the
+     empty-cell error
+
+ * Store NcmCatalog INT and BOOL columns outside the double matrix
+
+     * Behavior change: the matrix of ncm_catalog_peek_data() holds only the
+     DOUBLE columns
+     * Behavior change: a catalog file with INT or BOOL columns in the matrix is
+     refused; regenerate it
+     * Store INT columns as gint64 (NcmCatalog:int-data) and BOOL columns as
+     gboolean (NcmCatalog:bool-data)
+     * Make each accessor act only on columns of its type and add
+     NCM_CATALOG_ERROR_WRONG_TYPE
+     * Add ncm_catalog_get_data_index and the INT and BOOL column setters and
+     getters
+     * Keep the data hash of catalogs with only DOUBLE columns unchanged
+     * Write the member generator galaxy_id, parent_id and is_central through
+     the column setters
+     * Test exact INT values above 2^53, wrong types, column functions, old
+     layout and the hash bytes
+     * Regenerate enum_nicks.json (new member only), nc.pyi and ncm.pyi
+     * Bump DATA_CACHE_VERSION to 8 for the CF4 catalog asset in the new layout
+
+ * Update the CHEB_WEIGHTS moment cost on the theory and benchmark pages
+
+     * The moments of HWL16a-007 take 0.85 s on 10 threads (7.2 s on one), not 7
+     s
+     * wl_redshift_integral.qmd: the p(z) keeps its moments; a new z_cl
+     recomputes only the straddling galaxies
+
+ * Cache the moments of p(z) and build the CHEB_WEIGHTS grid in parallel
+
+     * NcGalaxyPz keeps its last NC_GALAXY_PZ_CHEB_CACHE_LEN (4) sets of
+     moments, keyed on (a, b, n)
+     * The cache is guarded by a lock held during the computation, so concurrent
+     callers compute once
+     * The cache is not serialized; the sampler copies share it through the
+     shared NcGalaxyWLObs
+     * The prepare() that builds a CHEB_WEIGHTS grid runs its galaxy loop in
+     parallel, as data_prepare
+     * HWL16a-007, first -2lnL without data_prepare, 10 threads: 7.23 s before,
+     0.85 s now
+     * -2lnL unchanged bit for bit (-2470.7060728333); later evaluations
+     unchanged (16.5 ms)
+     * New z_cl (0.297): 0.078 s on 10 threads, 0.525 s on 1; back to 0.287:
+     0.031 s and 0.107 s
+     * Tests: a counting subclass; repeated, new-order and evicted entries;
+     eight concurrent threads
+     * Tests: both cache tests fail without the cache lookup (2 and 8 calls
+     instead of 1)
+     * Regenerate nc.pyi
+
+ * Test the CHEB_WEIGHTS unconverged count on an unresolved case
+
+     * The unconverged test relied on rounding at cheb-tol GSL_DBL_EPSILON and
+     failed on macOS arm64
+     * The fixture takes the position box and radius cut from pdata
+     (TestNcDataClusterWLFactorChebCatalog)
+     * New converged test: the default catalog at the default cheb-tol counts no
+     galaxy
+     * Unconverged test: galaxies at 0.02 to 0.3 Mpc, log10M 16, default
+     cheb-tol
+     * There one galaxy reaches level 7 with relative difference 1.7e-2; the bar
+     is 1e-3
+
+ * Document the CHEB_WEIGHTS redshift integral
+
+     * Add the theory page wl_redshift_integral.qmd, The Redshift Integral of a
+     Galaxy
+     * Register the page in docs/_quarto.yml.in, docs/theory/index.qmd and the
+     galaxy meson.build
+     * Describe CHEB_WEIGHTS in the NcDataClusterWLFactor class doc
+     * Add the FIXED_NODES against CHEB_WEIGHTS timings on HWL16a-007 to
+     wl_shape_marginal.qmd
+
+ * Add the CHEB_WEIGHTS integration method to NcDataClusterWLFactor
+
+     * New NC_DATA_CLUSTER_WL_INTEG_METHOD_CHEB_WEIGHTS: nested
+     Chebyshev-Lobatto levels 2 to 7 per galaxy
+     * The weights come from the exact moments of p(z) up to order 128, built
+     once per z_cl
+     * Each evaluation stops at |B_L - B_{L-1}| <= cheb-tol |F_0 m_fg + B_L|;
+     level 7 is the cap
+     * New properties cheb-tol (default 1e-8) and cheb-level-min (2 to 7,
+     default 2, 5 for line tables)
+     * Getters for the galaxies not converged at level 7 and their worst
+     relative difference
+     * The grids share the FIXED_NODES arrays; the shared-grid key includes the
+     integration method
+     * Measured on HWL16a-007: 16.4 ms against 25.4 ms (interpolants), 18.1 s
+     against 50.8 s (integrals)
+     * With the line table at cheb-level-min 5: 6.0 s against 5.68 s
+     * Known limitation: the first evaluation builds the moments of every
+     galaxy, about 7 s for 10,706
+     * Tests: truth arms within 8.3e-13 of the reference; properties, statistic,
+     switch, shared grid
+     * Tests: CHEB_WEIGHTS added to the Python bootstrap, per-galaxy and
+     low-probability tests
+     * Regenerate nc.pyi and enum_nicks.json
+
+ * Add the range evaluation of the shape factor at nodes
+
+     * Add nc_galaxy_shape_factor_eval_at_nodes_range and its log variant: nodes
+     j0 <= j < j1 only
+     * The per-node cache and the output are indexed by j; other entries are
+     left unchanged
+     * The internal implementation takes the range; the whole-array functions
+     pass [0, n)
+     * With a line table (NcGalaxyShapeFactorSpectral:line-abstol) each range
+     builds its own table
+     * Tests: four ranges tile 21 nodes exactly (linear and log); 2e-6 with
+     line-abstol 1e-6; abort
+     * Regenerate nc.pyi
+
+ * Replace every GSL glfixed rule by ncm_integral_gauss_legendre_rule
+
+     * GSL computes the glfixed rules it has no table for with errors near 1e-11
+     from about 48 points
+     * Add ncm_integral_gauss_legendre_rule: GSL's table when it has one, else
+     gsl_integration_fixed_legendre
+     * Measured for every n <= 257: 1.1e-16 with a table, 6.1e-15 without;
+     cached per n, thread safe
+     * NcmIntegralFixed: the full ascending rule in place of the GSL half table
+     (fields gl_x, gl_w)
+     * Use it in ncm_spline, NcmSplineBSpline, NcmSBesselIntegratorGL,
+     NcmSpectralPanels and its product
+     * Use it in NcGalaxyShapePop, NcGalaxyPzBSplineSqrt and the moments shape
+     factors
+     * Results change: sums differ at rounding, and by about 1e-11 where a rule
+     had 48 or more points
+     * Tests: the rule for n = 1..129 within 1e-14, ascending nodes, cache,
+     eight threads, the n = 0 abort
+     * Convert the test references (kquad used 264 points) to the same rule
+
+ * Add nc_galaxy_redshift_factor_cheb_moments, the moments of a galaxy's p(z)
+
+     * New virtual method of NcGalaxyRedshiftFactor with the property
+     cheb-reltol (default 1e-10)
+     * The default builds the Chebyshev panels of sqrt(p) from the scheme's
+     integrand, then their moments
+     * The default aborts on a negative p(z), naming the scheme, the value and
+     the redshift
+     * NcGalaxyRedshiftFactorSpline forwards to nc_galaxy_pz_cheb_moments of the
+     galaxy's NcGalaxyPz
+     * New test_nc_galaxy_redshift_factor_composed.c: two composed cases within
+     1.6e-15 of m_0, two aborts
+     * Test that the spline factor gives the moments of its NcGalaxyPz bit for
+     bit
+     * Regenerate nc.pyi
+
+ * Integrate the panel moments with gsl_integration_fixed_legendre
+
+     * gsl_integration_glfixed_table_alloc computes untabulated rules with
+     errors near 1e-11 from 48 points
+     * ncm_spectral_panels_square_cheb_moments needs 49 points at N = 33, n =
+     32; use the eigen-based rule
+     * Results change: composed p(z) moments go from 7e-12 to 1e-15 of m_0
+     against a dense reference
+     * Update the measured values in the panel and NcGalaxyPzBSplineSqrt test
+     comments
+
+ * Compute the moments of p(z) from Chebyshev panels of s = sqrt(p)
+
+     * Add ncm_spectral_panels_square_cheb_moments: Chebyshev moments of the
+     square of a panel row
+     * It integrates each panel's part of [a, b] by Gauss-Legendre exact for the
+     degree 2 N - 2 + n
+     * NcGalaxyPzBSplineSqrt builds the panels of its s with the knots as
+     breakpoints (level 3)
+     * Its moments then come from ncm_spectral_panels_square_cheb_moments (same
+     path as analytical p)
+     * Tests: square moments of x^3 and a step on three panels, 7.5e-15 of m_0;
+     two aborts
+     * Tests: the B-spline moments through panels measure 5.0e-14, 1.3e-15 and
+     2.2e-16
+     * Regenerate ncm.pyi
+
+ * Add nc_galaxy_pz_cheb_moments, the Chebyshev moments of p(z) on an interval
+
+     * New virtual method of NcGalaxyPz; the base aborts for a subclass that
+     does not implement it
+     * The wrapper checks that the interval is inside the range and resizes or
+     allocates the GArray
+     * NcGalaxyPzBSplineSqrt computes them exactly: Gauss-Legendre with (n + 12)
+     / 2 points per piece of s
+     * Tests: degree-5 sqrt(p) on non-uniform knots against Gauss-Legendre on
+     the interval (8.9e-14 of m_0)
+     * Tests: m_0 equals the normalization and masses add (2.7e-15, 2.4e-15);
+     three aborts
+     * Regenerate nc.pyi
+
+ * Mention the interpolants file in the spectral shape factor docs
+
+     * Theory page: nc_data_cluster_wl_factor_write_shape_interp_file writes to
+     a file the catalog refers to
+     * NcGalaxyShapeFactorSpectral class doc: the same, with
+     NcGalaxyWLObsShapeInterp
+
+ * State in CONTRIBUTING.md that registration and class_init run at library load
+
+     * Step 4: ncm_cfg_register_objects runs when the library is loaded
+     * Step 5: class_init of a registered type runs before main and before
+     ncm_cfg_init
+
+ * Measure the HWL16a-094 prepared-catalog table again
+
+     * Describe the interpolants file next to the catalog and the experiment in
+     its directory
+     * Compare the prepared catalog with line-abstol 1e-7 at matched accuracy,
+     as the free-pop table
+     * Replace the 2026-11-12/13 numbers by those of 2026-11-25 on the same
+     machine
+     * State that without a prepared catalog every node is integrated unless
+     line-abstol is positive
+
+ * Report NcGalaxyWLObsShapeInterp failures through GError
+
+     * Add the NcGalaxyWLObsShapeInterpError domain: FILE, FORMAT, DATA_HASH and
+     STATE
+     * create_empty, set_interp, close, peek_interp, set_source and
+     set_data_hash take GError **error
+     * Map the file before NcmSerialize reads it, so a missing or unreadable
+     file is a FILE error
+     * A failed read leaves the object unchanged; the next read tries the file
+     again
+     * A failed close removes the records file and leaves the object in memory
+     with no interpolants
+     * Guard every public function with g_return_if_fail on its object and
+     pointer arguments
+     * NcGalaxyWLObs and nc_data_cluster_wl_factor_write_shape_interp_file pass
+     NULL (abort as before)
+     * Serialization while writing and the constructed checks still abort (no
+     GError there)
+     * Test every error code in process; keep subprocess traps only for the four
+     aborts
+     * Regenerate enum_nicks.json and nc.pyi
+
+ * Write the interpolants file through NcGalaxyWLObsShapeInterp
+
+     * Add nc_galaxy_wl_obs_shape_interp_create_empty and _close: a writing
+     state of the same object
+     * In the writing state set_interp appends each interpolant to the records
+     file, under the lock
+     * set_interp takes the lock in every state, so parallel calls are safe
+     * An object freed before close removes its records file and writes nothing
+     * Reading or serializing an object being written aborts; so do close
+     without a data hash or twice
+     * nc_data_cluster_wl_factor_write_shape_interp_file keeps only the build
+     loop
+     * Drop the mmap/fcntl includes from nc_data_cluster_wl_factor.c (they were
+     inside #ifdef _OPENMP)
+     * Test the writing state and its four aborts; regenerate nc.pyi
+
+ * Write the interpolants file next to the prepared catalog
+
+     * Behavior change: wl-catalog shape-interp writes OUTPUT and OUTPUT with
+     the suffix .shape_interp.gvar
+     * Refuse in generate cluster-wl-load an experiment outside the directory of
+     the interpolants file
+     * Add shape_interp_tables_path to numcosmo_py/app/wl_catalog.py
+     * Add the test test_cluster_wl_load_app_prepared_catalog_other_dir
+
+ * Hold the interpolants of a catalog in NcGalaxyWLObsShapeInterp
+
+     * Behavior change: NcGalaxyWLObs:shape-interp is a
+     NcGalaxyWLObsShapeInterp; shape-interp-source and shape-interp-file are
+     removed
+     * Behavior change: catalogs and experiments written with the removed
+     properties no longer load
+     * Add NcGalaxyWLObsShapeInterp: interpolants, record and data hash, in
+     memory or backed by a file read on first use
+     * Resolve its file name against NcmSerializeContext; write it bare in the
+     same directory, absolute without a file
+     * Check the data hash against the rows of the catalog on first use and
+     abort on a mismatch
+     * Write only the interpolants file in
+     nc_data_cluster_wl_factor_write_shape_interp_file and refer to it from the
+     catalog
+     * Remove nc_galaxy_wl_obs_peek_shape_interp_file
+     * Add the test nc_galaxy_wl_obs_shape_interp and rewrite the file tests of
+     nc_galaxy_wl_obs
+
+ * Add ncm_catalog_get_data_hash and ncm_serialize_context_has_file
+
+     * Add ncm_catalog_get_data_hash: SHA-256 of the column names, the column
+     types and the rows
+     * Add ncm_serialize_context_has_file: whether the current context is a file
+     or the base context
+     * Add the test /ncm/catalog/data_hash and check has_file in
+     /ncm/serialize/context
+
+ * Register the types and functions of the library when it is loaded
+
+     * Behavior change: types, NcmMSetFuncList functions and the base
+     NcmSerializeContext exist from library load, before ncm_cfg_init
+     * Add _ncm_cfg_library_init, a constructor; ncm_cfg_init keeps the
+     configuration and MPI
+     * Add ncm_cfg_check_register, which aborts when the constructor did not run
+     * Replace the two registration calls of numcosmo_py/__init__.py by
+     Ncm.cfg_check_register
+     * Stop the configuration in meson.build when the compiler lacks
+     __attribute__ ((constructor))
+     * Add the test ncm_cfg_load, which never calls ncm_cfg_init
+
+ * Add NcmSerializeContext, the directory of the file being serialized
+
+     * Add NcmSerializeContext (boxed, reference counted) with
+     ncm_serialize_context_peek_dir and ncm_serialize_context_peek_current
+     * Make the directory of the file current in the calling thread in every
+     file function of NcmSerialize, restoring the previous context on exit
+     * Create the base context, the working directory of ncm_cfg_init, through
+     the private _ncm_serialize_context_init_base
+     * Add the tests /ncm/serialize/context and /ncm/serialize/context/threads
+     with the type NcmObjectCtxTest
+
+ * Select the deserialized value of a property by the property's declared type
+
+     * Behavior change: a GVariant property receives its variant as is, whatever
+     its type; an a{i(sa{sv})} value was turned into an NcmObjDictInt and could
+     not be set
+     * Behavior change: a serialized property that the type does not have aborts
+     with its name (was a critical and a NULL object)
+     * Add _ncm_serialize_variant_to_value: the property's type selects the
+     family, the variant type the form within it; a form outside the family
+     aborts
+     * Pass the GParamSpec to _ncm_serialize_legacy_objects and drop the
+     NcmVector/NcmMatrix exceptions
+     * Add a GVariant property to NcmObjectTest and the tests
+     /ncm/serialize/property/variant and /ncm/serialize/property/traps
+
+ * Prepare a four-galaxy catalog in the free-population app tests
+
+     * Add the galaxy count n to _build_real_wl_obs (default 20)
+     * Use four galaxies in test_wl_catalog_shape_interp_free_pop: 24.1 s to 4.7
+     s on one thread, same tolerance per galaxy
+     * Use four galaxies in test_cluster_wl_load_record_settings: 7.8 s to under
+     3.3 s
+
+ * Build the free-sigma tables of the shape-interp data test on a narrow range
+
+     * Add _test_nc_data_cluster_wl_factor_shape_interp_free_sigma: sigma on
+     [0.24, 0.30], interp-abstol 1e-3, level cap 3
+     * Use it in the free_pop and file tests: 34 s to 6.4 s on one thread,
+     assertions and tolerances unchanged
+     * Restore the default timeout of nc_data_cluster_wl_factor_shape_interp
+
+ * Place the shape-interp-file test helpers before the fixtures
+
+     * Move the four helpers of test_nc_galaxy_wl_obs.c after main, with
+     prototypes, as TESTING.md 6.2 asks
+     * Move TEST_NC_GALAXY_WL_OBS_FILE_ENV to the top of the file
+
+ * Compare the wl-catalog shape-interp output with its line breaks removed
+
+     * Add _unwrapped to test_wl_app.py: the console wraps the output at 80
+     columns, and a longer temporary path moves the break
+     * Use it for the checks of test_wl_catalog_shape_interp and
+     test_wl_catalog_shape_interp_free_pop
+
+ * Abort when the rows of the shape-interp-file catalog differ
+
+     * Behavior change: a catalog whose columns or rows differ from those of its
+     shape-interp-file aborts at the first read, instead of having no
+     interpolants
+     * Replace the mismatch case of /shape_interp/file by the trap test
+     /numcosmo/nc_galaxy_wl_obs/shape_interp/file/rows
+
+ * Abort on a relative NcGalaxyWLObs:shape-interp-file
+
+     * Abort in the setter of shape-interp-file when the name is not an absolute
+     path
+     * Add /numcosmo/nc_galaxy_wl_obs/shape_interp/file/relative
+
+ * Test recurrence slices, large Tucker ranks and the aborts of the file writer
+
+     * Add /ncm/spectral_tensor/eval_slice/recurrence: five free variables
+     (TUCKER and DENSE) and 130 coefficients
+     * Add /ncm/spectral_tensor/tucker/large_ranks: ranks 2049 and 2049, above
+     NCM_SPECTRAL_TENSOR_TUCKER_STACK
+     * Add /nc/data_cluster_wl_factor/shape_interp/file/traps: wrong shape
+     factor, wrong row count, records file not created
+     * Remove the files of the shape-interp-file abort tests of NcGalaxyWLObs in
+     the parent test
+
+ * State that an experiment refers to its prepared catalog file
+
+     * Describe the dataset file and the path of the catalog file on the
+     benchmark page
+     * Add the path requirement to the docstring of ShapeInterpWLCatalog
+     * Add the path requirement to the help of --data-file of generate
+     cluster-wl-load
+
+ * Refer to the catalog file from an experiment in place of its interpolants
+
+     * Behavior change: generate cluster-wl-load --data-file writes the name of
+     a prepared catalog into the dataset file, not its interpolants
+     * The experiment then needs the catalog file at that path; g_object_set
+     (obs, "shape-interp-file", NULL, NULL) restores the embedded form
+     * Use nc_galaxy_wl_obs_new_from_file in load_wl_obs
+     * Results change: HWL16a-007 dataset file 14 MB in place of 2.3 GB
+
+ * Add NcGalaxyWLObs:shape-interp-file, the catalog file that holds the
+     interpolants
+
+     * Add NcGalaxyWLObs:shape-interp-file, serialized in place of shape-interp
+     and shape-interp-source
+     * Read the interpolants and the record from the file at the first use, only
+     when its columns and rows equal those of the catalog
+     * Add nc_galaxy_wl_obs_new_from_file and
+     nc_galaxy_wl_obs_peek_shape_interp_file
+     * Add the NC_GALAXY_WL_OBS_ERROR domain with
+     NC_GALAXY_WL_OBS_ERROR_WRONG_TYPE
+     * Unset the file in nc_galaxy_wl_obs_set_shape_interp and
+     nc_galaxy_wl_obs_set_shape_interp_source
+
+ * Add the free-population measurements to the shape marginalization benchmark
+     page
+
+     * Add the paragraph on wl-catalog shape-interp --free-pop and its table for
+     HWL16a-094
+     * Compare the prepared catalog with line-abstol 1e-7 in one evaluation, a
+     fit and an MCMC
+
+ * Record the mean and the standard deviation of the Beta population in fits and
+     chains
+
+     * GalaxyPopGenBeta.get_mfuncs adds NcGalaxyShapePopBeta:mean and
+     NcGalaxyShapePopBeta:std
+     * Tests: the entries against the closed forms and the list of recorded
+     functions
+     * Regenerate nc.pyi
+
+ * Map the file in ncm_serialize_from_binfile and replace the catalog file by
+     rename
+
+     * ncm_serialize_from_binfile builds the objects from the mapped file: the
+     call no longer holds the file and the objects together
+     * Results change: loading a catalog with interpolants peaked at twice its
+     file
+     * nc_data_cluster_wl_factor_write_shape_interp_file writes to filename.part
+     and renames: an existing file may be mapped
+     * Name ncm_serialize_from_binfile in its error message
+
+ * Serialize the catalog into a mapped file in write_shape_interp_file
+
+     * The assembled variant is stored with g_variant_store into the output file
+     mapped at its final size
+     * No buffer with the bytes of the catalog is allocated: g_variant_get_data
+     held all of them at once
+     * Results change: the assembly of HWL16a-064 (8.8 GB of interpolants) was
+     killed by the system at 14.8 GB resident
+
+ * Add the mean and the standard deviation of r to NcGalaxyShapePopBeta
+
+     * Add nc_galaxy_shape_pop_beta_get_mean and
+     nc_galaxy_shape_pop_beta_get_std
+     * Register NcGalaxyShapePopBeta:mean and NcGalaxyShapePopBeta:std as
+     NcmMSetFuncList entries
+     * Test: both against the first two moments of the density, and the four
+     entries against the accessors
+
+ * Describe the compression of the interpolants on the spectral shape factor page
+
+     * Add the step Compression: interp-compress-frac, its bound on ln P, the
+     sum over the population once per call
+     * Add interp-compress-frac to the settings a table with population
+     variables holds for
+
+ * Describe Tucker panels and slice evaluation on the spectral tensor theory page
+
+     * Add the section Compressed Panels: formats, the decomposition, the
+     compression, its error bound, the sum of a Tucker panel
+     * Add the section Evaluation at Fixed Last Variables for
+     ncm_spectral_tensor_eval_slice_array
+     * Add the new symbols to the table and the new functions to the API list
+     * Add Tucker1966 and DeLathauwer2000 to references.bib, checked against
+     Crossref
+     * Write the factors as $U_i{}^{k}{}_{\nu}$ and the core as $g^{\nu_0 \dots
+     \nu_{n - 1}}$ in the function docs, as on the page
+
+ * Carry every setting of a prepared catalog into the generated experiment
+
+     * Add interp_pop_level_min, interp_pop_level_cap and
+     interp_pop_one_integral to GalaxyShapeFactorGenSpectral
+     * shape_interp_gens carries the three settings from the record of the
+     catalog
+     * Add apply_shape_interp_bounds: the population of the experiment takes the
+     bounds of the record
+     * generate cluster-wl-load calls it, so a catalog built with other bounds
+     or levels no longer aborts on load
+     * Test: a catalog built with sigma on [0.25, 0.45] and interp-pop-level-cap
+     3 gives an experiment with both
+
+ * Build the catalog interpolants through the records file in wl-catalog
+     shape-interp
+
+     * numcosmo wl-catalog shape-interp calls
+     nc_data_cluster_wl_factor_write_shape_interp_file
+     * Add interp_compress_frac to GalaxyShapeFactorGenSpectral and carry it in
+     shape_interp_gens
+     * Tests: no records file is left, the free-population interpolants have
+     TUCKER panels, the new option
+     * Regenerate nc.pyi
+
+ * Do not keep a serialized buffer alive through the values of an NcmVarDict
+
+     * ncm_serialize_var_dict_from_variant stores each value over a copy of its
+     own bytes
+     * A value kept as a child of the variant held the whole buffer: a loaded
+     catalog kept every byte of its file
+     * Results change: a 1.14 GB catalog with interpolants takes 1.14 GB loaded,
+     was 2.29 GB
+     * Test: the buffer is freed when the variant is released, the dictionary
+     still returns its values
+
+ * Set the default interp-compress-frac to 0.01 and test the compression
+
+     * Behavior change: interp-compress-frac defaults to 0.01 (was 0.1):
+     tolerance 1e-7 at the default interp-abstol
+     * Tests /interp/pop and /interp/pop/gauss build without compression: they
+     compare the build with the integral
+     * Add /interp/pop/compress: TUCKER panels, fewer numbers, ln P within the
+     fraction times interp-abstol of the DENSE table
+     * Add the property to the serialization test, a setter trap and the
+     mismatch case pop_compress
+
+ * Add nc_data_cluster_wl_factor_write_shape_interp_file
+
+     * Write the catalog with its interpolants to a file without holding the
+     interpolants in memory
+     * Append each interpolant as a record (row, byte length, GVariant) to a
+     temporary .records file as it is built
+     * Write the records one at a time from the parallel build and free each
+     interpolant
+     * Assemble the gvar from the memory-mapped records as the entries of
+     NcGalaxyWLObs:shape-interp
+     * Overwrite a records file left by an interrupted call; no resume
+     * Add nc_galaxy_shape_factor_spectral_data_take_interp
+     * Test: the file equals the catalog built in memory, tree by tree and in
+     -2lnL
+
+ * Compress the interpolants with population variables and evaluate them as slices
+
+     * Add NcGalaxyShapeFactorSpectral:interp-compress-frac (default 0.1), a
+     fraction of interp-abstol
+     * Compress an interpolant with population variables after its build
+     (ncm_spectral_tensor_compress)
+     * Evaluate the shears of a galaxy with
+     ncm_spectral_tensor_eval_slice_array, the population fixed
+     * Compare interp-compress-frac in the stale-table check and in the check of
+     a loaded catalog
+     * Known limitation: /nc/galaxy_shape_factor_spectral/interp/pop fails at
+     the default 0.1 (1.9e-5 against its 1e-6)
+     * Known limitation: no test of the property yet, and the Python generators
+     do not carry it
+
+ * Fix ncm_spectral_tensor_compress keeping wrong ranks and a DENSE-size
+     allocation
+
+     * Keep the ranks of a panel that stays DENSE: the rank search wrote its
+     trial ranks into the table
+     * Do not reserve the new coefficient array at the DENSE size, which a
+     GArray never gives back
+     * Compute the core of the chosen ranks outside the assert that checks its
+     error bound
+     * Alternate the two scratch tensors of the error routine explicitly
+     * Document that no other thread may read the table during the call
+
+ * Add ncm_spectral_tensor_eval_slice_array
+
+     * Evaluate points that share the values of their last variables, for DENSE
+     and TUCKER panels
+     * Reduce each panel once per run of points to a DENSE block in the free
+     variables
+     * TUCKER: core summed with the fixed factors, then mode products with the
+     free factors
+     * Sum the points of a run on the block with the 8-point lanes, Clenshaw
+     above 4 variables or 129 coefficients
+     * Keep the scratch per thread in a GPrivate
+     * Tests: slices of DENSE and mixed tables for every number of fixed
+     variables, threads, two traps
+     * Regenerate ncm.pyi
+
+ * Add ncm_spectral_tensor_compress and the LAPACK DGESDD wrapper
+
+     * Add ncm_lapack_dgesdd (column-major, workspace from NcmLapackWS) and
+     detect dgesdd_ in meson
+     * Add ncm_spectral_tensor_compress: DENSE panels become TUCKER by truncated
+     HOSVD when smaller
+     * The ranks keep the singular values above eps times the largest, eps by
+     bisection on log10
+     * Each converted panel keeps the sum of absolute coefficient differences at
+     most tol
+     * Share one mode product between the Tucker expansion and the compression
+     * Tests: dgesdd against a known SVD; compress of low-rank panels for 1 to 5
+     variables; kept panels; a trap
+     * Regenerate ncm.pyi
+
+ * Add TUCKER panels to NcmSpectralTensor
+
+     * Add NcmSpectralTensorPanelFormat (DENSE, TUCKER) and a format per panel
+     * Add ncm_spectral_tensor_set_panel_tucker: factors U_i (K_i x r_i) and
+     core, ranks 1 <= r_i <= K_i
+     * Add ncm_spectral_tensor_get_panel_format and
+     ncm_spectral_tensor_get_panel_tucker
+     * Evaluate TUCKER panels by one Clenshaw recurrence per factor column, then
+     the core contraction
+     * ncm_spectral_tensor_get_panel computes the coefficients of a TUCKER
+     panel; peek_panel aborts on one
+     * Change the tree property to (adada(uuad)a(uuauauad)): each panel carries
+     its format and ranks
+     * Tests: mixed TUCKER and DENSE tables against DENSE ones for 1 to 5
+     variables, serialization, seven traps
+     * Regenerate ncm.pyi and enum_nicks.json
+
+ * Raise the timeout of the nc_data_cluster_wl_factor_shape_interp test
+
+     * Set its timeout to 180 s (540 s with the CI multiplier 3); it took 156 s
+     and 169 s of the 180 s default in Cov-c
+
+ * Add --free-pop to wl-catalog shape-interp
+
+     * wl-catalog shape-interp --free-pop makes every population parameter a
+     variable of the interpolants
+     * Add shape_interp_free_params(): the free population parameters of a
+     catalog's record
+     * generate cluster-wl-load accepts in --parameter-list the population
+     parameters the record has free
+     * A population parameter the record holds fixed is still rejected, the
+     message points to --free-pop
+     * Test the free-population catalog: record, three-variable interpolants,
+     -2lnL fixed and free
+
+ * Accept a fixed population parameter that is a variable of a loaded interpolant
+
+     * Behavior change: a fit that holds fixed a parameter the interpolant has
+     as a variable no longer aborts
+     * The variables of a loaded interpolant are the free parameters of its
+     record, with the table's ranges
+     * A free parameter of the fit must be a variable with the same bounds;
+     others must match the record
+     * The fixed value must lie in the variable's range, as a free one, or the
+     evaluation aborts
+     * Test interp/obs/pop_fixed: fixed and free beta give the same ln P, within
+     abstol of the integral
+     * The mismatch case "free" checks the new message; the case "pop_fixed" is
+     removed
+
+ * State that free population parameters are variables of the interpolants on the
+     benchmark page
+
+     * Remove the statement that a varying population makes every evaluation
+     integrate
+     * Link nc_galaxy_shape_factor_spectral_build_interp() as the
+     pre-computation
+
+ * Rewrap the eval_line and restrict-range comments to 90 columns
+
+     * Rewrap the eval_line comment in nc_galaxy_shape_factor_spectral.c
+     * Rewrap the eval_line and restrict-range test comments in
+     test_nc_galaxy_shape_factor_spectral.c
+
+ * Reword the cost of the interpolants on the benchmark page
+
+     * wl_shape_marginal.qmd: the build costs a small fraction of the integrals
+     it replaces; no build in every process
+
+ * Describe the pre-computed interpolants on the shape and benchmark pages
+
+     * wl_shape_marginalization_spectral.qmd: tables only from the
+     pre-computation, always used when present, their range kept
+     * wl_shape_marginal.qmd: the speed benchmark builds with
+     nc_galaxy_shape_factor_spectral_build_interp
+     * CONTRIBUTING.md and linkgen.lua: the property link example names
+     interp-abstol
+
+ * Remove use_interp from the WL app and the catalog command
+
+     * GalaxyShapeFactorGenSpectral: drop the use_interp field;
+     shape_interp_gens no longer sets it
+     * wl-catalog shape-interp: any spectral shape factor is accepted; the help
+     says the tables are built only there
+     * test_wl_app.py: the original catalog takes the integrals, compared within
+     2 n_gal interp-abstol
+
+ * Build the shape-factor interpolants only in an explicit pre-computation
+
+     * Behavior change: NcGalaxyShapeFactorSpectral:use-interp is removed; a
+     galaxy that holds an interpolant always uses it, and no evaluation or
+     prepare builds one
+     * Add nc_galaxy_shape_factor_spectral_build_interp, the only builder of an
+     interpolant
+     * nc_data_cluster_wl_factor_write_shape_interp builds with it in parallel
+     and accepts free population parameters
+     * An interpolant that does not hold for an evaluation aborts; a loaded one
+     is compared with the fit at its first use
+     * The line table applies to a galaxy without an interpolant, so a resampled
+     catalog, which drops its interpolants, uses it
+     * Fix: a loaded interpolant keeps the range it was built with; on master a
+     catalog prepared with restrict-range and read without it extrapolated the
+     table (ln P off by 0.078 in /interp/obs/range)
+     * Tests: explicit builds, /interp/stale, /interp/obs/range, and free_pop of
+     the catalog tool now builds a table over sigma
+     * Regenerate nc.pyi
+
+ * Describe the integrals for other radial weights on the spectral polar page
+
+     * spectral_polar.qmd: new section, the radial series of the angular
+     integral and the grid of weights
+     * The four kinds of panel and the bilinear form with the moments of an end
+     power law
+     * The limit set by the reference weight
+     * Add the new arrays to the table of symbols and code
+
+ * Describe the one integral per shear of the population table on the shape page
+
+     * wl_shape_marginalization_spectral.qmd: new bullet on
+     interp-pop-one-integral, its condition on the population and its limit
+     * Add interp-pop-one-integral to the rebuild conditions and to the cost of
+     a build
+
+ * Compute the factors of the populations in loops that vectorize
+
+     * NcGalaxyShapePopBeta: compute 1 / B (alpha, beta) once in prepare, not at
+     each call of the reduced density
+     * Weight grid: the logarithms and the power laws of a panel in loops of
+     their own, so that the vector exp and log are used
+     * Shape factor: the factors of the convention in a loop apart from the
+     calls of the population
+
+ * Compute the populations of a call of the table kernel from one integral per
+     shear
+
+     * Results change: with free population parameters the values of the table
+     come from one reference integral per shear; set interp-pop-one-integral to
+     FALSE to restore one integral per population
+     * Add NcGalaxyShapeFactorSpectral:interp-pop-one-integral (default TRUE)
+     * The reference population is the center of the population points of the
+     call; its radial series feed the weight grid
+     * The population gives its exponents and its separated factors; the shape
+     factor applies the factors of the convention
+     * A population without the separated form, or a free parameter outside its
+     two factors, keeps one integral per population
+     * Record the property with the interpolant and compare it when a catalog's
+     interpolants are loaded
+     * Add the /interp/pop/one_integral test, the two paths against each other,
+     and a mismatch case
+     * Regenerate nc.pyi
+
+ * Add the separated form of the reduced density to NcGalaxyShapePop
+
+     * Add the virtual functions reduced_factor_params and
+     eval_p_reduced_factors, with their public functions
+     * NcGalaxyShapePopBeta: alpha at the origin, beta at one, both factors 1, N
+     = 1 / B (alpha, beta)
+     * NcGalaxyShapePopGauss: sigma at the origin with the factor exp (-r^2 / 2
+     sigma^2)
+     * NcGalaxyShapePopGaussLocal keeps the default: no separated form
+     * Add the /reduced/factors test for the three classes
+     * Regenerate nc.pyi
+
+ * Add the weight grid: integrals of a grid of radial weights against the radial
+     series
+
+     * Add NcmSpectralPolarWeightGrid, private: the weights r^a_j (R - r)^b_l
+     u_j (r) v_l (r) and their tables
+     * Add _ncm_spectral_polar_weight_grid_new, _free and _integrate, declared
+     in the private header
+     * A panel that touches no end: Gauss-Legendre with as many nodes as the
+     series has coefficients
+     * A panel that touches one end: the bilinear form of the Chebyshev
+     coefficients with the moments of the power law
+     * A panel that is the whole range: split at R / 2, the series restricted to
+     each half exactly
+     * Add the /weight_grid test against sums of Beta functions and
+     /weight_grid/integral against the integrator
+
+ * Add the radial series of the angular integral to NcmSpectralPolar
+
+     * Add _ncm_spectral_polar_integrate_radial_series: for each accepted panel,
+     the Chebyshev series in r of the angular integral of G
+     * Keep the values of G without the weight in a second grid, only in a call
+     that asks for the series
+     * Add the quadrature weights of the Lobatto points to the scratch space of
+     a call
+     * Add the /radial/series test: the integral bit for bit, the series against
+     two weights and for a function of r
+
+ * Test the table over sigma of the truncated Gaussian population
+
+     * Add /interp/pop/gauss: sigma free on the default bounds (TRACE_DET) and
+     on [0.3, 0.6] (TRACE), against the integral
+     * The test asserts the default bounds of sigma, [0.2, 1]
+
+ * Document the choice of the bounds of the population parameters on the shape
+     page
+
+     * wl_shape_marginalization_spectral.qmd: bounds must hold only populations
+     that describe a sample; the default bounds and why
+
+ * Narrow the fit bounds of the truncated Gaussian population to [0.2, 1]
+
+     * Behavior change: NcGalaxyShapePopGauss sigma bounds from [0.01, 1] to
+     [0.2, 1]; set the bounds to restore
+     * Document the bounds and the mean of r over them on the sigma property
+
+ * Narrow the fit bounds of the Beta population to [1, 4]
+
+     * Behavior change: NcGalaxyShapePopBeta alpha and beta bounds from [1, 100]
+     to [1, 4]; set the bounds to restore
+     * Document the bounds on the alpha and beta properties
+     * test_wl_app.py: free beta starts at 3.0, inside the bounds
+     * test_galaxy_shape_pop.py: drop the docstring claim about the old declared
+     range
+
+ * Describe the table over the population on the shape page
+
+     * wl_shape_marginalization_spectral.qmd: population variables, the rebuild
+     conditions and the cost of a build
+
+ * Add the table over the free population parameters to the spectral shape factor
+
+     * Behavior change: with use-interp, free population parameters become
+     variables of the table over their bounds; fix them to get the 2D table
+     * Add interp-pop-level-min (default 2) and interp-pop-level-cap (default 5)
+     to NcGalaxyShapeFactorSpectral
+     * Compute the values at the population points on a copy of the population,
+     so galaxies build in parallel
+     * Keep the table while the free parameters move inside their bounds; a
+     value outside them aborts
+     * Accept a loaded table with free parameters when they are its variables
+     with the same bounds
+     * Add the /interp/pop and /interp/pop/obs tests and four mismatch cases of
+     a prepared catalog
+     * Regenerate nc.pyi
+
+ * Expose line-abstol in the spectral shape-factor generator of the WL app
+
+     * Add line_abstol to GalaxyShapeFactorGenSpectral (default 0), its help
+     text and the built object
+     * test_wl_app.py: the generated shape factor carries line_abstol
+
+ * Describe the table along the shears of a galaxy on the shape page
+
+     * wl_shape_marginalization_spectral.qmd: new section on the line table, its
+     conditions and its cost
+     * Add its measurement on HWL16a-007 with line-abstol 1e-6 to "Measured
+     Accuracy"
+
+ * Add the table of ln P along the line of a galaxy's shears, off by default
+
+     * Add eval_line to NcGalaxyShapeFactorClass, default FALSE: the shears b +
+     t u of one line
+     * Offer eval_line the nodes behind the lens in one call, when they are
+     consecutive
+     * Add NcGalaxyShapeFactorSpectral:line-abstol (default 0, off): the 1D
+     Chebyshev table in t
+     * Keep the 1D expansion and its coefficients in a pool: no allocation per
+     galaxy
+     * Add the eval_line test: accepted within line-abstol, declined in five
+     cases
+     * Regenerate nc.pyi
+
+     Co-authored-by: Caio Lima de Oliveira <caiolimadeoliveira@pm.me>
+
+ * Pass --capture=sys to every meson pytest lane
+
+     * Add --capture=sys to pytest_base_args in tests/python/meson.build, so
+     fd-2 messages of an abort (a failed g_assert, a malloc abort) reach the
+     test log
+     * Note in the conftest fatal-mirror comment that the meson lanes leave fd 2
+     uncaptured and a direct pytest run does not
+     * Measured on master: default lane +26 stderr lines, pytest-omp and
+     pytest-mpi +3 each, stdout unchanged, same results
+
+ * CI: update conda lock files
+
+ * Regenerate nc.pyi for the NcCBEPrecision path descriptions
+
+     * Update the sBBN-file and hyrec-*-file descriptions in numcosmo_py/nc.pyi
+     with numcosmo_py/update_pyi.sh
+
+ * Resolve the NcCBEPrecision data file paths at construction
+
+     * Set the pspec defaults of sBBN-file and the three hyrec-*-file properties
+     to NULL; class_init no longer reads the filesystem
+     * Resolve a NULL path to the file in the NumCosmo data directory in
+     set_property, through _nc_cbe_precision_set_data_file
+     * Replace the four copies of the path code in set_property by that helper;
+     a missing file still warns and selects the default
+     * State in each property description that NULL selects the data directory
+     file
+     * Test in test_nc_cbe_prec the NULL pspec default, the existing default
+     file and NULL set later
+     * Add step 5 to "Adding a new class" in CONTRIBUTING.md: class_init reads
+     no files, paths or environment variables
+
+ * Describe restrict-range on the shape page
+
+     * wl_shape_marginalization_spectral.qmd: the "Restricted range" bullet, its
+     bound and its fallbacks
+     * First grid bullet: a range with no kept candidate keeps its upper end
+
+ * Add restrict-range to NcGalaxyShapeFactorSpectral, off by default
+
+     * Add NcGalaxyShapeFactorSpectral:restrict-range: each table covers the
+     shears its galaxy reaches
+     * Bound |g| at the corner of the box with the MomentsTilt helpers of the
+     moments private unit
+     * Take the integral above the range of a galaxy's table, in
+     eval_ln_marginal and in eval_nodes
+     * Keep the upper end of a radial range narrower than std_noise / 8
+     * Add the restrict_range test: cut range, Omega_c free restores
+     interp-g-max, fixed cuts again
+     * Regenerate nc.pyi
+
+     Co-authored-by: Caio Lima de Oliveira <caiolimadeoliveira@pm.me>
+
+ * Move the test of the free parameters of the reach bound to the moments private
+     unit
+
+     * Rename _moments_tilt_range_holds to
+     _nc_galaxy_shape_factor_moments_range_holds, unchanged
+     * Declare it in nc_galaxy_shape_factor_moments_private.h for the other
+     shape factors
+
+ * Resolve property references in the docs link filter
+
+     * Resolve [[namespace|Class:property]] in docs/linkgen.lua to
+     property.<Name>.<property>.html
+     * Accept the C type or the GIR name as the class
+     * Process every [[...]] token in a word, not only the first
+     * Abort the render on an unresolved API reference, naming the token and the
+     page
+     * Document the property form and the abort in CONTRIBUTING.md
+
+ * Measure the shape interpolant on the page with the tensor table
+
+     * wl_shape_marginalization_spectral.qmd: the interpolation table measured
+     at interp-trim-frac 1e-4
+     * Replace the evaluation times measured with the removed polar build,
+     adding eval_nodes
+     * Replace the interp-min-radial-panels comparison, which no longer changes
+     the speed by 1.5 to 1.8
+
+ * Trim the shape interpolant at 1e-4 of interp-abstol by default
+
+     * Behavior change: interp-trim-frac default 0 to 1e-4; ln P moves by at
+     most 1e-9 at the default interp-abstol
+     * Set interp-trim-frac 0 to store every coefficient, as before
+     * Add interp_trim_frac to GalaxyShapeFactorGenSpectral and copy it from a
+     catalog's record
+     * Update the property documentation and the "Stored coefficients" bullet of
+     the shape page
+     * Tests: the default, a non-default round trip, the record mismatch at 0,
+     the app and record copies
+
+     Co-authored-by: Caio Lima de Oliveira <caiolimadeoliveira@pm.me>
+
+ * Fill the scratch arrays of eval_nodes in place instead of appending
+
+     * Size the shear and index arrays of the call once and write them directly
+
+ * Compute the points of the shears of eval_nodes in one vectorized loop
+
+     * Compute rho with sqrt and psi with the vector atan2 for all the shears of
+     a call at once
+     * Results change: ln P at the nodes still within 1e-14 of the one-by-one
+     value (eval_nodes test)
+
+ * Evaluate the shears of a galaxy together through an eval_nodes virtual function
+
+     * Add eval_nodes to NcGalaxyShapeFactorClass: one galaxy at n shears,
+     default one by one
+     * Route nc_galaxy_shape_factor_eval_at_nodes and eval_ln_at_nodes through
+     it, 64 shears a call
+     * Implement it in NcGalaxyShapeFactorSpectral with
+     ncm_spectral_tensor_eval_array on the table
+     * Results change: interpolated ln P at the nodes agrees with the one-by-one
+     value to 4.4e-16
+     * Results change: P at the nodes uses the vector exp, within 4.4e-16 of the
+     one-by-one P
+     * Add the eval_nodes test of the spectral class
+     * Regenerate nc.pyi
+
+     Co-authored-by: Caio Lima de Oliveira <caiolimadeoliveira@pm.me>
+
+ * State the first radial grid of the shape interpolant directly
+
+     * Comment of _nc_galaxy_shape_factor_spectral_interp_r_edges: the rule,
+     without ncm_spectral_polar_peak_edges
+     * wl_shape_marginalization_spectral.qmd: the "First grid" bullet states the
+     radial and angular edges
+     * wl_shape_marginalization_spectral.qmd: the integrals' default
+     min-radial-panels moved to their edges paragraph
+
+ * Compute the radial edges of the shape interpolant in
+     NcGalaxyShapeFactorSpectral
+
+     * Add _nc_galaxy_shape_factor_spectral_interp_r_edges: the edge rule of the
+     table in g
+     * Remove polar_interp, the NcmSpectralPolar kept only for
+     ncm_spectral_polar_peak_edges
+     * Check interp-min-radial-panels >= 1 in its setter, which the polar object
+     did before
+     * Document interp-min-radial-panels without
+     NcmSpectralPolar:min-radial-panels
+
+ * Update the theory pages for the removal of the polar build
+
+     * Remove "Approximation on the Panels", its symbol rows and API paragraph
+     from spectral_polar.qmd
+     * Point the opening and "Edges for One Peak" of spectral_polar.qmd to the
+     tensor table page
+     * Describe the interpolation in g of the shape page with NcmSpectralTensor
+     and its builder
+     * Add interp-trim-frac to the shape page: the stored coefficients and the
+     rebuild conditions
+
+ * Keep the largest |F| of a polar panel while its samples are written
+
+     * Add the field vs to NcmSpectralPolarWork: the largest |F| of the samples
+     in the grid
+     * Update it in _ncm_spectral_polar_rows with four running maxima per row
+     * Restart it in _ncm_spectral_polar_sample_start and restore it in
+     _ncm_spectral_polar_expand_initial
+     * Remove the scan of the whole grid at every level in
+     _ncm_spectral_polar_coeffs
+     * The values of ncm_spectral_polar_integrate do not change: vs is the same
+     maximum
+
+ * Remove NcmSpectralPolarPanels and ncm_spectral_polar_build
+
+     * Behavior change: a v0.30.0 catalog with NcmSpectralPolarPanels
+     interpolants aborts while read
+     * Restore such a catalog by rerunning numcosmo wl-catalog shape-interp
+     * Remove NcmSpectralPolarPanels and ncm_spectral_polar_build:
+     NcmSpectralPolar keeps the integral
+     * Remove the build path of _ncm_spectral_polar_expand (the spp field,
+     _ncm_spectral_polar_append)
+     * Compare the panels of the integral in first_doubling with
+     ncm_spectral_tensor_builder_build
+     * Delete the builder test polar and add its function, kind 0, to the
+     accuracy test
+     * Test the type check of nc_galaxy_wl_obs_peek_shape_interp with an
+     NcmVector in the property
+     * Delete test_ncm_spectral_polar_panels.c and the ref/free test of the
+     class in test_ncm_generic.c
+     * Regenerate ncm.pyi
+
+ * Add Caio Lima de Oliveira to the copyright lines of the tensor classes
+
+     * Add the copyright line to ncm_spectral_tensor.c and ncm_spectral_tensor.h
+     * Add the copyright line to ncm_spectral_tensor_builder.c and
+     ncm_spectral_tensor_builder.h
+
+ * Add the variables of the callback to the NcmSpectralTensor theory page
+
+     * State in "Expansion on a Node" that the construction applies no change of
+     variable
+     * Add the example of a function tabulated in the logarithm of one of its
+     arguments
+
+ * Document that the variables of NcmSpectralTensorBuilder are those of the
+     callback
+
+     * State in the class doc that the builder applies no change of variable
+     * Add the example of a function tabulated in the logarithm of one of its
+     arguments
+
+ * Add the tolerance limit of the builder to the NcmSpectralTensor theory page
+
+     * State in "Refinement" that the tolerance must be above the error of the
+     values of F
+     * State that a tolerance below it ends in
+     NCM_SPECTRAL_TENSOR_BUILDER_ERROR_MAX_DEPTH
+     * State that for large |F| the absolute tolerance reaches the limit before
+     the relative one
+
+ * Document the tolerance limit of NcmSpectralTensorBuilder
+
+     * State in the class doc that the tolerance must be above the error of the
+     values of F
+     * State that a tolerance below it ends in
+     NCM_SPECTRAL_TENSOR_BUILDER_ERROR_MAX_DEPTH
+     * State that for large |F| the absolute tolerance reaches the limit before
+     the relative one
+
+ * Add the large-values test of NcmSpectralTensorBuilder
+
+     * Add test_ncm_spectral_tensor_builder_large_values: |F| up to 1.6e4 in 1
+     to 3 variables
+     * Assert that reltol 1e-12 builds one panel with error at most reltol V at
+     random points
+     * Assert that abstol 1e-12 ends in
+     NCM_SPECTRAL_TENSOR_BUILDER_ERROR_MAX_DEPTH
+
+ * Add the range test for points outside the domain to the NcmSpectralTensor
+     theory page
+
+     * State in "Evaluation" that the tolerance does not apply to an
+     extrapolated value
+     * State that the point is compared with the intervals [a_i, b_i] before the
+     evaluation
+     * Link ncm_spectral_tensor_get_range as the function that reads a_i and b_i
+
+ * Document the range test for points outside the domain of NcmSpectralTensor
+
+     * State in the class doc that the tolerance does not apply to an
+     extrapolated value
+     * State that the caller compares the point with
+     ncm_spectral_tensor_get_range before the call
+     * Repeat the rule in the doc blocks of ncm_spectral_tensor_eval and
+     ncm_spectral_tensor_eval_array
+
+ * Add the threads test of NcmSpectralTensor
+
+     * Add test_ncm_spectral_tensor_threads for 1 to 5 variables: one table
+     evaluated from 4 threads
+     * Compare ncm_spectral_tensor_eval and ncm_spectral_tensor_eval_array bit
+     by bit with one thread
+     * Use 500 random points and the same points grouped by panel, 20 passes per
+     thread
+     * Checked: with the T_k arrays of the evaluation made static, the test of 2
+     variables fails
+
+ * Add the C API and Python bindings section to CONTRIBUTING.md
+
+     * Add "C API and the Python bindings" after "Adding a new class"
+     * State that user_data is the last input parameter of a function and of a
+     callback typedef (#522)
+     * State the array pattern: flattened GArray in, GArray ** out annotated
+     (out callee-allocates)
+     * Use ncm_spectral_tensor_eval_array as the example of the array
+     annotations
+
+ * Move the shape interpolants to NcmSpectralTensor
+
+     * Behavior change: catalogs with NcmSpectralPolarPanels interpolants abort
+     on peek_shape_interp
+     * Restore them by rerunning numcosmo wl-catalog shape-interp
+     * Results change: interpolated ln P differs from master by at most 2.6e-11
+     on the certified points
+     * Build the ln P (rho, psi) interpolant of NcGalaxyShapeFactorSpectral with
+     the tensor builder
+     * Keep NcmSpectralPolarPanels in the class only for
+     ncm_spectral_polar_peak_edges
+     * Add the interp-trim-frac property (default 0), part of the record of the
+     interpolant
+     * Change nc_galaxy_wl_obs_set_shape_interp and peek_shape_interp to
+     NcmSpectralTensor
+     * Add the wl_obs test of the abort on an interpolant of the old type
+     * Update the shape factor, wl_obs and shape-interp writer tests and nc.pyi
+
+ * Add the theory page of NcmSpectralTensor and NcmSpectralTensorBuilder
+
+     * Add docs/theory/ncm/algebra/spectral_tensor.qmd: table, tree, evaluation,
+     builder, continuity
+     * Describe the evaluation from the values T_k (s_i) and the evaluation of
+     several points
+     * Compare the refinement with Aiton and Driscoll and add the reference to
+     references.bib
+     * Add the table of symbols and code variables
+     * Register the page in _quarto.yml.in, the theory index and the algebra
+     meson.build
+
+ * Add NcmSpectralTensorBuilder, the adaptive builder of NcmSpectralTensor
+
+     * Add NcmSpectralTensorBuilder with a callback that receives one array of
+     nodes per variable
+     * Take user_data last in ncm_spectral_tensor_builder_build and
+     NcmSpectralTensorF (#522)
+     * Test each panel with the l1 change D <= max (reltol V, abstol) of the
+     series
+     * Refine the variable with the largest D_i; split the panel at the level
+     cap
+     * Add the trim-frac property: remove trailing coefficients within trim-frac
+     times the tolerance
+     * Return NCM_SPECTRAL_TENSOR_BUILDER_ERROR_MAX_DEPTH through GError
+     * Add C tests, including the comparison with ncm_spectral_polar_build and a
+     build per thread
+     * Add Python tests of the properties, the stub entries and the error nick
+
+ * Add NcmSpectralTensor, a tree of tensor-product Chebyshev panels on a domain
+
+     * Add NcmSpectralTensor: a tree of split, panel and empty nodes on a
+     product of intervals
+     * Add set_domain, split, split_empty, set_panel and the node and panel
+     getters
+     * Serialize the tree as one GVariant property (tree)
+     * Evaluate 2 to 4 variables with up to 1025 coefficients each from the
+     values T_k (s_i)
+     * Compile the T_k and row-sum functions for each row length up to 33
+     * Evaluate 1 variable, 5 or more, and above 1025 coefficients with the
+     Clenshaw recursion
+     * Add ncm_spectral_tensor_eval_array: flattened GArray in, GArray ** out,
+     lanes of 8 and 4
+     * Add C tests for 1 to 5 variables, row lengths 1 to 40, 1026 coefficients
+     and the aborts
+     * Add Python tests, the stub entries and the node kind nicks
+
+ * Add Sandro's copyright line to test_ncm_util.c
+
+     * He wrote 18 of its 23 tests (git blame -C -C master); Caio, who created
+     the file, stays first
+
+ * Stop the Lambert W0 Newton iteration when its step stops decreasing
+
+     * Fix ncm_util_lambert_W0_ln aborting with "did not converge" for inputs
+     such as 2051.1870601640053
+     * There the Newton step stays above GSL_DBL_EPSILON * W because of the
+     rounding of the residual
+     * Stop also at the first step that is not smaller than the previous one
+     * Add 2051.1870601640053 to test_ncm_util_lambert_W0_ln, which aborts
+     without the fix
+
+ * Vectorize the Gauss-Hermite loop of NcmPLN1D
+
+     * Sum the integrand of _ncm_pln1d_eval_gh_lnp relative to its value at the
+     mode, without logaddexp
+     * Include ncm_vmath_private.h so the loop calls the libmvec exp
+     (_ZGVbN2v_exp in the object)
+     * Results change: /ncm/pln1d/eval/quadrature still agrees with its
+     reference to its 1e-10 tolerance
+
+ * Keep every column in the getdist samples of CatalogData.to_mcsamples
+
+     * Behavior change: to_mcsamples keeps a column that is constant in all
+     rows; getdist deleted it
+     * To restore: select the other columns with the indices argument of
+     mcat_to_catalog_data
+     * getdist raises MCSamplesError for a constant column in getMargeStats and
+     when it is plotted
+     * Add _MCSamplesKeepFixed, a getdist.MCSamples whose deleteFixedParams does
+     nothing
+     * Fix a random docs failure: getdist deleted every parameter when chain 0
+     was constant
+     * Test a constant first chain and a constant column, with separate chains
+     and with collapse
+
+ * Record the NcmMSetPresetError nicks in the enum truth table
+
+     * Add the five NCM_MSET_PRESET_ERROR members to
+     data/truth_tables/enums/enum_nicks.json
+
+ * Document the SkyMatch linking methods in the ID matching tutorial
+
+     * Replace use_shared_fraction with linking_method in the
+     probability-weighted section
+     * Describe LinkingMethod.JACCARD_PMEM and add it to the linking coefficient
+     table
+
+ * Add the pmem-weighted Jaccard linking coefficient to SkyMatch
+
+     * Behavior change: match_ID takes linking_method instead of
+     use_shared_fraction; use_shared_fraction=True is
+     LinkingMethod.SHARED_FRACTION
+     * Add LinkingMethod with JACCARD (default), SHARED_FRACTION and
+     JACCARD_PMEM
+     * JACCARD_PMEM: Jaccard index times the mean pmem of the shared members
+     * Test JACCARD_PMEM with known answers for pmem on both catalogs, on one,
+     and on none
+     * Run the shared-fraction method tests with LinkingMethod.SHARED_FRACTION
+
+     Co-authored-by: Sandro Dias Pinto Vitenti <vitenti@uel.br>
+
+ * Bound the CMB omegab to the default BBN table
+
+     * Behavior change: NcHICosmoDEReparamCMB omegab upper bound 0.04 ->
+     0.03993; restore with param_set_upper_bound
+     * Above 0.03993 the default NcBBNParthenope table aborted in
+     nc_bbn_check_domain
+     * Correct the NcBBNParthenope doc: the Planck 2017 tables end at 0.03993,
+     legacy at 0.04
+     * Test that the CMB omegab range lies in the default BBN table domain
+
+ * Document the parameter presets
+
+     * Add the example page docs/examples/data_analysis/parameter_presets.qmd
+     and register it
+     * Add the DESI DR2 II reference to docs/references.bib
+     * Shorten the NcmMSetPreset type doc and link the presets page
+     * Open each NcmMSetPreset function doc with its first-order context
+
+ * Apply the Planck 2018 presets in mset_set_parameters
+
+     * Behavior change: mset_set_parameters sets the unrounded best fits, sigma
+     scales and fit flags of the presets
+     * Remove EXP_PARAMETERS; the rounded table values remain only as the
+     truth-table point in fixtures_planck.py
+     * Add ncm_mset_preset_remove; two-fluids applies the cosmology preset
+     without NcHIPrim:n_SA
+     * Keep lnk0 and lnw of two-fluids in TWO_FLUIDS_PARAMETERS
+     * Round NcPlanckFI to 6 digits in the SMICA clik-match tests:
+     clik_parametric.c stores parameters with %40g
+
+ * Add preset support to create_cosmo and Cosmology
+
+     * Add create_cosmo(preset=...), applying a distributed NcmMSetPreset last
+     * Raise ValueError for a preset together with fit_nu_mass
+     * Add apply_preset(mset, name) and Cosmology.from_preset(name)
+     * Test the preset values, the fit_nu_mass conflict, a wrong model and an
+     unknown name
+
+ * Add Planck 2018 and DESI DR2 parameter presets
+
+     * Add tools/make_mset_presets.py, writing presets from the PLA and DESI
+     chains
+     * Add data/mset_presets: Planck 2018 TT, TTTEEE, TTTEEE+lensing (cosmology
+     and nuisance), DESI DR2 BAO+CMB
+     * Set best-fit values, marginalized standard deviations as scales and fit
+     flags; no bounds
+     * DESI preset sets ENnu = 2.0308 (N_eff = 3.044); Planck presets 2.0328
+     (N_eff = 3.046)
+     * Test that every shipped preset applies to its model and sets its values
+
+ * Add NcmMSetPreset for published parameter presets
+
+     * Add NcmMSetPreset: values, scales, bounds, abstols and fit flags keyed on
+     full parameter names
+     * Check the required reparametrization of each model before resolving names
+     * Load presets by name from data/mset_presets/*.yaml and list them
+     * Test apply, YAML round trip with comments, reparam checks and every error
+     code
+     * Add ref/free/clear coverage to test_ncm_generic.c and regenerate ncm.pyi
+
+ * Fix ParameterDesc keys to match ncm_model_param_set_desc
+
+     * Respell lower_bound/upper_bound as lower-bound/upper-bound (functional
+     TypedDict)
+     * Remove name and symbol, which param_set_desc does not set
+     * Test that every declared ParameterDesc key round-trips through
+     param_set_desc
+
+
 [v0.30.0]
+ * Release version 0.30.0
+
+     * Set the version to 0.30.0 in meson.build, pyproject.toml and test_cfg.py
+     * Regenerate ChangeLog.md with the commits since v0.29.0
+
  * Build clik likelihoods with LC_NUMERIC set to C (#484)
 
      * Fix the clik segfault when LC_NUMERIC uses a decimal comma (#484)
