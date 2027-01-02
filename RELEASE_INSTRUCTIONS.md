@@ -49,11 +49,14 @@ git tag -a -s vX.Y.Z -m "New version vX.Y.Z."
 git push origin vX.Y.Z
 ```
 
-Build the tarball from a configured build directory and publish the GitHub release with it:
+Write the release notes by hand in a file, `notes.md` below: a summary paragraph, each change
+of a default result or of the API with its size and how to restore the previous behavior, and
+the main additions. Build the tarball from a configured build directory and publish the GitHub
+release with both. Without `--notes-file` the release can be created with empty notes.
 
 ```bash
 meson dist -C build --no-tests
-gh release create vX.Y.Z build/meson-dist/numcosmo-X.Y.Z.tar.xz --verify-tag --title "NumCosmo vX.Y.Z"
+gh release create vX.Y.Z build/meson-dist/numcosmo-X.Y.Z.tar.xz --verify-tag --title "NumCosmo vX.Y.Z" --notes-file notes.md
 ```
 
 ## 4. Update conda-forge
