@@ -44,9 +44,10 @@ struct _NcmCatalogClass
   GObjectClass parent_class;
 
   NcmCatalog *(*shallow_dup) (NcmCatalog *catalog);
+  NcmCatalog *(*new_from_rows) (NcmCatalog *catalog, GArray *keep, GError **error);
 
   /* Padding to allow 18 virtual functions without breaking ABI. */
-  gpointer padding[17];
+  gpointer padding[16];
 };
 
 /**
@@ -109,6 +110,7 @@ NcmCatalog *ncm_catalog_new (guint nrows, GStrv col_names);
 NcmCatalog *ncm_catalog_new_full (guint nrows, GStrv col_names, const NcmCatalogColType *col_types, guint n_types);
 NcmCatalog *ncm_catalog_ref (NcmCatalog *catalog);
 NcmCatalog *ncm_catalog_shallow_dup (NcmCatalog *catalog);
+NcmCatalog *ncm_catalog_new_from_rows (NcmCatalog *catalog, GArray *keep, GError **error);
 void ncm_catalog_replace_by_copy (NcmCatalog *catalog, const gchar *col, GError **error);
 void ncm_catalog_replace_data_by_copy (NcmCatalog *catalog);
 

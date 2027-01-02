@@ -2408,7 +2408,9 @@ ncm_cfg_array_set_variant (GArray *a, GVariant *var)
   gconstpointer data = g_variant_get_fixed_array (var, &n_elements, esize);
 
   g_array_set_size (a, n_elements);
-  memcpy (a->data, data, n_elements * esize);
+
+  if (n_elements > 0)
+    memcpy (a->data, data, n_elements * esize);
 }
 
 /**

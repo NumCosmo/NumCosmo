@@ -50,6 +50,12 @@
  * functions return %NULL and the property return %NULL, so a serialized catalog never
  * carries interpolants of other rows.
  *
+ * The catalog returned by ncm_catalog_new_from_rows() has the ellipticity convention and the
+ * coordinate system of its source and, for each row, the #NcGalaxyPz of the source row,
+ * shared. It has neither the interpolants nor the CHEB_WEIGHTS grid. To use a subset of the
+ * rows with the tables of the catalog, set a row selection in the data object instead
+ * (nc_data_cluster_wl_factor_set_mask()).
+ *
  */
 
 #ifdef HAVE_CONFIG_H
@@ -274,18 +280,52 @@ _nc_galaxy_wl_obs_shallow_dup (NcmCatalog *catalog)
   return dup;
 }
 
+/* ncm_catalog_new_from_rows() with the conventions and the p(z) objects, without the tables */
+static NcmCatalog *
+_nc_galaxy_wl_obs_new_from_rows (NcmCatalog *catalog, GArray *keep, GError **error)
+{
+  NcGalaxyWLObsPrivate * const self = nc_galaxy_wl_obs_get_instance_private (NC_GALAXY_WL_OBS (catalog));
+  NcmCatalog *sub                   = NCM_CATALOG_CLASS (nc_galaxy_wl_obs_parent_class)->new_from_rows (catalog, keep, error);
+  const guint len                   = keep->len;
+  NcGalaxyWLObsPrivate *sself;
+  guint i, k;
+
+  if (sub == NULL)
+    return NULL;
+
+  sself             = nc_galaxy_wl_obs_get_instance_private (NC_GALAXY_WL_OBS (sub));
+  sself->coord      = self->coord;
+  sself->ellip_conv = self->ellip_conv;
+
+  for (i = 0, k = 0; i < len; i++)
+  {
+    if (g_array_index (keep, gboolean, i))
+    {
+      GObject *pz = ncm_obj_dict_int_peek (self->pz, i);
+
+      if (pz != NULL)
+        ncm_obj_dict_int_add (sself->pz, k, pz);
+
+      k++;
+    }
+  }
+
+  return sub;
+}
+
 static void
 nc_galaxy_wl_obs_class_init (NcGalaxyWLObsClass *klass)
 {
   GObjectClass *object_class     = G_OBJECT_CLASS (klass);
   NcmCatalogClass *catalog_class = NCM_CATALOG_CLASS (klass);
 
-  object_class->get_property = &_nc_galaxy_wl_obs_get_property;
-  object_class->set_property = &_nc_galaxy_wl_obs_set_property;
-  object_class->constructed  = &_nc_galaxy_wl_obs_constructed;
-  object_class->dispose      = &_nc_galaxy_wl_obs_dispose;
-  object_class->finalize     = &_nc_galaxy_wl_obs_finalize;
-  catalog_class->shallow_dup = &_nc_galaxy_wl_obs_shallow_dup;
+  object_class->get_property   = &_nc_galaxy_wl_obs_get_property;
+  object_class->set_property   = &_nc_galaxy_wl_obs_set_property;
+  object_class->constructed    = &_nc_galaxy_wl_obs_constructed;
+  object_class->dispose        = &_nc_galaxy_wl_obs_dispose;
+  object_class->finalize       = &_nc_galaxy_wl_obs_finalize;
+  catalog_class->shallow_dup   = &_nc_galaxy_wl_obs_shallow_dup;
+  catalog_class->new_from_rows = &_nc_galaxy_wl_obs_new_from_rows;
 
   /**
    * NcGalaxyWLObs:pz:

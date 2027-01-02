@@ -48,6 +48,7 @@ void test_nc_halo_catalog_find_children (TestNcHaloCatalog *test, gconstpointer 
 void test_nc_halo_catalog_no_linkage (TestNcHaloCatalog *test, gconstpointer pdata);
 void test_nc_halo_catalog_bad_column (TestNcHaloCatalog *test, gconstpointer pdata);
 void test_nc_halo_catalog_shallow_dup (TestNcHaloCatalog *test, gconstpointer pdata);
+void test_nc_halo_catalog_new_from_rows (TestNcHaloCatalog *test, gconstpointer pdata);
 
 gint
 main (gint argc, gchar *argv[])
@@ -89,6 +90,11 @@ main (gint argc, gchar *argv[])
   g_test_add ("/nc/halo_catalog/shallow_dup", TestNcHaloCatalog, NULL,
               &test_nc_halo_catalog_new,
               &test_nc_halo_catalog_shallow_dup,
+              &test_nc_halo_catalog_free);
+
+  g_test_add ("/nc/halo_catalog/new_from_rows", TestNcHaloCatalog, NULL,
+              &test_nc_halo_catalog_new,
+              &test_nc_halo_catalog_new_from_rows,
               &test_nc_halo_catalog_free);
 
   g_test_run ();
@@ -261,5 +267,36 @@ test_nc_halo_catalog_shallow_dup (TestNcHaloCatalog *test, gconstpointer pdata)
   g_assert_no_error (error);
 
   NCM_TEST_FREE (nc_halo_catalog_free, hdup);
+}
+
+/* The new catalog keeps the kind and the linkage columns; a @keep of a wrong length is an error */
+void
+test_nc_halo_catalog_new_from_rows (TestNcHaloCatalog *test, gconstpointer pdata)
+{
+  const gboolean keep_v[] = {FALSE, TRUE, FALSE, TRUE};
+  GArray *keep            = g_array_new (FALSE, FALSE, sizeof (gboolean));
+  GError *error           = NULL;
+  NcHaloCatalog *sub;
+
+  g_array_append_vals (keep, keep_v, 4);
+  sub = NC_HALO_CATALOG (ncm_catalog_new_from_rows (NCM_CATALOG (test->hcat), keep, &error));
+  g_assert_no_error (error);
+
+  g_assert_cmpuint (ncm_catalog_len (NCM_CATALOG (sub)), ==, 2);
+  g_assert_cmpuint (nc_halo_catalog_get_kind (sub), ==, NC_HALO_CATALOG_KIND_CLUSTER);
+  g_assert_cmpstr (nc_halo_catalog_peek_id_col (sub), ==, "cluster_id");
+  g_assert_cmpstr (nc_halo_catalog_peek_parent_id_col (sub), ==, "parent_id");
+  g_assert_cmpint (nc_halo_catalog_get_id (sub, 1, &error), ==, 103);
+  g_assert_no_error (error);
+  g_assert_cmpint (nc_halo_catalog_get_parent_id (sub, 0, &error), ==, 10);
+  g_assert_no_error (error);
+
+  g_array_set_size (keep, 3);
+  g_assert_null (ncm_catalog_new_from_rows (NCM_CATALOG (test->hcat), keep, &error));
+  g_assert_error (error, NCM_CATALOG_ERROR, NCM_CATALOG_ERROR_ROW_OUT_OF_RANGE);
+  g_clear_error (&error);
+
+  g_array_unref (keep);
+  NCM_TEST_FREE (nc_halo_catalog_free, sub);
 }
 

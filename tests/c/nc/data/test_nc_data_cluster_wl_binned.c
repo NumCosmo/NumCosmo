@@ -372,6 +372,88 @@ test_nc_data_cluster_wl_binned_properties (TestNcDataClusterWLBinned *test, gcon
   nc_galaxy_wl_binned_estimator_delta_sigma_free (est_ds);
 }
 
+/*
+ * The profile of the last two of three bins has their block of a covariance with a different
+ * value in each entry, the cluster redshift and the estimator name, and no members.
+ */
+static void
+test_nc_data_cluster_wl_binned_new_from_rows (TestNcDataClusterWLBinned *test, gconstpointer pdata)
+{
+  NcGalaxyWLBinnedEstimator *est = _test_estimator (GINT_TO_POINTER (0));
+  NcGalaxyWLObsBinned *binned    = nc_galaxy_wl_binned_estimator_build (est, test->mset, test->obs, test->edges);
+  GArray *keep                   = g_array_new (FALSE, TRUE, sizeof (gboolean));
+  NcmMatrix *cov                 = ncm_matrix_new (3, 3);
+  GError *error                  = NULL;
+  NcGalaxyWLObsBinned *sub;
+  guint i, j;
+
+  g_assert_cmpuint (nc_galaxy_wl_obs_binned_len (binned), ==, 3);
+
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 3; j++)
+      ncm_matrix_set (cov, i, j, 10.0 * i + j);
+
+  nc_galaxy_wl_obs_binned_set_cov (binned, cov);
+  g_array_set_size (keep, 3);
+
+  /* No bin kept */
+  sub = NC_GALAXY_WL_OBS_BINNED (ncm_catalog_new_from_rows (NCM_CATALOG (binned), keep, &error));
+  g_assert_no_error (error);
+  g_assert_cmpuint (nc_galaxy_wl_obs_binned_len (sub), ==, 0);
+  g_assert_cmpuint (ncm_matrix_nrows (nc_galaxy_wl_obs_binned_peek_cov (sub)), ==, 0);
+  NCM_TEST_FREE (nc_galaxy_wl_obs_binned_free, sub);
+
+  g_array_index (keep, gboolean, 1) = TRUE;
+  g_array_index (keep, gboolean, 2) = TRUE;
+
+  sub = NC_GALAXY_WL_OBS_BINNED (ncm_catalog_new_from_rows (NCM_CATALOG (binned), keep, &error));
+  g_assert_no_error (error);
+  g_assert_cmpuint (nc_galaxy_wl_obs_binned_len (sub), ==, 2);
+  g_assert_cmpfloat (nc_galaxy_wl_obs_binned_get_z_cluster (sub), ==, TEST_Z_CL);
+  g_assert_cmpstr (nc_galaxy_wl_obs_binned_peek_estimator (sub), ==, "delta_sigma");
+  g_assert_false (nc_galaxy_wl_obs_binned_has_members (sub));
+
+  for (i = 0; i < 2; i++)
+    for (j = 0; j < 2; j++)
+      g_assert_cmpfloat (ncm_matrix_get (nc_galaxy_wl_obs_binned_peek_cov (sub), i, j), ==, 10.0 * (i + 1) + (j + 1));
+
+  NCM_TEST_FREE (nc_galaxy_wl_obs_binned_free, sub);
+
+  g_array_set_size (keep, 2);
+  g_assert_null (ncm_catalog_new_from_rows (NCM_CATALOG (binned), keep, &error));
+  g_assert_error (error, NCM_CATALOG_ERROR, NCM_CATALOG_ERROR_ROW_OUT_OF_RANGE);
+  g_clear_error (&error);
+
+  g_array_unref (keep);
+  ncm_matrix_free (cov);
+  nc_galaxy_wl_obs_binned_free (binned);
+  nc_galaxy_wl_binned_estimator_free (est);
+}
+
+/* ncm_catalog_shallow_dup() keeps the state of a profile, with and without members */
+static void
+test_nc_data_cluster_wl_binned_shallow_dup (TestNcDataClusterWLBinned *test, gconstpointer pdata)
+{
+  NcGalaxyWLBinnedEstimator *est = _test_estimator (GINT_TO_POINTER (0));
+  NcGalaxyWLObsBinned *binned    = nc_galaxy_wl_binned_estimator_build (est, test->mset, test->obs, test->edges);
+  NcGalaxyWLObsBinned *dup       = NC_GALAXY_WL_OBS_BINNED (ncm_catalog_shallow_dup (NCM_CATALOG (binned)));
+
+  g_assert_cmpfloat (nc_galaxy_wl_obs_binned_get_z_cluster (dup), ==, TEST_Z_CL);
+  g_assert_cmpstr (nc_galaxy_wl_obs_binned_peek_estimator (dup), ==, "delta_sigma");
+  g_assert_true (nc_galaxy_wl_obs_binned_peek_cov (dup) == nc_galaxy_wl_obs_binned_peek_cov (binned));
+  g_assert_true (nc_galaxy_wl_obs_binned_peek_source (dup) == test->obs);
+  g_assert_true (nc_galaxy_wl_obs_binned_peek_members (dup) == nc_galaxy_wl_obs_binned_peek_members (binned));
+  NCM_TEST_FREE (nc_galaxy_wl_obs_binned_free, dup);
+
+  nc_galaxy_wl_obs_binned_set_members (binned, NULL, NULL);
+  dup = NC_GALAXY_WL_OBS_BINNED (ncm_catalog_shallow_dup (NCM_CATALOG (binned)));
+  g_assert_false (nc_galaxy_wl_obs_binned_has_members (dup));
+  NCM_TEST_FREE (nc_galaxy_wl_obs_binned_free, dup);
+
+  nc_galaxy_wl_obs_binned_free (binned);
+  nc_galaxy_wl_binned_estimator_free (est);
+}
+
 static NcGalaxyWLObsBinned *
 _test_external_profile (void)
 {
@@ -517,6 +599,10 @@ main (gint argc, gchar *argv[])
               &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_refs, &test_nc_data_cluster_wl_binned_free);
   g_test_add ("/nc/data_cluster_wl_binned/properties", TestNcDataClusterWLBinned, NULL,
               &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_properties, &test_nc_data_cluster_wl_binned_free);
+  g_test_add ("/nc/data_cluster_wl_binned/new_from_rows", TestNcDataClusterWLBinned, NULL,
+              &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_new_from_rows, &test_nc_data_cluster_wl_binned_free);
+  g_test_add ("/nc/data_cluster_wl_binned/shallow_dup", TestNcDataClusterWLBinned, NULL,
+              &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_shallow_dup, &test_nc_data_cluster_wl_binned_free);
   g_test_add ("/nc/data_cluster_wl_binned/external", TestNcDataClusterWLBinned, NULL,
               &test_nc_data_cluster_wl_binned_new, &test_nc_data_cluster_wl_binned_external, &test_nc_data_cluster_wl_binned_free);
   g_test_add ("/nc/data_cluster_wl_binned/pitfalls", TestNcDataClusterWLBinned, NULL,

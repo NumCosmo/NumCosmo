@@ -84,6 +84,7 @@ static void test_nc_galaxy_wl_obs_cheb_grid_errors (void);
 static void test_nc_galaxy_wl_obs_cheb_grid_errors_subprocess (void);
 static void test_nc_galaxy_wl_obs_typed_columns (void);
 static void test_nc_galaxy_wl_obs_shallow_dup (TestNcGalaxyWLObs *test, gconstpointer pdata);
+static void test_nc_galaxy_wl_obs_new_from_rows (void);
 static void test_nc_galaxy_wl_obs_pz_cdf_array (TestNcGalaxyWLObs *test, gconstpointer pdata);
 static void test_nc_galaxy_wl_obs_pz_cdf_array_missing (void);
 static void test_nc_galaxy_wl_obs_pz_cdf_array_missing_subprocess (void);
@@ -183,6 +184,7 @@ main (gint argc, gchar *argv[])
               &test_nc_galaxy_wl_obs_new_pz,
               &test_nc_galaxy_wl_obs_shallow_dup,
               &test_nc_galaxy_wl_obs_free);
+  g_test_add_func ("/numcosmo/nc_galaxy_wl_obs/new_from_rows", &test_nc_galaxy_wl_obs_new_from_rows);
   g_test_add ("/numcosmo/nc_galaxy_wl_obs/pz_cdf_array", TestNcGalaxyWLObs, NULL,
               &test_nc_galaxy_wl_obs_new_pz,
               &test_nc_galaxy_wl_obs_pz_cdf_array,
@@ -1427,5 +1429,81 @@ test_nc_galaxy_wl_obs_pz_cdf_array_missing_subprocess (void)
 
   nc_galaxy_wl_obs_set_pz (obs, 0, gpz);
   nc_galaxy_wl_obs_pz_cdf_array (obs, 0.7, &cdf);
+}
+
+/*
+ * The state that NcGalaxyWLObs adds to ncm_catalog_new_from_rows(). The source has both
+ * tables, a p(z) on its first rows only, and values of the ellipticity convention and of the
+ * coordinate system that are not the defaults of the class.
+ */
+static void
+test_nc_galaxy_wl_obs_new_from_rows (void)
+{
+  const gchar *cols[] = {"ra", "dec", NULL};
+  const guint len     = 20;
+  const guint n_pz    = 10;
+  const guint kept[]  = {1, 2, 7, 12, 19};
+  const guint n_kept  = G_N_ELEMENTS (kept);
+  NcGalaxyWLObs *obs  = nc_galaxy_wl_obs_new (NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE, NC_WL_ELLIPTICITY_FRAME_CELESTIAL,
+                                              len, (GStrv) cols, test_double_cols, 2);
+  GArray *keep  = g_array_new (FALSE, TRUE, sizeof (gboolean));
+  GError *error = NULL;
+  NcGalaxyWLObsShapeInterp *si;
+  NcGalaxyWLObsChebGrid *grid;
+  NcGalaxyWLObs *sub;
+  guint i, k;
+
+  for (i = 0; i < len; i++)
+  {
+    ncm_catalog_set (NCM_CATALOG (obs), "ra", i, 10.0 + i, NULL);
+
+    if (i < n_pz)
+    {
+      NcGalaxyPz *pz = _test_nc_galaxy_wl_obs_gauss_pz (0.3 + 0.01 * i);
+
+      nc_galaxy_wl_obs_set_pz (obs, i, pz);
+      nc_galaxy_pz_free (pz);
+    }
+  }
+
+  si = _test_nc_galaxy_wl_obs_shape_interp_new (obs);
+  nc_galaxy_wl_obs_set_shape_interp (obs, si);
+  grid = _test_nc_galaxy_wl_obs_cheb_grid_new (obs);
+  nc_galaxy_wl_obs_set_cheb_grid (obs, grid);
+
+  g_array_set_size (keep, len);
+
+  for (k = 0; k < n_kept; k++)
+    g_array_index (keep, gboolean, kept[k]) = TRUE;
+
+  sub = NC_GALAXY_WL_OBS (ncm_catalog_new_from_rows (NCM_CATALOG (obs), keep, &error));
+  g_assert_no_error (error);
+  g_assert_cmpuint (ncm_catalog_len (NCM_CATALOG (sub)), ==, n_kept);
+  g_assert_cmpint (nc_galaxy_wl_obs_get_ellip_conv (sub), ==, NC_GALAXY_WL_OBS_ELLIP_CONV_TRACE);
+  g_assert_cmpint (nc_galaxy_wl_obs_get_coord (sub), ==, NC_WL_ELLIPTICITY_FRAME_CELESTIAL);
+
+  for (k = 0; k < n_kept; k++)
+  {
+    g_assert_cmpfloat (ncm_catalog_get (NCM_CATALOG (sub), "ra", k, NULL), ==, 10.0 + kept[k]);
+    g_assert_true ((nc_galaxy_wl_obs_peek_pz (sub, k) != NULL) == (kept[k] < n_pz));
+    g_assert_true (nc_galaxy_wl_obs_peek_pz (sub, k) == nc_galaxy_wl_obs_peek_pz (obs, kept[k]));
+  }
+
+  /* The tables stay with the source */
+  g_assert_null (nc_galaxy_wl_obs_peek_shape_interp_source (sub));
+  g_assert_null (nc_galaxy_wl_obs_peek_cheb_grid (sub));
+  g_assert_nonnull (nc_galaxy_wl_obs_peek_shape_interp_source (obs));
+  g_assert_true (nc_galaxy_wl_obs_peek_cheb_grid (obs) == grid);
+
+  g_array_set_size (keep, len - 1);
+  g_assert_null (ncm_catalog_new_from_rows (NCM_CATALOG (obs), keep, &error));
+  g_assert_error (error, NCM_CATALOG_ERROR, NCM_CATALOG_ERROR_ROW_OUT_OF_RANGE);
+  g_clear_error (&error);
+
+  NCM_TEST_FREE (nc_galaxy_wl_obs_free, sub);
+  nc_galaxy_wl_obs_shape_interp_free (si);
+  nc_galaxy_wl_obs_cheb_grid_free (grid);
+  g_array_unref (keep);
+  NCM_TEST_FREE (nc_galaxy_wl_obs_free, obs);
 }
 
