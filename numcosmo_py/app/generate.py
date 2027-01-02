@@ -59,8 +59,10 @@ from numcosmo_py.experiments.cluster_wl import (
     DEFAULT_INTEG_CHEB_LEVEL_MIN,
     DEFAULT_INTEG_CHEB_TOL,
     BinnedGen,
+    ConcentrationPriorGen,
     GalaxyShapeDistGen,
     GalaxyZGen,
+    HaloCMRelation,
     HaloProfileType,
     IntegMethod,
     IntegMethodOptions,
@@ -795,6 +797,20 @@ class ClusterWL(ABC):
         ),
     ] = None
 
+    concentration_prior: Annotated[
+        str | None,
+        typer.Option(
+            help=(
+                "Lognormal prior of the concentration about a concentration-mass "
+                "relation, normalized between the limits of the concentration. Give "
+                f"the relation, {' or '.join(HaloCMRelation)}, and the standard "
+                "deviation of log10 c, as 'dutton14 sigma_log10c=0.11'. The "
+                "concentration must be a free parameter (--parameter-list)."
+            ),
+            metavar="RELATION sigma_log10c=VALUE",
+        ),
+    ] = None
+
     integ_method: Annotated[
         IntegMethod,
         typer.Option(
@@ -862,6 +878,7 @@ class ClusterWL(ABC):
             parse_binned(self.binned) if self.binned is not None else None
         )
         self._free_params = self._resolve_parameter_list()
+        concentration_prior = self._resolve_concentration_prior()
 
         shape_gen, shape_dist_gen = self._resolve_gens()
 
@@ -899,6 +916,19 @@ class ClusterWL(ABC):
             raise typer.BadParameter(str(e), param_hint="--parameter-list") from e
 
         mset.prepare_fparam_map()
+
+        if concentration_prior is not None:
+            pindex = mset.param_get_by_full_name("NcHaloMassSummary:cDelta")
+            assert pindex is not None
+            if mset.param_get_ftype(pindex.mid, pindex.pid) != Ncm.ParamType.FREE:
+                raise typer.BadParameter(
+                    "the concentration is fixed. --parameter-list replaces the default "
+                    "list, so give every free parameter: --parameter-list "
+                    "NcHaloMassSummary:log10MDelta --parameter-list "
+                    "NcHaloMassSummary:cDelta.",
+                    param_hint="--concentration-prior",
+                )
+            likelihood.priors_add(concentration_prior.get_prior(mset))
 
         ser.to_binfile(
             dataset, self.experiment.with_suffix(".dataset.gvar").absolute().as_posix()
@@ -943,6 +973,22 @@ class ClusterWL(ABC):
                     param_hint="--parameter-list",
                 )
         return list(self.parameter_list)
+
+    def _resolve_concentration_prior(self) -> ConcentrationPriorGen | None:
+        """Return the generator of --concentration-prior, or None without the option.
+
+        Raises:
+            typer.BadParameter: The value is invalid.
+        """
+        if self.concentration_prior is None:
+            return None
+
+        try:
+            return ConcentrationPriorGen.from_args(
+                shlex.split(self.concentration_prior)
+            )
+        except ValueError as e:
+            raise typer.BadParameter(str(e), param_hint="--concentration-prior") from e
 
     def _resolve_gens(self):
         """Return the shape-factor and shape-distribution generators of the options.

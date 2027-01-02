@@ -1626,6 +1626,109 @@ def test_cluster_wl_load_app_cheb_weights(experiment_file, real_wl_obs_file_with
     assert cluster_data.get_cheb_level_min() == 3
 
 
+def _run_cluster_wl_load_prior(experiment_file, data_file, prior, *options):
+    """Run cluster-wl-load with a concentration prior."""
+    return runner.invoke(
+        app,
+        [
+            "generate",
+            "cluster-wl-load",
+            experiment_file.as_posix(),
+            f"--data-file={data_file.as_posix()}",
+            "--shape-factor=var_add ellip_conv=trace ellip_coord=celestial",
+            "--parameter-list=NcHaloMassSummary:log10MDelta",
+            f"--concentration-prior={prior}",
+            *options,
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "relation_cls, relation, sigma, options",
+    [
+        (Nc.HaloCMDutton14, "dutton14 sigma_log10c=0.11", 0.11, []),
+        (Nc.HaloCMDuffy08, "duffy08 sigma_log10c=0.2", 0.2, []),
+        (
+            Nc.HaloCMDutton14,
+            "dutton14 sigma_log10c=0.11",
+            0.11,
+            ["--binned=delta_sigma n_bins=3"],
+        ),
+    ],
+)
+def test_cluster_wl_load_app_concentration_prior(
+    experiment_file, real_wl_obs_file_with_meta, relation_cls, relation, sigma, options
+):
+    """The prior of --concentration-prior is in the likelihood of the experiment."""
+    result = _run_cluster_wl_load_prior(
+        experiment_file,
+        real_wl_obs_file_with_meta,
+        relation,
+        "--parameter-list=NcHaloMassSummary:cDelta",
+        *options,
+    )
+    assert result.exit_code == 0, result.output
+
+    ser = Ncm.Serialize.new(Ncm.SerializeOpt.KEEP_SHARED)
+    ser.from_binfile(experiment_file.with_suffix(".dataset.gvar").as_posix())
+    exp = ser.dict_str_from_yaml_file(experiment_file.as_posix())
+    likelihood = cast(Ncm.Likelihood, exp.peek("likelihood"))
+    assert likelihood.priors_length_m2lnL() == 1
+    prior = likelihood.priors_peek_m2lnL(0)
+    assert isinstance(prior, Nc.HaloCMPrior)
+    assert isinstance(prior.peek_relation(), relation_cls)
+    assert prior.get_sigma_log10c() == sigma
+    assert np.isfinite(prior.eval0(cast(Ncm.MSet, exp.peek("model-set"))))
+
+
+@pytest.mark.parametrize(
+    "prior, options, message",
+    [
+        ("dutton14 sigma_log10c=0.11", [], "the concentration is fixed"),
+        ("dutton14", [], "sigma_log10c"),
+        ("dutton14 relation=duffy08 sigma_log10c=0.1", [], "not an option"),
+        ("", ["--parameter-list=NcHaloMassSummary:cDelta"], "relation is missing"),
+        (
+            "dutton15 sigma_log10c=0.11",
+            ["--parameter-list=NcHaloMassSummary:cDelta"],
+            "dutton14",
+        ),
+        (
+            "dutton14 sigma_log10c=-1",
+            ["--parameter-list=NcHaloMassSummary:cDelta"],
+            "sigma_log10c",
+        ),
+    ],
+)
+def test_cluster_wl_load_app_concentration_prior_invalid(
+    experiment_file, real_wl_obs_file_with_meta, prior, options, message
+):
+    """An invalid prior, or a fixed concentration, is a CLI error."""
+    result = _run_cluster_wl_load_prior(
+        experiment_file, real_wl_obs_file_with_meta, prior, *options
+    )
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
+    assert message in plain_output(result.output)
+
+
+def test_cluster_wl_app_concentration_prior(experiment_file):
+    """The generator of mock galaxies has the same option."""
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "cluster-wl",
+            experiment_file.as_posix(),
+            "--parameter-list=NcHaloMassSummary:log10MDelta",
+            "--parameter-list=NcHaloMassSummary:cDelta",
+            "--concentration-prior=dutton14 sigma_log10c=0.11",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "NcHaloCMPrior" in experiment_file.read_text(encoding="utf-8")
+
+
 def test_cluster_wl_load_app_bad_parameter_list(
     experiment_file, real_wl_obs_file_with_meta
 ):
