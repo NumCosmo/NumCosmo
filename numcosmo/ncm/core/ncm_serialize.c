@@ -1094,6 +1094,57 @@ static const GVariantType *_ncm_serialize_gtype_to_gvariant_type (GType t);
 static GVariant *_ncm_serialize_legacy_objects (GParamSpec *pspec, GVariant *val);
 static void _ncm_serialize_variant_to_value (NcmSerialize *ser, const gchar *obj_name, GParamSpec *pspec, GVariant *val, GValue *value);
 
+static GObject *_ncm_serialize_from_node (NcmSerialize *ser, struct fy_node *root);
+static NcmObjArray *_ncm_serialize_array_from_yaml_node (NcmSerialize *ser, struct fy_node *root);
+static struct fy_node *_ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVariant *var_obj);
+
+/*
+ * The value of a NcmVarDict written by _ncm_serialize_var_dict_value_to_node(): a mapping is
+ * an object, a sequence of mappings an array of objects, and any other node the GVariant
+ * text of the value. A sequence without elements does not tell its type: it is read as an
+ * array of doubles, and the array getters of NcmVarDict accept it for any element type.
+ */
+static GVariant *
+_ncm_serialize_var_dict_value_from_node (NcmSerialize *ser, struct fy_node *node, const gchar *key)
+{
+  const gboolean is_seq = fy_node_is_sequence (node);
+  GVariant *value;
+
+  if (fy_node_is_mapping (node))
+  {
+    GObject *obj = _ncm_serialize_from_node (ser, node);
+
+    value = ncm_serialize_to_variant (ser, obj);
+    g_object_unref (obj);
+  }
+  else if (is_seq && (fy_node_sequence_item_count (node) > 0) && fy_node_is_mapping (fy_node_sequence_get_by_index (node, 0)))
+  {
+    NcmObjArray *array = _ncm_serialize_array_from_yaml_node (ser, node);
+
+    value = ncm_serialize_array_to_variant (ser, array);
+    ncm_obj_array_unref (array);
+  }
+  else if (is_seq && (fy_node_sequence_item_count (node) == 0))
+  {
+    value = g_variant_ref_sink (g_variant_new_array (G_VARIANT_TYPE_DOUBLE, NULL, 0));
+  }
+  else
+  {
+    gchar *value_string = fy_emit_node_to_string (node, FYECF_WIDTH_INF | FYECF_MODE_FLOW_ONELINE);
+    GError *error       = NULL;
+
+    value = g_variant_parse (NULL, value_string, NULL, NULL, &error);
+
+    if (error != NULL)
+      g_error ("_ncm_serialize_var_dict_value_from_node: cannot parse dictionary element `%s' value `%s': %s.",
+               key, value_string, error->message);
+
+    g_free (value_string);
+  }
+
+  return value;
+}
+
 GObject *
 _ncm_serialize_from_node (NcmSerialize *ser, struct fy_node *root)
 {
@@ -1295,18 +1346,10 @@ _ncm_serialize_from_node (NcmSerialize *ser, struct fy_node *root)
                       struct fy_node *item_key  = fy_node_pair_key (item);
                       struct fy_node *item_val  = fy_node_pair_value (item);
                       const gchar *key          = fy_node_get_scalar0 (item_key);
-                      gchar *value_string       = fy_emit_node_to_string (item_val, FYECF_WIDTH_INF | FYECF_MODE_FLOW_ONELINE);
-                      GError *error             = NULL;
-                      GVariant *item_val_var    = g_variant_parse (NULL, value_string, NULL, NULL, &error);
-
-                      if (error != NULL)
-                        g_error ("_ncm_serialize_var_dict_from_yaml: cannot parse dictionary element `%s' value `%s': %s.",
-                                 key, value_string, error->message);
+                      GVariant *item_val_var    = _ncm_serialize_var_dict_value_from_node (ser, item_val, key);
 
                       ncm_var_dict_set_variant (var_dict, key, item_val_var);
-
                       g_variant_unref (item_val_var);
-                      g_free (value_string);
                     }
 
                     g_value_take_boxed (&lval, var_dict);
@@ -1381,9 +1424,12 @@ _ncm_serialize_from_node (NcmSerialize *ser, struct fy_node *root)
 
                   g_assert (G_IS_PARAM_SPEC_VARIANT (pspec));
                   {
-                    GError *error       = NULL;
-                    gchar *prop_val_str = fy_emit_node_to_string (prop_val, FYECF_WIDTH_INF | FYECF_MODE_FLOW_ONELINE);
-                    GVariant *var       = g_variant_parse (pspec_var->type, prop_val_str, NULL, NULL, &error);
+                    GError *error = NULL;
+                    /* A string is the GVariant text; the emitter would add its quotes */
+                    gchar *prop_val_str = fy_node_is_scalar (prop_val) ?
+                                          g_strdup (fy_node_get_scalar0 (prop_val)) :
+                                          fy_emit_node_to_string (prop_val, FYECF_WIDTH_INF | FYECF_MODE_FLOW_ONELINE);
+                    GVariant *var = g_variant_parse (pspec_var->type, prop_val_str, NULL, NULL, &error);
 
                     if (error != NULL)
                       g_error ("_ncm_serialize_from_node: cannot parse property `%s' value `%s': %s.", names[i], prop_val_str, error->message);
@@ -1780,47 +1826,10 @@ ncm_serialize_var_dict_from_yaml (NcmSerialize *ser, const gchar *yaml_obj)
         struct fy_node *item_key  = fy_node_pair_key (item);
         struct fy_node *item_val  = fy_node_pair_value (item);
         const gchar *key          = fy_node_get_scalar0 (item_key);
+        GVariant *item_val_var    = _ncm_serialize_var_dict_value_from_node (ser, item_val, key);
 
-        /* Objects are emitted as a mapping node, object arrays as a
-         * sequence of mapping nodes (see ncm_serialize_var_dict_to_yaml()):
-         * neither shape is ever produced by the primitive value kinds
-         * below, so it unambiguously identifies them on the way back. */
-        if (fy_node_is_mapping (item_val))
-        {
-          GObject *obj      = _ncm_serialize_from_node (ser, item_val);
-          GVariant *obj_var = ncm_serialize_to_variant (ser, obj);
-
-          ncm_var_dict_set_variant (dict, key, obj_var);
-
-          g_variant_unref (obj_var);
-          g_object_unref (obj);
-        }
-        else if (fy_node_is_sequence (item_val) &&
-                 (fy_node_sequence_item_count (item_val) > 0) &&
-                 fy_node_is_mapping (fy_node_sequence_get_by_index (item_val, 0)))
-        {
-          NcmObjArray *array  = _ncm_serialize_array_from_yaml_node (ser, item_val);
-          GVariant *array_var = ncm_serialize_array_to_variant (ser, array);
-
-          ncm_var_dict_set_variant (dict, key, array_var);
-
-          g_variant_unref (array_var);
-          ncm_obj_array_unref (array);
-        }
-        else
-        {
-          gchar *value_string    = fy_emit_node_to_string (item_val, FYECF_WIDTH_INF | FYECF_MODE_FLOW_ONELINE);
-          GError *error          = NULL;
-          GVariant *item_val_var = g_variant_parse (NULL, value_string, NULL, NULL, &error);
-
-          if (error != NULL)
-            g_error ("ncm_serialize_var_dict_from_yaml: cannot parse dictionary element `%s' value `%s': %s.", key, value_string, error->message);
-
-          ncm_var_dict_set_variant (dict, key, item_val_var);
-
-          g_variant_unref (item_val_var);
-          g_free (value_string);
-        }
+        ncm_var_dict_set_variant (dict, key, item_val_var);
+        g_variant_unref (item_val_var);
       }
     }
     else
@@ -3245,6 +3254,51 @@ ncm_serialize_variant_to_yaml (NcmSerialize *ser, GVariant *var_obj)
   }
 }
 
+/* A value of a NcmVarDict as a node, see _ncm_serialize_var_dict_value_from_node() */
+static struct fy_node *
+
+_ncm_serialize_var_dict_value_to_node (NcmSerialize *ser, struct fy_document *doc, GVariant *value)
+{
+  if (g_variant_is_of_type (value, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_TYPE)))
+  {
+    return _ncm_serialize_to_yaml_node (ser, doc, value);
+  }
+  else if (g_variant_is_of_type (value, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_ARRAY_TYPE)))
+  {
+    struct fy_node *seq = fy_node_create_sequence (doc);
+    const gsize n       = g_variant_n_children (value);
+    gsize i;
+
+    for (i = 0; i < n; i++)
+    {
+      GVariant *item = g_variant_get_child_value (value, i);
+
+      fy_node_sequence_append (seq, _ncm_serialize_to_yaml_node (ser, doc, item));
+      g_variant_unref (item);
+    }
+
+    return seq;
+  }
+  else
+  {
+    return fy_node_build_from_malloc_string (doc, g_variant_print (value, FALSE), FY_NT);
+  }
+}
+
+/* Whether the GVariant text of @val without its type is also a YAML flow sequence: an array
+ * without elements, or an array, of any depth, of numbers or booleans */
+static gboolean
+_ncm_serialize_variant_is_yaml (GVariant *val)
+{
+  const gchar *type   = g_variant_get_type_string (val);
+  const gsize n_array = strspn (type, "a");
+
+  if (n_array == 0)
+    return FALSE;
+
+  return (g_variant_n_children (val) == 0) || ((strlen (type) == n_array + 1) && (strchr ("bnqiuxtd", type[n_array]) != NULL));
+}
+
 static struct fy_node *
 
 _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVariant *var_obj)
@@ -3307,8 +3361,9 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
                             properties);
 
     {
-      GVariantIter *p_iter = g_variant_iter_new (params_var);
-      GVariant *var        = NULL;
+      GObjectClass *obj_class = g_type_is_a (gtype, G_TYPE_OBJECT) ? g_type_class_ref (gtype) : NULL;
+      GVariantIter *p_iter    = g_variant_iter_new (params_var);
+      GVariant *var           = NULL;
       guint i;
 
       while ((var = g_variant_iter_next_value (p_iter)))
@@ -3318,8 +3373,17 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
         GVariant *val          = g_variant_get_variant (var_val);
         const gchar *prop_name = g_variant_get_string (var_key, NULL);
         struct fy_node *value  = NULL;
+        GParamSpec *pspec      = (obj_class != NULL) ? g_object_class_find_property (obj_class, prop_name) : NULL;
 
-        if (g_variant_is_of_type (val, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_ARRAY_TYPE)))
+        if ((pspec != NULL) && g_type_is_a (pspec->value_type, G_TYPE_VARIANT) && !_ncm_serialize_variant_is_yaml (val))
+        {
+          /* A variant property: the GVariant text, with its types, in one YAML string */
+          gchar *str = g_variant_print (val, TRUE);
+
+          value = fy_node_create_scalar_copy (doc, str, FY_NT);
+          g_free (str);
+        }
+        else if (g_variant_is_of_type (val, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_ARRAY_TYPE)))
         {
           const guint n = g_variant_n_children (val);
 
@@ -3390,7 +3454,7 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
 
             fy_node_mapping_append (value,
                                     fy_node_create_scalar_copy (doc, g_variant_get_string (cvar_key, NULL), FY_NT),
-                                    fy_node_build_from_malloc_string (doc, g_variant_print (val, FALSE), FY_NT));
+                                    _ncm_serialize_var_dict_value_to_node (ser, doc, val));
 
             g_variant_unref (cvar_key);
             g_variant_unref (cvar_val);
@@ -3406,7 +3470,27 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
         {
           gchar *str = g_variant_print (val, FALSE);
 
-          value = fy_node_build_from_malloc_string (doc, str, FY_NT);
+          if (g_variant_is_of_type (val, G_VARIANT_TYPE (NCM_SERIALIZE_STRV_TYPE)) && (strchr (str, '\\') != NULL))
+          {
+            /* The reader takes each string as it is in the YAML, without the escapes of the GVariant text */
+            const gsize n = g_variant_n_children (val);
+
+            value = fy_node_create_sequence (doc);
+
+            for (i = 0; i < n; i++)
+            {
+              const gchar *item = NULL;
+
+              g_variant_get_child (val, i, "&s", &item);
+              fy_node_sequence_append (value, fy_node_create_scalar_copy (doc, item, FY_NT));
+            }
+
+            g_free (str);
+          }
+          else
+          {
+            value = fy_node_build_from_malloc_string (doc, str, FY_NT);
+          }
         }
 
         fy_node_mapping_append (properties,
@@ -3420,6 +3504,7 @@ _ncm_serialize_to_yaml_node (NcmSerialize *ser, struct fy_document *doc, GVarian
       }
 
       g_variant_iter_free (p_iter);
+      g_clear_pointer (&obj_class, g_type_class_unref);
     }
   }
 
@@ -3485,7 +3570,9 @@ ncm_serialize_to_string (NcmSerialize *ser, GObject *obj, gboolean valid_variant
  * @ser: a #NcmSerialize
  * @obj: a #GObject
  *
- * Serializes @obj to YAML.
+ * Serializes @obj to YAML. A #GVariant property is written as a sequence when its value is
+ * an array of numbers or booleans, or an array without elements, and otherwise as one string
+ * that holds the GVariant text.
  *
  * Returns: (transfer full): the YAML string.
  */
@@ -3620,7 +3707,7 @@ ncm_serialize_dict_int_to_yaml (NcmSerialize *ser, NcmObjDictInt *odi)
  * @ser: a #NcmSerialize
  * @dict: a #NcmVarDict
  *
- * Serializes @dict to YAML.
+ * Serializes @dict to YAML. The element type of an array without elements is not written.
  *
  * Returns: (transfer full): the YAML string.
  */
@@ -3638,36 +3725,9 @@ ncm_serialize_var_dict_to_yaml (NcmSerialize *ser, NcmVarDict *dict)
 
   while (g_hash_table_iter_next (&iter, (gpointer *) &key, (gpointer *) &value))
   {
-    struct fy_node *value_node;
-
-    /* Objects and object arrays need a real structured YAML node (mapping
-     * or sequence-of-mappings): their GVariant text form (a tuple, or an
-     * array of tuples) is not valid YAML and would be silently mangled by
-     * a naive text round-trip through the flow emitter/parser below. */
-    if (g_variant_is_of_type (value, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_TYPE)))
-    {
-      value_node = _ncm_serialize_to_yaml_node (ser, doc, value);
-    }
-    else if (g_variant_is_of_type (value, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_ARRAY_TYPE)))
-    {
-      GVariantIter viter;
-      GVariant *item_var;
-
-      value_node = fy_node_create_sequence (doc);
-      g_variant_iter_init (&viter, value);
-
-      while ((item_var = g_variant_iter_next_value (&viter)) != NULL)
-      {
-        fy_node_sequence_append (value_node, _ncm_serialize_to_yaml_node (ser, doc, item_var));
-        g_variant_unref (item_var);
-      }
-    }
-    else
-    {
-      value_node = fy_node_build_from_malloc_string (doc, g_variant_print (value, FALSE), FY_NT);
-    }
-
-    fy_node_mapping_append (root, fy_node_create_scalar_copy (doc, key, FY_NT), value_node);
+    fy_node_mapping_append (root,
+                            fy_node_create_scalar_copy (doc, key, FY_NT),
+                            _ncm_serialize_var_dict_value_to_node (ser, doc, value));
   }
 
   fy_document_set_root (doc, root);

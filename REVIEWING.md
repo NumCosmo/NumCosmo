@@ -98,9 +98,10 @@ does.
 
 ## 7. Commits and attribution
 
-Check commit messages and the pull request description against "Commit messages" in
-CONTRIBUTING.md, in particular bullets that carry several changes, long bullets, prose
-paragraphs and development history.
+Check commit messages against "Commit messages" in CONTRIBUTING.md, in particular bullets
+that carry several changes, long bullets, prose paragraphs and development history. Check
+the pull request description against "Pull request descriptions": it is short prose, not a
+list of changes, and it does not repeat the commits or report the tests that were run.
 
 Authors are the people who answer for the content. When commits are rewritten during
 review, the original author stays the author, and others who wrote part of the final

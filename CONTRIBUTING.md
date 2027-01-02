@@ -406,8 +406,8 @@ updated in its own repository, so the `lint` job cannot see it.
    documented per the sections above, and run the checks: uncrustify, `black`,
    `ruff`, `mypy`, `check_doc_style.sh`, `tidy_references.sh --check` when the
    bibliography changed, and the affected tests.
-4. Write commit messages as described below, and the pull request description in the
-   same form.
+4. Write the commit messages and the pull request description as described below. They
+   have different forms.
 5. Open the pull request. Open separate pull requests only for pieces that are useful
    and reviewable alone; otherwise separate commits in one pull request are enough.
 6. Address review feedback from the maintainers; [REVIEWING.md](REVIEWING.md) lists
@@ -439,6 +439,19 @@ Add nc_halo_mass_function_f_lnR
 - Authors and co-authors are the people who contributed to the change, control its
   content, and answer for it. Credit a co-author with a `Co-authored-by: Name <email>`
   trailer. Tools, LLMs included, are never authors or co-authors.
+
+### Pull request descriptions
+
+A pull request description is two to four short paragraphs of prose:
+
+- The first sentence says what the new or changed function, class or option does. Explain
+  any term that a user of the library may not know.
+- State each change of behavior or of results, with its size and how to restore the
+  previous behavior, or that no option restores it. Say what a user must do with existing
+  files.
+- Use a table only for measurements that the text cannot give in one sentence.
+- Do not repeat the commit messages, list the tests that were run, or tell the order in
+  which the work was done.
 
 ### Numbers and claims
 

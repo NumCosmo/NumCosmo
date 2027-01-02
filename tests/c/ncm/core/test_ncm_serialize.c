@@ -43,6 +43,13 @@ struct _NcmObjectTest
   GVariant *payload;
 };
 
+/* A buffer that a GBytes owns, and whether it was freed */
+typedef struct _TestNcmSerializeBytes
+{
+  gpointer data;
+  gboolean freed;
+} TestNcmSerializeBytes;
+
 enum
 {
   PROP_0,
@@ -1445,11 +1452,12 @@ test_ncm_serialize_legacy_objects (void)
 }
 
 static void
-_test_ncm_serialize_bytes_freed (gpointer data)
+_test_ncm_serialize_bytes_freed (gpointer user_data)
 {
-  gboolean *freed = data;
+  TestNcmSerializeBytes *buf = user_data;
 
-  *freed = TRUE;
+  g_free (buf->data);
+  buf->freed = TRUE;
 }
 
 /*
@@ -1462,8 +1470,8 @@ test_ncm_serialize_var_dict_own_bytes (void)
 {
   NcmSerialize *ser = ncm_serialize_new (NCM_SERIALIZE_OPT_NONE);
   NcmVarDict *vd    = ncm_var_dict_new ();
-  gboolean freed    = FALSE;
   GVariant *var, *var_buf;
+  TestNcmSerializeBytes buf;
   NcmVarDict *vd2;
   GBytes *bytes;
   gdouble x = 0.0;
@@ -1472,17 +1480,18 @@ test_ncm_serialize_var_dict_own_bytes (void)
   ncm_var_dict_set_double (vd, "x", 1.5);
   ncm_var_dict_set_int (vd, "n", 7);
 
-  var   = ncm_serialize_var_dict_to_variant (ser, vd);
-  bytes = g_bytes_new_with_free_func (g_memdup2 (g_variant_get_data (var), g_variant_get_size (var)), g_variant_get_size (var),
-                                      &_test_ncm_serialize_bytes_freed, &freed);
-  var_buf = g_variant_ref_sink (g_variant_new_from_bytes (G_VARIANT_TYPE (NCM_SERIALIZE_VAR_DICT_TYPE), bytes, TRUE));
+  var       = ncm_serialize_var_dict_to_variant (ser, vd);
+  buf.data  = g_memdup2 (g_variant_get_data (var), g_variant_get_size (var));
+  buf.freed = FALSE;
+  bytes     = g_bytes_new_with_free_func (buf.data, g_variant_get_size (var), &_test_ncm_serialize_bytes_freed, &buf);
+  var_buf   = g_variant_ref_sink (g_variant_new_from_bytes (G_VARIANT_TYPE (NCM_SERIALIZE_VAR_DICT_TYPE), bytes, TRUE));
   g_bytes_unref (bytes);
 
   vd2 = ncm_serialize_var_dict_from_variant (ser, var_buf);
-  g_assert_false (freed);
+  g_assert_false (buf.freed);
 
   g_variant_unref (var_buf);
-  g_assert_true (freed);
+  g_assert_true (buf.freed);
 
   g_assert_true (ncm_var_dict_get_double (vd2, "x", &x));
   g_assert_true (ncm_var_dict_get_int (vd2, "n", &n));
@@ -1497,8 +1506,8 @@ test_ncm_serialize_var_dict_own_bytes (void)
 
 /*
  * A GVariant property whose value has the type of a dictionary of objects receives the
- * variant as it is: the round trip through a variant and through a binary file gives an
- * equal variant of the same type, not an #NcmObjDictInt.
+ * variant as it is: the round trip through a variant, a binary file and YAML gives an equal
+ * variant of the same type, not an #NcmObjDictInt.
  */
 void
 test_ncm_serialize_property_variant (void)
@@ -1507,7 +1516,7 @@ test_ncm_serialize_property_variant (void)
   NcmVector *v      = ncm_vector_new (3);
   GError *error     = NULL;
   gchar *dir        = g_dir_make_tmp ("ncm_serialize_XXXXXX", &error);
-  gchar *filename;
+  gchar *filename, *yaml;
   GVariantBuilder b;
   GVariant *payload, *got, *obj_ser;
   GObject *obj, *dup;
@@ -1517,7 +1526,9 @@ test_ncm_serialize_property_variant (void)
 
   ncm_vector_set_all (v, 1.5);
   g_variant_builder_init (&b, G_VARIANT_TYPE (NCM_SERIALIZE_OBJECT_DICT_INT_TYPE));
-  g_variant_builder_add_value (&b, g_variant_new_dict_entry (g_variant_new_int32 (3), ncm_serialize_to_variant (ser, G_OBJECT (v))));
+  obj_ser = ncm_serialize_to_variant (ser, G_OBJECT (v));
+  g_variant_builder_add_value (&b, g_variant_new_dict_entry (g_variant_new_int32 (3), obj_ser));
+  g_variant_unref (obj_ser);
   payload = g_variant_ref_sink (g_variant_builder_end (&b));
   ncm_serialize_reset (ser, TRUE);
 
@@ -1540,6 +1551,16 @@ test_ncm_serialize_property_variant (void)
   g_assert_true (g_variant_equal (got, payload));
   g_variant_unref (got);
   g_object_unref (dup);
+
+  ncm_serialize_reset (ser, TRUE);
+  yaml = ncm_serialize_to_yaml (ser, obj);
+  ncm_serialize_reset (ser, TRUE);
+  dup = ncm_serialize_from_yaml (ser, yaml);
+  g_object_get (dup, "payload", &got, NULL);
+  g_assert_true (g_variant_equal (got, payload));
+  g_variant_unref (got);
+  g_object_unref (dup);
+  g_free (yaml);
 
   g_assert_cmpint (g_remove (filename), ==, 0);
   g_assert_cmpint (g_rmdir (dir), ==, 0);

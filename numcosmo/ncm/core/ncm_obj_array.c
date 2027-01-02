@@ -597,13 +597,24 @@ ncm_var_dict_peek (NcmVarDict *vd, const gchar *key)
   return g_hash_table_lookup ((GHashTable *) vd, key);
 }
 
-/* The value under @key, or NULL; aborts if it is not of @type */
+/* Whether @v is an array without elements, of any type */
+static gboolean
+_ncm_var_dict_is_empty_array (GVariant *v)
+{
+  return g_variant_is_of_type (v, G_VARIANT_TYPE_ARRAY) && (g_variant_n_children (v) == 0);
+}
+
+/*
+ * The value under @key, or NULL; aborts if it is not of @type. An array without elements is
+ * accepted for any array type.
+ */
 static GVariant *
 _ncm_var_dict_peek_type (NcmVarDict *vd, const gchar *key, const GVariantType *type, const gchar *func)
 {
   GVariant *v = ncm_var_dict_peek (vd, key);
 
-  if ((v != NULL) && !g_variant_is_of_type (v, type))
+  if ((v != NULL) && !g_variant_is_of_type (v, type) &&
+      !(g_variant_type_is_array (type) && _ncm_var_dict_is_empty_array (v)))
     g_error ("%s: the value under `%s' has type `%s', not `%.*s'.", func, key,
              g_variant_get_type_string (v), (gint) g_variant_type_get_string_length (type),
              g_variant_type_peek_string (type));
@@ -987,7 +998,8 @@ ncm_var_dict_get_boolean (NcmVarDict *vd, const gchar *key, gboolean *value)
  * @value: (out) (transfer full) (element-type int): the array of integers
  *
  * Copies the array of integers under @key to a new #GArray. @value is set only when @key
- * is present. Aborts if the value under @key has another type.
+ * is present. Aborts if the value under @key has another type; an array without elements is
+ * accepted whatever its type.
  *
  * Returns: whether @key is present.
  */
@@ -998,8 +1010,8 @@ ncm_var_dict_get_int_array (NcmVarDict *vd, const gchar *key, GArray **value)
 
   if (v != NULL)
   {
-    gsize len;
-    const gint *data = (const gint *) g_variant_get_fixed_array (v, &len, sizeof (gint));
+    gsize len        = 0;
+    const gint *data = _ncm_var_dict_is_empty_array (v) ? NULL : g_variant_get_fixed_array (v, &len, sizeof (gint));
 
     *value = g_array_sized_new (FALSE, FALSE, sizeof (gint), len);
 
@@ -1018,7 +1030,8 @@ ncm_var_dict_get_int_array (NcmVarDict *vd, const gchar *key, GArray **value)
  * @value: (out) (transfer full) (element-type double): the array of doubles
  *
  * Copies the array of doubles under @key to a new #GArray. @value is set only when @key
- * is present. Aborts if the value under @key has another type.
+ * is present. Aborts if the value under @key has another type; an array without elements is
+ * accepted whatever its type.
  *
  * Returns: whether @key is present.
  */
@@ -1029,8 +1042,8 @@ ncm_var_dict_get_double_array (NcmVarDict *vd, const gchar *key, GArray **value)
 
   if (v != NULL)
   {
-    gsize len;
-    const gdouble *data = (const gdouble *) g_variant_get_fixed_array (v, &len, sizeof (gdouble));
+    gsize len           = 0;
+    const gdouble *data = _ncm_var_dict_is_empty_array (v) ? NULL : g_variant_get_fixed_array (v, &len, sizeof (gdouble));
 
     *value = g_array_sized_new (FALSE, FALSE, sizeof (gdouble), len);
 
@@ -1049,7 +1062,8 @@ ncm_var_dict_get_double_array (NcmVarDict *vd, const gchar *key, GArray **value)
  * @value: (out) (transfer full) (element-type boolean): the array of booleans
  *
  * Copies the array of booleans under @key to a new #GArray. @value is set only when @key
- * is present. Aborts if the value under @key has another type.
+ * is present. Aborts if the value under @key has another type; an array without elements is
+ * accepted whatever its type.
  *
  * Returns: whether @key is present.
  */
@@ -1060,8 +1074,8 @@ ncm_var_dict_get_boolean_array (NcmVarDict *vd, const gchar *key, GArray **value
 
   if (v != NULL)
   {
-    gsize len;
-    const gchar *data = (const gchar *) g_variant_get_fixed_array (v, &len, sizeof (gchar));
+    gsize len         = 0;
+    const gchar *data = _ncm_var_dict_is_empty_array (v) ? NULL : g_variant_get_fixed_array (v, &len, sizeof (gchar));
     guint i;
 
     *value = g_array_sized_new (FALSE, FALSE, sizeof (gboolean), len);
@@ -1150,7 +1164,7 @@ ncm_var_dict_get_object_array (NcmVarDict *vd, const gchar *key, NcmSerialize *s
 
   if (v != NULL)
   {
-    *oa = ncm_serialize_array_from_variant (ser, v);
+    *oa = _ncm_var_dict_is_empty_array (v) ? ncm_obj_array_new () : ncm_serialize_array_from_variant (ser, v);
 
     return TRUE;
   }
