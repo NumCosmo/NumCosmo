@@ -114,6 +114,7 @@ void test_nc_halo_cm_bhattacharya13_basic (void);
 void test_nc_halo_cm_diemer15_basic (void);
 void test_nc_halo_cm_prada12_basic (void);
 void test_nc_halo_cm_dutton14_basic (void);
+void test_nc_halo_cm_prior_basic (void);
 void test_nc_halo_bias_despali_basic (void);
 void test_nc_halo_bias_castro_basic (void);
 void test_nc_multiplicity_func_bhattacharya_basic (void);
@@ -234,6 +235,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/nc/halo_cm_diemer15/basic", test_nc_halo_cm_diemer15_basic);
   g_test_add_func ("/nc/halo_cm_prada12/basic", test_nc_halo_cm_prada12_basic);
   g_test_add_func ("/nc/halo_cm_dutton14/basic", test_nc_halo_cm_dutton14_basic);
+  g_test_add_func ("/nc/halo_cm_prior/basic", test_nc_halo_cm_prior_basic);
 
   g_test_add_func ("/nc/halo_bias_despali/basic", test_nc_halo_bias_despali_basic);
   g_test_add_func ("/nc/halo_bias_castro/basic", test_nc_halo_bias_castro_basic);
@@ -1641,6 +1643,26 @@ test_nc_halo_cm_dutton14_basic (void)
   g_assert_true (NC_IS_HALO_CM_DUTTON14 (hcmd));
 
   NCM_TEST_FREE (nc_halo_cm_dutton14_free, hcmd);
+}
+
+void
+test_nc_halo_cm_prior_basic (void)
+{
+  NcHaloCMDutton14 *hcmd = nc_halo_cm_dutton14_new (NC_HALO_MASS_SUMMARY_MASS_DEF_CRITICAL, 200.0);
+  NcHaloCMPrior *cmp     = nc_halo_cm_prior_new (NC_HALO_MASS_SUMMARY (hcmd), 0.1);
+  NcHaloCMPrior *cmp2;
+
+  g_assert_true (cmp != NULL);
+  g_assert_true (NC_IS_HALO_CM_PRIOR (cmp));
+
+  cmp2 = nc_halo_cm_prior_ref (cmp);
+  nc_halo_cm_prior_clear (&cmp2);
+  g_assert_true (cmp2 == NULL);
+
+  g_assert_true (NC_IS_HALO_CM_PRIOR (cmp));
+
+  NCM_TEST_FREE (nc_halo_cm_prior_free, cmp);
+  nc_halo_cm_dutton14_free (hcmd);
 }
 
 void

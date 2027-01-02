@@ -19901,6 +19901,71 @@ class HaloCMPrada12Class(GObject.GPointer):
 
     parent_class: HaloMassSummaryClass = ...
 
+class HaloCMPrior(NumCosmoMath.Prior):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloCMPrior(**properties)
+        new(relation:NumCosmo.HaloMassSummary, sigma_log10c:float) -> NumCosmo.HaloCMPrior
+
+    Object NcHaloCMPrior
+
+    Properties from NcHaloCMPrior:
+      relation -> NcHaloMassSummary: relation
+        Concentration-mass relation
+      sigma-log10c -> gdouble: sigma-log10c
+        Standard deviation of log10 of the concentration
+
+    Properties from NcmMSetFunc:
+      nvariables -> guint: nvariables
+        Number of variables
+      dimension -> guint: dimension
+        Function dimension
+      eval-x -> NcmVector: eval-x
+        Evaluation point x
+
+    Signals from GObject:
+      notify (GParam)
+    """
+
+    class Props:
+        relation: HaloMassSummary
+        sigma_log10c: float
+        dimension: int
+        eval_x: NumCosmoMath.Vector
+        nvariables: int
+
+    props: Props = ...
+    def __init__(
+        self,
+        relation: HaloMassSummary = ...,
+        sigma_log10c: float = ...,
+        dimension: int = ...,
+        eval_x: NumCosmoMath.Vector = ...,
+        nvariables: int = ...,
+    ) -> None: ...
+    @staticmethod
+    def clear(cmp: HaloCMPrior) -> None: ...
+    def free(self) -> None: ...
+    def get_sigma_log10c(self) -> float: ...
+    @classmethod
+    def new(cls, relation: HaloMassSummary, sigma_log10c: float) -> HaloCMPrior: ...
+    def peek_relation(self) -> HaloMassSummary: ...
+    def ref(self) -> HaloCMPrior: ...
+
+class HaloCMPriorClass(GObject.GPointer):
+    r"""
+    :Constructors:
+
+    ::
+
+        HaloCMPriorClass()
+    """
+
+    parent_class: NumCosmoMath.PriorClass = ...
+
 class HaloCatalog(NumCosmoMath.Catalog):
     r"""
     :Constructors:

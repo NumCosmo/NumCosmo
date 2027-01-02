@@ -169,6 +169,7 @@
 #include "nc/lss/halo/nc_halo_cm_duffy08.h"
 #include "nc/lss/halo/nc_halo_cm_klypin11.h"
 #include "nc/lss/halo/nc_halo_cm_prada12.h"
+#include "nc/lss/halo/nc_halo_cm_prior.h"
 #include "nc/lss/halo/nc_halo_cm_bhattacharya13.h"
 #include "nc/lss/halo/nc_halo_cm_dutton14.h"
 #include "nc/lss/halo/nc_halo_cm_diemer15.h"
@@ -1016,6 +1017,7 @@ ncm_cfg_register_objects (void)
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_DUFFY08);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_KLYPIN11);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_PRADA12);
+  ncm_cfg_register_obj (NC_TYPE_HALO_CM_PRIOR);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_BHATTACHARYA13);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_DUTTON14);
   ncm_cfg_register_obj (NC_TYPE_HALO_CM_DIEMER15);

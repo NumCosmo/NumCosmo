@@ -661,6 +661,47 @@ class ShapeFactorGen(StrEnum):
         return metavar
 
 
+class HaloCMRelation(StrEnum):
+    """Concentration-mass relations calibrated at 200 times the critical density."""
+
+    DUFFY08 = auto()
+    DUTTON14 = auto()
+
+    def new_relation(
+        self, mdef: Nc.HaloMassSummaryMassDef, delta: float
+    ) -> Nc.HaloMassSummary:
+        """Return the relation at a mass definition."""
+        if self is HaloCMRelation.DUFFY08:
+            return Nc.HaloCMDuffy08.new(mdef, delta)
+        return Nc.HaloCMDutton14.new(mdef, delta)
+
+
+class ConcentrationPriorGen(BaseModel):
+    """Lognormal prior of the concentration about a relation (``NcHaloCMPrior``)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    relation: HaloCMRelation
+    sigma_log10c: Annotated[float, Field(gt=0.0, allow_inf_nan=False)]
+
+    @classmethod
+    def from_args(cls, args: list[str]) -> "ConcentrationPriorGen":
+        """Create this prior from the relation name and its ``key=value`` options."""
+        if not args:
+            raise ValueError("the name of a concentration-mass relation is missing")
+        opts = parse_options_strict(args[1:])
+        if "relation" in opts:
+            raise ValueError("the relation is the first word, not an option")
+        return cls.model_validate({"relation": args[0], **opts})
+
+    def get_prior(self, mset: Ncm.MSet) -> Nc.HaloCMPrior:
+        """Return the prior for the halo of a model set."""
+        hms = mset.peek(Nc.HaloMassSummary.id())
+        assert isinstance(hms, Nc.HaloMassSummary)
+        relation = self.relation.new_relation(hms.get_mdef(), hms.get_Delta())
+        return Nc.HaloCMPrior.new(relation, self.sigma_log10c)
+
+
 DEFAULT_SHAPE_INTERP_RANGE_CONST_G_MAX = 0.3
 DEFAULT_SHAPE_INTERP_RANGE_HALO_N_CDELTA = 17
 
